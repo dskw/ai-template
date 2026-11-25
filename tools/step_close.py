@@ -316,6 +316,33 @@ def add_check(check, answer):
     print(f"the verification holds {check}")
 
 
+def remove_check(check, answer):
+    """Removes a check line from the verification of the running plan, for a test that a step deleted on a decision
+    of the user. A check that a step or a named dependency row needs stays."""
+    plan, milestone, problems, _ = context()
+    if not parse_check(check):
+        fail("the check must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
+    lines = plan["text"].split("\n")
+    start = lines.index("## Verification")
+    end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
+    found = [index for index in range(start + 1, end) if lines[index] == f"- {check}"]
+    if not found:
+        fail(f"the verification of {plan['id']} does not hold {check}")
+    errors = [f"step {step['Step']} names '{check}' as its verification" for step in all_steps(plan) if step["Verification"] == check]
+    validations = {item["ID"]: item["Validation"] for item in dependency_rows()}
+    named = sorted({item for step in plan["steps"] for item in step.get("Dependencies", "").split() if item in validations})
+    errors += [f"the dependency {item} that a step names adds '{check}'" for item in named if validations[item] == check]
+    if errors:
+        fail("the check stays:\n" + "\n".join(errors))
+    if not ask(f"Remove the check '{check}' from the verification of {plan['id']}: did the user approve it?", answer):
+        fail("the user did not approve the removal")
+    del lines[found[0]]
+    plan["text"] = "\n".join(lines)
+    save_plan(plan)
+    commit(f"Check removed: {plan['id']} {check}", [plan["dir"]], verify=False)
+    print(f"the verification does not hold {check}")
+
+
 def set_dependencies(step_id, cell, answer=None):
     """Writes the Dependencies cell of a step of the running plan, for a row that a review found, and adds the
     validation of each named row that is a check to the verification of the plan. A cell that drops a named row loosens
@@ -590,6 +617,8 @@ def run(args):
         set_dependencies(*rest, answer)
     elif command == "add-check" and len(rest) == 1:
         add_check(rest[0], answer)
+    elif command == "remove-check" and len(rest) == 1:
+        remove_check(rest[0], answer)
     elif command == "add-problem" and len(rest) == 9:
         add_problem(rest)
     elif command == "answer-problem" and len(rest) == 2:
@@ -606,6 +635,7 @@ def run(args):
             ' | set-dependencies <step> "<ids or none>" [--answer yes|no]'
             ' | insert-refactor <feature> "<text>" "<verification>" [--answer yes|no]'
             ' | add-check "<check>" [--answer yes|no]'
+            ' | remove-check "<check>" [--answer yes|no]'
             ' | add-problem <step|plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"'
             ' | answer-problem <problem> "<answer>" | check-problem <problem> "<check>"'
         )

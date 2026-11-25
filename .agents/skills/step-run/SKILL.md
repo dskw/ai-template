@@ -43,6 +43,9 @@ An agent can report that it waits for its own build or test run. Then read the l
 ## Test that the plan did not name
 When a report names a test that the verification of the plan does not hold, ask the user. After the approval, run `python -m tools.step_close add-check "TEST <name> passes" --answer yes`.
 
+## Test that a step deleted
+When a step deletes a test on a decision of the user, and the verification of the plan holds its check line, ask the user. After the approval, run `python -m tools.step_close remove-check "TEST <name> passes" --answer yes`. The tool refuses a check that a step or a named dependency row needs.
+
 ## Work outside the step
 The implementor implements no need that the step text does not cover. It adds a row with the next id to `extensions.md` of the plan, with `Decision` and `Detail` empty.
 A worktree holds no write to a shared file of the milestone. A fact for the memory becomes a row of `extensions.md` with the prefix `Memory:`, a setup finding one with the prefix `Setup:`. The plan close saves them in the main repository.

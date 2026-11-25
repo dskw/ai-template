@@ -6,8 +6,12 @@ from tools._lib import (
     BUG_ID,
     EXTENSION_HEADER,
     FEATURE_ID,
+    FIX_HEADER,
     MILESTONE_HEADER,
     MILESTONES,
+    OLD_STEP_HEADER,
+    PROGRESS_HEADER,
+    STEP_HEADER,
     Fail,
     FEATURE_TYPES,
     Problems,
@@ -30,6 +34,7 @@ from tools._lib import (
     next_id,
     open_milestone,
     parse_check,
+    plan_branch,
     plans,
     read,
     read_table,
@@ -274,6 +279,57 @@ def open_status(milestone, found):
         print(f"milestone {milestone['id']}: no open feature and no bug, run milestone-close")
 
 
+FILLED, EMPTY = "\u25b0", "\u25b1"
+
+
+def branch_text(plan, name):
+    code, output = shell(["git", "show", f"refs/heads/{plan_branch(plan['id'])}:{plan['rel']}/{name}"])
+    return output if code == 0 else None
+
+
+def branch_state(plan):
+    """The steps and their states as the branch of an active plan holds them: its worktree writes them there."""
+    if plan["archived"]:
+        return plan
+    text, progress = branch_text(plan, "plan.md"), branch_text(plan, "progress.md")
+    if text is None or progress is None:
+        return plan
+    name = f"{plan_branch(plan['id'])}:{plan['rel']}"
+    return {
+        **plan,
+        "steps": read_table(text, "Steps", STEP_HEADER, f"{name}/plan.md", OLD_STEP_HEADER),
+        "fixes": read_table(text, "Fix steps", FIX_HEADER, f"{name}/plan.md"),
+        "progress": read_table(progress, None, PROGRESS_HEADER, f"{name}/progress.md"),
+    }
+
+
+def plan_percent(plan, milestone):
+    """The share of finished steps: a complete step and a step of a dropped item count as finished."""
+    plan = branch_state(plan)
+    steps = [step["Step"] for step in all_steps(plan)]
+    if not steps:
+        return 0
+    required = {step["Step"] for step in required_steps(plan, milestone)}
+    complete = {row["Step"] for row in plan["progress"] if row["State"] == "complete"}
+    finished = [step for step in steps if step not in required or step in complete]
+    return 100 * len(finished) // len(steps)
+
+
+def overview():
+    milestone = open_milestone()
+    if not milestone:
+        print("no open milestone")
+        return
+    print(f"Current Milestone: {milestone['id']}")
+    for plan in plans():
+        if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
+            continue
+        percent = plan_percent(plan, milestone)
+        cells = percent // 10
+        mark = " (closed)" if plan["meta"]["status"] == "closed" else ""
+        print(f"{plan['id'].split('-')[1]}: {FILLED * cells}{EMPTY * (10 - cells)} {percent}%{mark}")
+
+
 def check_text(text, limit, name):
     if not 1 <= words(text) <= limit:
         fail(f"{name} must have 1 to {limit} words")
@@ -472,6 +528,8 @@ def run(args):
         print("progress ok")
     elif command == "status":
         status()
+    elif command == "overview":
+        overview()
     elif command == "add-feature" and len(rest) == 4:
         add_feature(*rest)
     elif command == "drop-feature" and len(rest) == 1:
@@ -490,7 +548,7 @@ def run(args):
         drop_bug(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
     else:
         fail(
-            "usage: python -m tools.progress [check | status"
+            "usage: python -m tools.progress [check | status | overview"
             ' | add-feature <milestone> <new|update|refactor> "<text>" "<acceptance>"'
             ' | drop-feature <feature> --answer "<reason of the user>"'
             ' | set-goal "<text>" | out-of-scope <add|remove> "<item>"'

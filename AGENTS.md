@@ -24,6 +24,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `step-run`: implements the step that the status prints. Use it in the worktree of the plan.
 - `research-run`: answers one open question with a research file. `plan-create` and a research step call it.
 - `review-step`: reviews the step in progress. `step-run` calls it.
+- `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
 - `plan-close`: closes a plan when no step is open, first in its worktree, then in the main repository.
 - `review-plan`: reviews the whole plan. `plan-close` calls it.
 - `bug-report`: adds a bug to the open milestone.
