@@ -35,4 +35,52 @@
     }, 0);
   };
   window.XMLHttpRequest = Offline;
+
+  var shown = null;
+  var watcher = null;
+
+  function route() {
+    return location.hash.replace(/\?.*$/, "");
+  }
+
+  function scroll() {
+    var match = /[?&]id=([^&]*)/.exec(location.hash);
+    var heading = match && document.getElementById(decodeURIComponent(match[1]));
+    if (heading) heading.scrollIntoView();
+  }
+
+  function scrollAfterDiagrams() {
+    if (watcher) watcher.disconnect();
+    var hash = location.hash;
+    var content = document.querySelector(".markdown-section");
+    function pending() {
+      return Array.prototype.some.call(content.querySelectorAll("div.mermaid"), function (diagram) {
+        return !diagram.querySelector("svg");
+      });
+    }
+    if (!content || !pending()) return;
+    watcher = new MutationObserver(function () {
+      if (pending()) return;
+      watcher.disconnect();
+      if (location.hash === hash) scroll();
+    });
+    watcher.observe(content, { childList: true, subtree: true });
+    var current = watcher;
+    setTimeout(function () {
+      current.disconnect();
+    }, 5000);
+  }
+
+  window.addEventListener("hashchange", function () {
+    if (route() === shown) scroll();
+  });
+
+  window.$docsify = window.$docsify || {};
+  window.$docsify.plugins = (window.$docsify.plugins || []).concat(function (hook) {
+    hook.doneEach(function () {
+      shown = route();
+      scroll();
+      scrollAfterDiagrams();
+    });
+  });
 })();
