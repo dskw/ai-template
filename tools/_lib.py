@@ -1041,17 +1041,13 @@ def take_option(args, name):
 
 
 def stop_package(folder):
-    """Stops each program of a manual check package, so the close can remove the folder."""
+    """Stops only the processes whose program file lies in the folder of the package, so the close can remove it. A
+    program of the same name in another package keeps running."""
+    from tools.check_package import package_processes, stop
+
     folder = Path(folder)
-    if not folder.exists():
-        return
-    for path in folder.rglob("*"):
-        if not path.is_file() or not (path.suffix == ".exe" or os.access(path, os.X_OK) and not path.suffix):
-            continue
-        if os.name == "nt":
-            run(["taskkill", "/F", "/IM", path.name])
-        else:
-            run(["pkill", "-f", path.name])
+    if folder.exists():
+        stop(package_processes(folder))
 
 
 def hook_input():

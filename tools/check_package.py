@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools._lib import LOG_FOLDER, MILESTONES, ROOT, Fail, command_table, fail, load_project, main, plan_dirs, run as shell, take_option
+from tools._lib import LOG_FOLDER, MILESTONES, ROOT, Fail, command_table, fail, load_project, main, plan_dirs, run as shell, stop_package, take_option
 
 PACKAGE_FOLDER = "manual-check"
 README = "readme.txt"
@@ -329,9 +329,36 @@ def start_cases():
     return errors, 3
 
 
+def stop_cases():
+    """The stop of one package ends its own program and leaves the same program of another package running."""
+    errors = []
+    root = MILESTONES / "tmp" / "check-package-selftest-stop"
+    shutil.rmtree(root, ignore_errors=True)
+    started = []
+    try:
+        for name in ("one", "two"):
+            (root / name).mkdir(parents=True)
+            program = root / name / Path(sys.executable).name
+            shutil.copy2(sys.executable, program)
+            started.append(subprocess.Popen([str(program), "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL))
+        time.sleep(1)
+        stop_package(root / "one")
+        time.sleep(1)
+        if started[0].poll() is None:
+            errors.append("the stop of the package one left its program running")
+        if started[1].poll() is not None:
+            errors.append("the stop of the package one ended the program of the package two")
+    finally:
+        for process in started:
+            process.kill()
+            process.wait(timeout=10)
+        shutil.rmtree(root, ignore_errors=True)
+    return errors, 2
+
+
 def selftest():
     errors, count = [], 0
-    for cases in (binding_cases, script_cases, target_cases, start_cases):
+    for cases in (binding_cases, script_cases, target_cases, start_cases, stop_cases):
         found, number = cases()
         errors += found
         count += number
