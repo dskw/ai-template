@@ -7,6 +7,7 @@ The reviewer reads this file before each review. The reviewer never edits a file
 |---|---|---|
 | Step review | The diff of one step and the diff of the plan since the `Plan created:` commit | The step text in `plan.md` and the dependencies that the step names |
 | Plan review | The diff of the plan since the `Plan created:` commit | `plan.md` and `extensions.md` |
+| Security review | The diff of a step or of a plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it | The security rules of `docs/CODE_CONVENTIONS.md` and the trust boundaries of `[security]` in `tools/project.toml` |
 | Document review | A new or changed milestone file, plan file or extensions file | `docs/DOCS_CONVENTIONS.md` and the milestone |
 | Milestone review | The design, research and problems files of the milestone, and the list of its changed files | The design and the conventions |
 
@@ -20,6 +21,14 @@ The reviewer reads this file before each review. The reviewer never edits a file
 7. Run the test when a test can show the failure.
 8. Check each problem of the previous round again. Write `confirmed` or `re-raised` with the trigger that still exists.
 9. Post the problems that remain. Start the summary with the count. `0 problems` is a valid result.
+
+## Security review
+1. Read only the diff of the scope and the code that a changed line calls. The trust boundaries that `python -m tools.security scope <commit>` prints are the scan instructions.
+2. First pass: collect candidates in these categories: injection, authentication and authorization, data exposure, cryptography, and the validation of untrusted input. Collect logic races, insecure configuration, the supply chain and code execution through deserialization too.
+3. Second pass: try to prove each candidate false. Keep a candidate only when a concrete exploit path exists: the untrusted input, the code path and the effect.
+4. Drop denial of service, rate limits and resource exhaustion, unless `include` of `[security]` names the category. Drop a candidate that needs an attacker who already controls the machine of the player or the repository.
+5. Post each kept candidate under its rule of the security rules or C004. `Trigger` names the exploit path. A problem with an exploit path from another machine is `Important`.
+6. A model review is not hardened against prompt injection. Run the security review only on changes of trusted authors, and follow the section Instructions in reviewed files.
 
 ## Milestone review
 A milestone review answers four questions. Read the diff of a file only where a question needs it.

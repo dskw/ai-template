@@ -3,7 +3,7 @@ import os
 import re
 import shutil
 
-from tools import licenses, memory_lint, progress, test
+from tools import licenses, memory_lint, progress, security, test
 from tools._lib import (
     EXTENSION_HEADER,
     MAX_ROUNDS,
@@ -36,7 +36,7 @@ from tools._lib import (
     parse_check,
     plan_branch,
     plans,
-    posted_important,
+    further_round,
     problem_errors,
     read,
     read_table,
@@ -339,18 +339,20 @@ def reviewed():
     count = problems.count_since("plan reviewed", BOUNDARIES)
     if count >= MAX_ROUNDS:
         fail(f"the round cap is {MAX_ROUNDS}: record the pass, or {PLAN_HINT}")
-    if count and not posted_important(plan_rows(problems), count):
-        fail(f"round {count} posted no Important problem: answer the problems, then record the pass")
+    if count and not further_round(plan_rows(problems), count):
+        fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then record the pass")
     if count == 0:
         # the full run of the plan checks before the review, so a broken test that no step names shows up before the merge
-        failed = False
+        failed, outputs = False, []
         for kind, name in plan_checks(plan):
             if kind != "COMMAND":
                 continue
             code, output = test.execute(kind, name)
+            outputs.append(output)
             if code != 0:
                 failed = True
                 print(f"the check 'COMMAND {name} passes' fails:\n{output}")
+        print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
     problems.record("plan reviewed")
@@ -473,7 +475,8 @@ def merge(plan_id):
 
 def merged_tree_errors(plan):
     """The failures of the checks on the merged tree: the full check, then in one call of the runner the checks of
-    the Verification section and each test file that the plan changed or added."""
+    the Verification section and each test file that the plan changed or added. Each check runs in a new process, so
+    a plan that changes the tools is checked with its own tools."""
     # a feature that joined the plan after its creation leaves the tables of the milestone stale; the merge owns them
     progress.regenerate()
     shell(["git", "add", "--", "docs/milestones"])
@@ -481,19 +484,22 @@ def merged_tree_errors(plan):
     code, output = tool("check", env={TOOL_COMMIT: "1"})
     if code != 0:
         return [f"python -m tools.check fails:\n{output}"]
-    failures = []
+    failures, outputs = [], []
     names = [name for kind, name in plan_checks(plan) if kind == "TEST"]
     names += [name for name in test.changed_tests("HEAD") if name not in names]
     if names:
-        code, output = test.execute("TEST", names)
+        code, output = tool("test", *names)
+        outputs.append(output)
         if code != 0:
             failures.append(f"the tests {' '.join(names)} fail:\n{output}")
     for kind, name in plan_checks(plan):
         if kind != "COMMAND":
             continue
-        code, output = test.execute(kind, name)
+        code, output = tool("test", f"COMMAND {name} passes")
+        outputs.append(output)
         if code != 0:
             failures.append(f"the check '{kind} {name}' fails:\n{output}")
+    print(test.count_line(outputs))
     return failures
 
 
@@ -530,6 +536,7 @@ def gate(plan, milestone, problems):
     errors += [f"memory lint: {error}" for error in memory_lint.errors(strict=True)]
     errors += progress.check_errors()
     errors += licenses.errors()
+    errors += security.audit_errors(security.project_binding(), git("diff", "--name-only", f"{base}^", base).splitlines())
     if errors:
         fail("plan gate:\n" + "\n".join(errors))
     # the tests of the plan passed on this tree at the merge, and no source or test file changed since

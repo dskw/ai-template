@@ -3,26 +3,70 @@ research gets its own branch and worktree, which the end of the spike deletes.""
 
 import re
 
-from tools._lib import DOCS, commit, fail, git, git_ok, main, main_root, read, rel, run as shell, today, write
+from tools._lib import (
+    DOCS,
+    RESEARCH_ID,
+    Fail,
+    active_plan,
+    commit,
+    fail,
+    git,
+    git_ok,
+    in_worktree,
+    main,
+    main_root,
+    milestones,
+    open_milestone,
+    read,
+    rel,
+    run as shell,
+    today,
+    write,
+)
 
 RESEARCH = DOCS / "research"
-RESEARCH_FILE = re.compile(r"^(R\d{3})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
-TITLE = re.compile(r"^# (R\d{3}):? \S")
+RESEARCH_FILE = re.compile(rf"^({RESEARCH_ID})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+TITLE = re.compile(rf"^# ({RESEARCH_ID}):? \S")
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SOURCES = "## Sources"
 
 
 def files():
-    found = sorted(path for path in RESEARCH.glob("R*.md") if RESEARCH_FILE.match(path.name)) if RESEARCH.is_dir() else []
+    found = sorted(path for path in RESEARCH.glob("*.md") if RESEARCH_FILE.match(path.name)) if RESEARCH.is_dir() else []
     return {RESEARCH_FILE.match(path.name).group(1): path for path in found}
+
+
+def id_prefix():
+    """The milestone and plan part of a new id: the plan of this worktree, else the open milestone, else the first
+    draft milestone."""
+    plan = active_plan() if in_worktree() else None
+    if plan:
+        return plan["id"]
+    milestone = open_milestone()
+    if milestone:
+        return milestone["id"]
+    drafts = [item["id"] for item in milestones() if item["meta"]["status"] == "draft" and not item["archived"]]
+    if not drafts:
+        fail("no open or draft milestone names the research id, run milestone-create")
+    return drafts[0]
+
+
+def research_id(prefix, names):
+    """The next id with the prefix: the highest running number of the prefix in `names` plus one. `names` holds the
+    names of the research files of each branch and of the work tree."""
+    numbers = [int(match.group(1)) for name in names if (match := re.match(rf"^{re.escape(prefix)}-R(\d{{2}})-", name))]
+    number = max(numbers, default=0) + 1
+    if number > 99:
+        fail(f"{prefix} has 99 research files")
+    return f"{prefix}-R{number:02d}"
 
 
 def next_id():
     # an id is never used twice, so the git history of each branch counts too
     history = git("log", "--all", "--name-only", "--format=", "--", rel(RESEARCH), check=False)
-    numbers = [int(number) for number in re.findall(r"research/R(\d{3})-", history)]
-    numbers += [int(item[1:]) for item in files()]
-    return f"R{max(numbers, default=0) + 1:03d}"
+    names = [line.rsplit("/", 1)[-1] for line in history.splitlines() if line.strip()]
+    names += [path.name for path in files().values()]
+    return research_id(id_prefix(), names)
 
 
 def start(name):
@@ -83,7 +127,7 @@ def save(item):
 
 
 def spike_place(item):
-    if not re.fullmatch(r"R\d{3}", item):
+    if not re.fullmatch(RESEARCH_ID, item):
         fail(f"{item} is no research id")
     return f"spike/{item}", main_root() / ".worktrees" / f"spike-{item}"
 
@@ -112,8 +156,43 @@ def spike_end(item):
     print(f"spike {item} removed")
 
 
+def selftest():
+    """Checks the id forms on sample names: two plans get two ids, each with its plan, and both forms pass."""
+    errors = []
+    names = ["R051-bug-causes.md", "M012-P021-R01-swarm-paths.md", "M012-P022-R03-hole-edges.md", "M012-R02-light-cost.md"]
+    first, second = research_id("M012-P021", names), research_id("M012-P022", names)
+    if (first, second) != ("M012-P021-R02", "M012-P022-R04"):
+        errors.append(f"two plans at the same time: {first} and {second}")
+    for prefix, wanted in (("M012", "M012-R03"), ("M013-P001", "M013-P001-R01"), ("M013", "M013-R01")):
+        found = research_id(prefix, names)
+        if found != wanted:
+            errors.append(f"the next id of {prefix}: {found}, not {wanted}")
+    for name in names:
+        if not RESEARCH_FILE.match(name):
+            errors.append(f"the file name {name} does not pass")
+    for name in ("M012-P021-R1-swarm.md", "R51-bug.md", "M012-P21-R01-swarm.md", "P021-R01-swarm.md"):
+        if RESEARCH_FILE.match(name):
+            errors.append(f"the file name {name} passes")
+    for title, item in (("# M012-P021-R01: Swarm paths", "M012-P021-R01"), ("# M012-R02 Light cost", "M012-R02"), ("# R051: Bug causes", "R051")):
+        match = TITLE.match(title)
+        if not match or match.group(1) != item:
+            errors.append(f"the title '{title}' does not name {item}")
+    if spike_place("M012-P021-R01")[0] != "spike/M012-P021-R01":
+        errors.append("the spike branch of a new id")
+    try:
+        spike_place("M012-P021")
+        errors.append("the spike of a plan id passes")
+    except Fail:
+        pass
+    if errors:
+        fail("research selftest failed:\n" + "\n".join(errors))
+    print("research selftest passed: 17 checks")
+
+
 def run(args):
-    if len(args) == 2 and args[0] == "start":
+    if args == ["selftest"]:
+        selftest()
+    elif len(args) == 2 and args[0] == "start":
         start(args[1])
     elif len(args) == 2 and args[0] == "spike":
         spike(args[1])
@@ -124,7 +203,7 @@ def run(args):
     elif len(args) == 2 and args[0] == "commit":
         save(args[1])
     else:
-        fail("usage: python -m tools.research start <name> | check [<id> ...] | commit <id> | spike <id> | spike-end <id>")
+        fail("usage: python -m tools.research start <name> | check [<id> ...] | commit <id> | spike <id> | spike-end <id> | selftest")
 
 
 if __name__ == "__main__":

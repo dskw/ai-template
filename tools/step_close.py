@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 from tools import docs_lint, progress, test
 from tools._lib import (
@@ -10,6 +11,8 @@ from tools._lib import (
     FIX_HEADER,
     RESEARCH_CHECK,
     STEP_HEADER,
+    ROOT,
+    Fail,
     Problems,
     active_plans,
     all_steps,
@@ -20,7 +23,6 @@ from tools._lib import (
     fail,
     find_step,
     git,
-    git_ok,
     has_commit,
     load_project,
     main,
@@ -28,10 +30,11 @@ from tools._lib import (
     next_id,
     MAX_ROUNDS,
     open_important,
-    posted_important,
+    further_round,
     open_milestone,
     parse_check,
     problem_errors,
+    product_files,
     progress_row,
     dependency_errors,
     dependency_rows,
@@ -105,7 +108,7 @@ def start(step_id):
     save_plan(plan)
     problems.record("step started", step_id, git("rev-parse", "--short=12", "HEAD"))
     problems.save()
-    commit(f"Step started: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Step started: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} is in progress")
 
 
@@ -116,11 +119,11 @@ def review(step_id):
     count = rounds(problems, step_id)
     if count >= MAX_ROUNDS:
         fail(f"the round cap is {MAX_ROUNDS}: answer the problems, then close the step, or {STEP_HINT}")
-    if count and not posted_important(step_rows(problems, step_id), count):
-        fail(f"round {count} posted no Important problem: answer the problems, then close the step")
+    if count and not further_round(step_rows(problems, step_id), count):
+        fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then close the step")
     problems.record("step reviewed", step_id)
     problems.save()
-    commit(f"Step reviewed: {plan['id']} {step_id}", [problems.path], verify=False)
+    commit(f"Step reviewed: {plan['id']} {step_id}", [problems.path])
     print(f"review round {count + 1} of step {step_id}")
 
 
@@ -222,7 +225,7 @@ def set_text(step_id, text, answer):
     save_plan(plan)
     problems.record("text changed", step_id, "old:", old, "new:", text)
     problems.save()
-    commit(f"Step changed: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Step changed: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} has the new text")
 
 
@@ -240,7 +243,7 @@ def insert_refactor(feature_id, text, verification, answer):
             fail(f"the active plan {other['id']} holds {feature_id}")
     text = step_text(text)
     if not parse_check(verification):
-        fail("the verification must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
+        fail(f"the verification must be {CHECK_FORM}")
     if not ask(f"Insert the refactor step '{text}' for {feature_id} before the open steps: did the user approve it?", answer):
         fail("the user did not approve the refactor step")
     # a reverted step waits for its new attempt: it goes back to open, so the refactor step runs first
@@ -265,7 +268,7 @@ def insert_refactor(feature_id, text, verification, answer):
     save_plan(plan)
     problems.record("refactor added", step_id, feature_id)
     problems.save()
-    commit(f"Refactor step added: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Refactor step added: {plan['id']} {step_id}", [plan["dir"]])
     print(f"refactor step {step_id} stands before {before}")
 
 
@@ -298,49 +301,83 @@ def add_verification(text, check):
     return "\n".join(lines)
 
 
-def add_check(check, answer):
-    """Adds a check line to the verification of the running plan, for a test that a step added and the plan did not
-    name, after the approval of the user."""
-    plan, milestone, problems, _ = context()
-    if not parse_check(check):
-        fail("the check must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
-    if not ask(f"Add the check '{check}' to the verification of {plan['id']}: did the user approve it?", answer):
-        fail("the user did not approve the check")
-    text = add_verification(plan["text"], check)
-    if text == plan["text"]:
-        print(f"the verification holds {check}")
-        return
-    plan["text"] = text
-    save_plan(plan)
-    commit(f"Check added: {plan['id']} {check}", [plan["dir"]], verify=False)
-    print(f"the verification holds {check}")
+CHECK_FORM = "'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'"
 
 
-def remove_check(check, answer):
-    """Removes a check line from the verification of the running plan, for a test that a step deleted on a decision
-    of the user. A check that a step or a named dependency row needs stays."""
-    plan, milestone, problems, _ = context()
-    if not parse_check(check):
-        fail("the check must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
+def check_lines(checks):
+    """The check lines of one call, each once. A line that breaks the form of a check line fails the whole call."""
+    checks = list(dict.fromkeys(" ".join(check.split()) for check in checks))
+    bad = [check for check in checks if not parse_check(check)]
+    if bad:
+        fail(f"no check line is changed, each line must be {CHECK_FORM}:\n" + "\n".join(bad))
+    return checks
+
+
+def add_checks(text, checks):
+    """The plan text with each check line in its verification section."""
+    for check in checks:
+        text = add_verification(text, check)
+    return text
+
+
+def removal_errors(plan, checks):
+    """The errors of a removal of check lines: a line that the verification does not hold, or that a step or a named
+    dependency row needs."""
     lines = plan["text"].split("\n")
     start = lines.index("## Verification")
     end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
-    found = [index for index in range(start + 1, end) if lines[index] == f"- {check}"]
-    if not found:
-        fail(f"the verification of {plan['id']} does not hold {check}")
-    errors = [f"step {step['Step']} names '{check}' as its verification" for step in all_steps(plan) if step["Verification"] == check]
+    held = lines[start + 1 : end]
     validations = {item["ID"]: item["Validation"] for item in dependency_rows()}
     named = sorted({item for step in plan["steps"] for item in step.get("Dependencies", "").split() if item in validations})
-    errors += [f"the dependency {item} that a step names adds '{check}'" for item in named if validations[item] == check]
+    errors = []
+    for check in checks:
+        if f"- {check}" not in held:
+            errors.append(f"the verification of {plan['id']} does not hold '{check}'")
+        errors += [f"step {step['Step']} names '{check}' as its verification" for step in all_steps(plan) if step["Verification"] == check]
+        errors += [f"the dependency {item} that a step names adds '{check}'" for item in named if validations[item] == check]
+    return errors
+
+
+def remove_checks(text, checks):
+    """The plan text without the check lines in its verification section."""
+    lines = text.split("\n")
+    start = lines.index("## Verification")
+    end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
+    gone = {f"- {check}" for check in checks}
+    return "\n".join(lines[: start + 1] + [line for line in lines[start + 1 : end] if line not in gone] + lines[end:])
+
+
+def add_check(checks, answer):
+    """Adds check lines to the verification of the running plan, for tests that a step added and the plan did not
+    name, after one approval of the user for the whole list."""
+    plan, milestone, problems, _ = context()
+    checks = check_lines(checks)
+    listed = "\n".join(f"- {check}" for check in checks)
+    if not ask(f"Add these checks to the verification of {plan['id']}:\n{listed}\nDid the user approve them?", answer):
+        fail("the user did not approve the checks")
+    text = add_checks(plan["text"], checks)
+    if text != plan["text"]:
+        plan["text"] = text
+        save_plan(plan)
+        commit(f"Checks added: {plan['id']} {len(checks)} lines", [plan["dir"]])
+    print("the verification holds:\n" + listed)
+
+
+def remove_check(checks, answer):
+    """Removes check lines from the verification of the running plan, for tests that a step deleted on a decision of
+    the user, after one approval for the whole list. When one line must stay, no line is removed."""
+    plan, milestone, problems, _ = context()
+    checks = check_lines(checks)
+    errors = removal_errors(plan, checks)
     if errors:
-        fail("the check stays:\n" + "\n".join(errors))
-    if not ask(f"Remove the check '{check}' from the verification of {plan['id']}: did the user approve it?", answer):
+        fail("no check is removed:\n" + "\n".join(errors))
+    listed = "\n".join(f"- {check}" for check in checks)
+    if not ask(f"Remove these checks from the verification of {plan['id']}:\n{listed}\nDid the user approve it?", answer):
         fail("the user did not approve the removal")
-    del lines[found[0]]
-    plan["text"] = "\n".join(lines)
+    plan["text"] = remove_checks(plan["text"], checks)
     save_plan(plan)
-    commit(f"Check removed: {plan['id']} {check}", [plan["dir"]], verify=False)
-    print(f"the verification does not hold {check}")
+    commit(f"Checks removed: {plan['id']} {len(checks)} lines", [plan["dir"]])
+    print("the verification does not hold:\n" + listed)
 
 
 def set_dependencies(step_id, cell, answer=None):
@@ -369,7 +406,7 @@ def set_dependencies(step_id, cell, answer=None):
         if parse_check(validations[item]):
             plan["text"] = add_verification(plan["text"], validations[item])
     save_plan(plan)
-    commit(f"Dependencies changed: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Dependencies changed: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} names the dependencies {cell}")
 
 
@@ -408,7 +445,7 @@ def close(step_id, answer, by=None):
         text = manual_source(by, passed) if source == "answer" else f"{source} holds, no product file changed since"
         test.append_evidence(plan, step_id, name, "MANUAL", 0 if passed else 1, text)
         if not passed:
-            commit(f"Manual check recorded: {plan['id']} {step_id}", [problems.path], verify=False)
+            commit(f"Manual check recorded: {plan['id']} {step_id}", [problems.path])
             errors.append(f"the manual check {name} failed")
     elif kind == "COMMAND":
         code, output = test.execute(kind, name, plan, step_id)
@@ -452,7 +489,7 @@ def block(step_id):
     save_plan(plan)
     problems.record("step blocked", step_id, *open_important(step_rows(problems, step_id), rounds(problems, step_id)))
     problems.save()
-    commit(f"Step blocked: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Step blocked: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} is blocked, ask the user")
 
 
@@ -474,7 +511,7 @@ def unblock(step_id, answer):
     row["State"] = "in progress"
     plan["meta"]["status"] = "in progress"
     save_plan(plan)
-    commit(f"Step unblocked: {plan['id']} {step_id}", [plan["dir"]], verify=False)
+    commit(f"Step unblocked: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} is in progress")
 
 
@@ -499,7 +536,7 @@ def add_fix(problem_id, step_id):
     problem["Answer"] = f"fix {fix_id}"
     problems.record("fix added", fix_id, problem_id)
     problems.save()
-    commit(f"Fix step added: {plan['id']} {fix_id}", [plan["dir"]], verify=False)
+    commit(f"Fix step added: {plan['id']} {fix_id}", [plan["dir"]])
     print(f"fix step {fix_id} added, run step-run")
 
 
@@ -518,7 +555,7 @@ def find_problem(problems, problem_id):
 
 
 def save_problems(plan, problems, problem_id, subject):
-    """Writes the problems file and commits it. A row that fails the writing rules leaves the file as it was."""
+    """Writes the problems file and commits it. A row that fails the writing rules or the commit hook leaves the file as it was."""
     before = read(problems.path)
     problems.save()
     number = next(index for index, line in enumerate(problems.text.split("\n"), 1) if line.startswith(f"| {problem_id} |"))
@@ -526,13 +563,33 @@ def save_problems(plan, problems, problem_id, subject):
     if errors:
         write(problems.path, before)
         fail("the writing rules of docs/DOCS_CONVENTIONS.md:\n" + "\n".join(errors))
-    commit(f"{subject}: {plan['id']} {problem_id}", [problems.path], verify=False)
+    try:
+        commit(f"{subject}: {plan['id']} {problem_id}", [problems.path])
+    except Fail:
+        write(problems.path, before)
+        git("add", "--", problems.rel)
+        raise
 
 
 def one_line(value, name):
     if "|" in value or "\n" in value:
         fail(f"{name} must be one line without '|'")
+    if not value.isascii():
+        found = "".join(sorted({char for char in value if not char.isascii()}))
+        fail(f"{name} must be ASCII: '{found}' breaks the encoding check of the problems file, write for example +- or x")
     return " ".join(value.split())
+
+
+TEXT_CELLS = ("Topic", "Location", "Trigger", "Class", "Fix")
+
+
+def problem_row_errors(plan, problems, row):
+    errors = row_errors(row, problems.header)
+    if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
+        errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
+    if words(row["Fix"]) > 20:
+        errors.append("docs/REVIEW.md, Problem format: Fix is max 20 words")
+    return errors
 
 
 def add_problem(cells):
@@ -541,11 +598,7 @@ def add_problem(cells):
     names = ["Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix"]
     row = {name: one_line(value, name) for name, value in zip(names, cells)}
     row.update({"ID": next_id("N", [item["ID"] for item in problems.rows]), "Answer": "", "Check": ""})
-    errors = row_errors(row, problems.header)
-    if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
-        errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
-    if words(row["Fix"]) > 20:
-        errors.append("docs/REVIEW.md, Problem format: Fix is max 20 words")
+    errors = problem_row_errors(plan, problems, row)
     if errors:
         fail("the problem is not added:\n" + "\n".join(errors))
     problems.rows.append(row)
@@ -553,21 +606,62 @@ def add_problem(cells):
     print(f"problem {row['ID']} added")
 
 
-def answer_problem(problem_id, answer):
+def rewrite_problem(problem_id, cell, text):
+    """Rewrites one text cell of a posted problem, for example a character that the encoding check refuses."""
+    plan, problems = problem_context()
+    row = find_problem(problems, problem_id)
+    if cell not in TEXT_CELLS:
+        fail(f"D901: the rewrite command changes only the cells {', '.join(TEXT_CELLS)}")
+    row[cell] = one_line(text, cell)
+    errors = problem_row_errors(plan, problems, row)
+    if errors:
+        fail("the problem is not rewritten:\n" + "\n".join(errors))
+    save_problems(plan, problems, problem_id, "Problem rewritten")
+    print(f"problem {problem_id} rewritten")
+
+
+def commit_error(reference, repositories):
+    """The error of the commit of a fixed answer: a commit of this repository, or `<name>:<commit>` of a repository
+    that the binding names."""
+    name, _, commit_hash = reference.rpartition(":")
+    folder = None
+    if name:
+        if name not in repositories:
+            return f"D902: {name} is no repository of [repositories] in tools/project.toml"
+        folder = repositories[name]
+        if not Path(folder).is_dir():
+            return f"D902: the repository {name} does not exist at {folder}"
+    if shell(["git", "cat-file", "-e", commit_hash + "^{commit}"], cwd=folder)[0] != 0:
+        return f"D902: {commit_hash} is no commit" + (f" of the repository {name}" if name else "")
+    return None
+
+
+def replace_error(row, replace):
+    """The refusal of an answer to a problem that has an answer, unless the caller replaces it on purpose."""
+    if row["Answer"].startswith(TOOL_ANSWERS):
+        return f"D909: the answer '{row['Answer']}' of {row['ID']} comes from a tool and stays. A fix step answers its own problems"
+    if row["Answer"] and not replace:
+        return f"D902: {row['ID']} has the answer '{row['Answer']}'. Check the problem id, or pass --replace to replace that answer"
+    return None
+
+
+def answer_problem(problem_id, answer, replace=False):
     """Writes the answer of the implementor into one problem. A state tool writes each other answer."""
     plan, problems = problem_context()
     row = find_problem(problems, problem_id)
     answer = one_line(answer, "the answer")
-    if row["Answer"].startswith(TOOL_ANSWERS):
-        fail(f"D909: the answer '{row['Answer']}' of {problem_id} comes from a tool and stays. A fix step answers its own problems")
+    error = replace_error(row, replace)
+    if error:
+        fail(error)
     if answer.startswith(TOOL_ANSWERS):
         fail("D909: a tool writes the answers reverted, user and fix. A user answer needs the user key: run the unblock command")
     if not AGENT_ANSWER.match(answer):
-        fail("D902: the answer must be 'fixed <commit>', 'closed <wrong|intentional|prevented> <reason>' or 'bug <id>'")
+        fail("D902: the answer must be 'fixed <commit>', 'fixed <repository>:<commit>', 'closed <wrong|intentional|prevented> <reason>' or 'bug <id>'")
     if (row["Severity"] == "Pre-existing") != answer.startswith("bug "):
         fail("D906: a Pre-existing problem takes the answer 'bug <id>', and only such a problem takes it")
-    if answer.startswith("fixed ") and not git_ok("cat-file", "-e", answer.split()[1] + "^{commit}"):
-        fail(f"D902: {answer.split()[1]} is no commit")
+    error = commit_error(answer.split()[1], load_project().get("repositories", {})) if answer.startswith("fixed ") else None
+    if error:
+        fail(error)
     row["Answer"] = answer
     save_problems(plan, problems, problem_id, "Problem answered")
     print(f"problem {problem_id} answered")
@@ -595,12 +689,131 @@ def manual_source(by, passed):
     return f"answer of the user: {'yes' if passed else 'no'}"
 
 
+SAMPLE_PLAN = "# P\n\n## Steps\n\n## Verification\n- TEST route_save passes\n\n## Notes\n"
+
+
+def refused(function, *args):
+    """The message of a refusal of the call, or None when the call passes."""
+    try:
+        function(*args)
+    except Fail as error:
+        return str(error)
+    return None
+
+
+def check_cases():
+    errors = []
+    three = ["TEST alpha passes", "COMMAND beta passes", "MANUAL gamma"]
+    text = add_checks(SAMPLE_PLAN, check_lines(three))
+    if [line for line in text.split("\n") if line.startswith("- ")] != ["- TEST route_save passes"] + [f"- {check}" for check in three]:
+        errors.append(f"add-check with three lines: the verification is\n{text}")
+    message = refused(check_lines, ["TEST alpha passes", "TEST beta", "MANUAL gamma"])
+    if not message or "TEST beta" not in message:
+        errors.append(f"add-check with one bad line: {message}")
+    plan = {"id": "P", "text": text, "steps": [{"Step": "S01", "Verification": "TEST route_save passes", "Dependencies": "none"}], "fixes": []}
+    if removal_errors(plan, three) or remove_checks(text, three) != SAMPLE_PLAN:
+        errors.append(f"remove-check with three lines: {removal_errors(plan, three)}")
+    found = removal_errors(plan, ["TEST alpha passes", "TEST route_save passes", "TEST delta passes"])
+    if len(found) != 2 or "S01" not in found[0] or "delta" not in found[1]:
+        errors.append(f"remove-check with a needed and a missing line: {found}")
+    return errors, 4
+
+
+def answer_cases():
+    """A fixed answer names a commit of this repository or of each repository of the binding."""
+    repositories = {"own": str(ROOT), **load_project().get("repositories", {})}
+    errors, count = [], 0
+    for name, folder in repositories.items():
+        code, output = shell(["git", "rev-parse", "HEAD"], cwd=folder) if Path(folder).is_dir() else (1, "")
+        cases = [(f"{name}:{output.strip()}", code == 0), (f"{name}:{'0' * 40}", False)]
+        for reference, wanted in cases:
+            error = commit_error(reference, repositories)
+            if (error is None) != wanted:
+                errors.append(f"the answer fixed {reference}: {error or 'passes'}, expected {'a pass' if wanted else 'a refusal'}")
+        count += len(cases)
+    cases = [(git("rev-parse", "--short", "HEAD"), True), ("unknown:" + git("rev-parse", "HEAD"), False)]
+    for reference, wanted in cases:
+        error = commit_error(reference, repositories)
+        if (error is None) != wanted:
+            errors.append(f"the answer fixed {reference}: {error or 'passes'}, expected {'a pass' if wanted else 'a refusal'}")
+    return errors, count + len(cases)
+
+
+def round_cases():
+    """A further review round starts after an Important problem of the last round or after a re-raised problem."""
+    base = {"Step": "S01", "Rule": "C001", "Topic": "t", "Location": "l", "Trigger": "t", "Class": "c", "Fix": "f"}
+    important = {**base, "ID": "N01", "Round": "1", "Severity": "Important", "Answer": "fixed abc1234", "Check": ""}
+    nit = {**base, "ID": "N02", "Round": "2", "Severity": "Nit", "Answer": "fixed abc1234", "Check": ""}
+    cases = [
+        ("an Important problem of round 1", [important], 1, True),
+        ("a confirmed Important problem and a Nit of round 2", [{**important, "Check": "confirmed"}, nit], 2, False),
+        ("a re-raised problem and no new Important problem", [{**important, "Check": "re-raised the trigger stays"}, nit], 2, True),
+        ("a re-raised problem that a later row carries", [{**important, "Check": "carried N02"}, nit], 2, False),
+        ("a re-raised problem that the user accepted", [{**important, "Answer": "user accepted", "Check": "re-raised x"}], 2, False),
+    ]
+    errors = [f"{title}: a further round {'is refused' if wanted else 'starts'}" for title, rows, held, wanted in cases if further_round(rows, held) != wanted]
+    return errors, len(cases)
+
+
+def replace_cases():
+    """An answered problem takes a new answer only with --replace, and the refusal names the old answer."""
+    cases = [
+        ("an open problem", {"ID": "N01", "Answer": ""}, False, None),
+        ("an answered problem", {"ID": "N01", "Answer": "fixed abc1234"}, False, "fixed abc1234"),
+        ("an answered problem with --replace", {"ID": "N01", "Answer": "fixed abc1234"}, True, None),
+        ("a tool answer with --replace", {"ID": "N01", "Answer": "fix S04-fix"}, True, "fix S04-fix"),
+    ]
+    errors = []
+    for title, row, replace, wanted in cases:
+        error = replace_error(row, replace)
+        if (error is None) != (wanted is None) or (wanted and wanted not in error):
+            errors.append(f"{title}: {error or 'passes'}, expected {wanted or 'a pass'}")
+    return errors, len(cases)
+
+
+def manual_cases():
+    """A file in a folder of a manual check counts as a product file, also under the documents folder, so a gate asks
+    again after a change of such a file."""
+    folders = ["docs/design/assets_source"]
+    cases = [
+        ("an asset source of a manual check", "docs/design/assets_source/trooper/walk.png", folders, True),
+        ("a Markdown file of a manual check folder", "docs/design/assets_source/trooper/notes.md", folders, True),
+        ("an asset source without the binding", "docs/design/assets_source/trooper/walk.png", [], False),
+        ("a design document", "docs/design/GAME_CONCEPT.md", folders, False),
+        ("a file beside the folder", "docs/design/assets_source_old/walk.png", folders, False),
+        ("a source file", "crates/game/src/main.rs", folders, True),
+        ("a tool file", "tools/step_close.py", folders, False),
+    ]
+    errors = [
+        f"{title}: {'no product file' if wanted else 'a product file'}, expected the reverse"
+        for title, name, held, wanted in cases
+        if (product_files([name], held) == [name]) != wanted
+    ]
+    return errors, len(cases)
+
+
+def selftest():
+    errors, count = [], 0
+    for cases in (check_cases, answer_cases, round_cases, replace_cases, manual_cases):
+        found, number = cases()
+        errors += found
+        count += number
+    if errors:
+        fail("step_close selftest failed:\n" + "\n".join(errors))
+    print(f"step_close selftest passed: {count} checks")
+
+
 def run(args):
     answer = take_option(args, "--answer")
+    replace = "--replace" in args
+    if replace:
+        args.remove("--replace")
     by = take_option(args, "--by")
     if by not in (None, "agent"):
         fail("--by takes the value agent")
     command, rest = (args[0], args[1:]) if args else ("", [])
+    if args == ["selftest"]:
+        return selftest()
     if command in ("start", "review", "revert", "block") and len(rest) == 1:
         {"start": start, "review": review, "revert": revert, "block": block}[command](rest[0])
     elif command == "close" and len(rest) == 1:
@@ -615,14 +828,16 @@ def run(args):
         insert_refactor(*rest, answer)
     elif command == "set-dependencies" and len(rest) == 2:
         set_dependencies(*rest, answer)
-    elif command == "add-check" and len(rest) == 1:
-        add_check(rest[0], answer)
-    elif command == "remove-check" and len(rest) == 1:
-        remove_check(rest[0], answer)
+    elif command == "add-check" and rest:
+        add_check(rest, answer)
+    elif command == "remove-check" and rest:
+        remove_check(rest, answer)
     elif command == "add-problem" and len(rest) == 9:
         add_problem(rest)
+    elif command == "rewrite-problem" and len(rest) == 3:
+        rewrite_problem(*rest)
     elif command == "answer-problem" and len(rest) == 2:
-        answer_problem(*rest)
+        answer_problem(*rest, replace)
     elif command == "check-problem" and len(rest) == 2:
         check_problem(*rest)
     else:
@@ -634,10 +849,11 @@ def run(args):
             ' | set-text <step> "<text>" --answer yes|no'
             ' | set-dependencies <step> "<ids or none>" [--answer yes|no]'
             ' | insert-refactor <feature> "<text>" "<verification>" [--answer yes|no]'
-            ' | add-check "<check>" [--answer yes|no]'
-            ' | remove-check "<check>" [--answer yes|no]'
+            ' | add-check "<check>" ["<check>" ...] [--answer yes|no]'
+            ' | remove-check "<check>" ["<check>" ...] [--answer yes|no]'
             ' | add-problem <step|plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"'
-            ' | answer-problem <problem> "<answer>" | check-problem <problem> "<check>"'
+            ' | rewrite-problem <problem> <Topic|Location|Trigger|Class|Fix> "<text>"'
+            ' | answer-problem <problem> "<answer>" [--replace] | check-problem <problem> "<check>"'
         )
 
 

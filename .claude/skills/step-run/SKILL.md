@@ -15,11 +15,12 @@ An agent task holds the goal and its sources, with no implementation step and no
 3. Read the step row in `plan.md`. Name the design sections of its feature and the rows of `docs/DEPENDENCIES.md` that its `Dependencies` cell names.
 4. Start the `implementor` agent with the plan folder, the step id, the design sections, the dependency rows and the task. Name `docs/MEMORY.md` in the task. It implements the step, runs the verification and the tests whose files it changes, and commits.
 5. Read its report. Answer each open question with the user when the report names one.
-6. Run `review-step` with the notes of the report.
-7. Start the `implementor` agent with the problem rows for the fixes. It commits each fix and answers each problem with `python -m tools.step_close answer-problem`.
-8. When the round posted an `Important` problem, run `review-step` for the next round, up to round 3.
-9. When a protected path changed, ask the user, and run `python -m tools.approve <plan> <step> --answer <yes|no>`.
-10. Run `python -m tools.step_close close <step>`. Fix each item that the gate names and run it again.
+6. When the step changes a shared system, run the full suite once with `python -m tools.test --step <step>`. A shared system is code that the tests of more than one feature run through, as D1017 of `docs/DOCS_CONVENTIONS.md` names it. Name each failing test and the printed count of the tests that ran in the task of the review.
+7. Run `review-step` with the notes of the report.
+8. Start the `implementor` agent with the problem rows for the fixes, on the tier `standard` when each problem of the round is a `Nit`. It commits each fix and answers each problem with `python -m tools.step_close answer-problem`. A new answer to a re-raised problem takes `--replace`.
+9. When the round posted an `Important` problem or re-raised a problem, run `review-step` for the next round, up to round 3. The review command opens that round also without a new `Important` problem.
+10. When a protected path changed, ask the user, and run `python -m tools.approve <plan> <step> --answer <yes|no>`.
+11. Run `python -m tools.step_close close <step>`. Fix each item that the gate names and run it again.
 
 ## Several plans in one session
 1. Start max one agent that writes per worktree at a time. Its first write binds it to that worktree, and the write hook refuses its writes into another worktree.
@@ -28,7 +29,7 @@ An agent task holds the goal and its sources, with no implementation step and no
 4. The hooks judge a write of an agent against the root of its path. When the hook input names no agent, the directory of the session stays the root. Parallel plans then need one session per worktree.
 
 ## Research step
-A step with the verification `COMMAND research_check passes` is a research step. Run `python -m tools.step_close start <step>`, then the skill `research-run` with its section Research step of a plan. No implementor agent runs, and the step changes no source file and no test file. Then continue at step 9 of the procedure.
+A step with the verification `COMMAND research_check passes` is a research step. Run `python -m tools.step_close start <step>`, then the skill `research-run` with its section Research step of a plan. No implementor agent runs, and the step changes no source file and no test file. Then continue at step 10 of the procedure.
 
 ## Fix plan step
 The implementor writes the regression test first when the acceptance of the bug is a test. It runs the test with the options `--step` and `--fails` on the code without the fix, and with `--step` after the fix. The evidence shows the failing run before the passing run, and the step gate refuses the close without it.
@@ -41,10 +42,10 @@ Never run a failed test again by hand to make a gate pass. The test tool runs it
 An agent can report that it waits for its own build or test run. Then read the logs of that run in the folder `tmp/logs/` of the plan folder and the evidence file of the step. When the run finished, send the agent a message with the result and tell it to go on. When no run is active, tell it to run the command again in the foreground.
 
 ## Test that the plan did not name
-When a report names a test that the verification of the plan does not hold, ask the user. After the approval, run `python -m tools.step_close add-check "TEST <name> passes" --answer yes`.
+When a report or a review names tests that the verification of the plan does not hold, ask the user once for the whole list. After the approval, run `python -m tools.step_close add-check "TEST <name> passes" ["TEST <name> passes" ...] --answer yes` once with each line. The tool adds no line when one line breaks the form, and names that line.
 
 ## Test that a step deleted
-When a step deletes a test on a decision of the user, and the verification of the plan holds its check line, ask the user. After the approval, run `python -m tools.step_close remove-check "TEST <name> passes" --answer yes`. The tool refuses a check that a step or a named dependency row needs.
+When a step deletes a test on a decision of the user, and the verification of the plan holds its check line, ask the user. After the approval, run `python -m tools.step_close remove-check "TEST <name> passes" ["TEST <name> passes" ...] --answer yes` once with each line. The tool refuses a check that a step or a named dependency row needs, and then removes no line.
 
 ## Work outside the step
 The implementor implements no need that the step text does not cover. It adds a row with the next id to `extensions.md` of the plan, with `Decision` and `Detail` empty.
@@ -62,10 +63,10 @@ A report or a review can name a row of `docs/DEPENDENCIES.md` whose trigger the 
 8. Run `python -m tools.step_close unblock <step> --answer "<answer of the user>"`. Continue as the user decided.
 
 ## Manual verification
-1. The implementor puts a package into `docs/plans/<plan>/tmp/manual-check/` and nowhere else. It holds the built application with each file that it needs, one start script per part and a readme of max 20 lines. A start script has the file type of `[start_script]` in `tools/project.toml` for the platform, and it passes its arguments to the program. A milestone check package goes into the milestone package folder of `docs/DOCS_CONVENTIONS.md`.
-2. The readme names what to start, what to check and what the user tells the agent.
-3. The implementor starts each script once from its full path and fixes the package when a script fails.
-4. Run `python -m tools.step_close close <step>` first. It accepts an earlier pass of the same check while no product file changed since. When it asks, ask the user to run the check, and pass the answer with `python -m tools.step_close close <step> --answer <yes|no>`. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds.
+1. The implementor on the tier `light` builds the package with `python -m tools.check_package <plan> --readme "<text>"`, and adds `--mode <name>` for each part of the check in a named program mode. The readme text names what to start, what to check and what the user tells the agent. A milestone check package takes `milestone` in place of the plan.
+2. The tool writes the package into the package folder of D310 of `docs/DOCS_CONVENTIONS.md`, with `readme.txt` and one start script per part and per mode. It starts each script once and stops the programs that it started.
+3. When the tool names a failed script, the implementor fixes the cause and runs the tool again. Quote the package path that the tool prints when you ask the user.
+4. Run `python -m tools.step_close close <step>` first. It accepts an earlier pass of the same check while no product file changed since. A product file includes each file of `manual_check_folders`, as D308 of `docs/DOCS_CONVENTIONS.md` names it. When it asks, ask the user to run the check, and pass the answer with `python -m tools.step_close close <step> --answer <yes|no>`. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds.
 5. When the user delegated the check to the agent, run the check yourself and add `--by agent`.
 6. When the user answers with tuning requests, pass `--answer no`. Start the implementor with the requests in the same step; it applies them and rebuilds the package. Ask again. Repeat until the user answers yes.
 7. When the user asks for a new way, follow the section Important problem open after round 3.

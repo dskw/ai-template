@@ -4,7 +4,7 @@ import re
 import shutil
 import urllib.request
 
-from tools._lib import DOCS, ROOT, fail, main, read, run as shell, write
+from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write
 
 WIKI = DOCS / "wiki"
 ASSETS = WIKI / "assets"
@@ -117,7 +117,86 @@ def mermaid_errors(texts):
     return [f"{name}: Mermaid block does not parse: {error}" for (name, _), error in zip(blocks, results) if error]
 
 
-def check_errors():
+CODE_SPAN = re.compile(r"`([^`\n]+)`")
+FENCE = re.compile(r"^\s*```")
+CODE_NAME = re.compile(r"^[A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*(?:<[\w:<>, ]*>)?(?:\(\))?$")
+RULE_NAME = re.compile(r"^[A-Z]+-?\d+[a-z]?$")
+PLACEHOLDER = re.compile(r"[<>*\[\]{}$]|://")
+
+
+def looks_like_code(word):
+    return "_" in word.strip("_") or word.endswith("_") or bool(re.search(r"[a-z][A-Z]|^[A-Z][A-Z0-9_]+$", word))
+
+
+def path_exists(token, paths, source):
+    name = token.removeprefix("./").rstrip("/")
+    if name in paths or name in source:
+        return True
+    if "/" not in name:
+        return any(path.rsplit("/", 1)[-1] == name for path in paths)
+    return any(path.endswith("/" + name) for path in paths)
+
+
+def reference_errors(texts, files, source, allowed, ignored=lambda path: False):
+    paths = set(files)
+    for name in files:
+        while "/" in name:
+            name = name.rsplit("/", 1)[0]
+            paths.add(name)
+    extensions = {name.rsplit(".", 1)[1].lower() for name in files if "." in name.rsplit("/", 1)[-1]}
+    words = set(re.findall(r"\w+", source))
+    errors = []
+    for name, text in texts.items():
+        fence = False
+        for number, line in enumerate(text.split("\n"), 1):
+            if FENCE.match(line):
+                fence = not fence
+                continue
+            for token in [] if fence else (match.strip() for match in CODE_SPAN.findall(line)):
+                if " " in token or token in allowed or RULE_NAME.match(token) or PLACEHOLDER.search(token):
+                    continue
+                last = token.rstrip("/").rsplit("/", 1)[-1]
+                if "/" in token or ("." in last and last.rsplit(".", 1)[1].lower() in extensions):
+                    if not path_exists(token, paths, source) and not ignored(token):
+                        errors.append(f"docs/wiki/{name}:{number}: the path {token} does not exist (D2414)")
+                    continue
+                if not CODE_NAME.match(token):
+                    continue
+                for word in re.findall(r"\w+", token):
+                    if not looks_like_code(word) or word in allowed or word in words:
+                        continue
+                    if word.endswith("_") and any(item.startswith(word) for item in words):
+                        continue
+                    errors.append(f"docs/wiki/{name}:{number}: the name {word} occurs in no source or test file (D2414)")
+    return errors
+
+
+def source_text():
+    parts = []
+    for name in tree_files():
+        if name.endswith((".md", ".txt")) or (name.startswith("docs/") and not name.startswith("docs/design/")):
+            continue
+        try:
+            parts.append((ROOT / name).read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, OSError):
+            continue
+    return "\n".join(parts)
+
+
+def wiki_names():
+    return set(load_project().get("wiki_names", [])) if PROJECT_FILE.exists() else set()
+
+
+def ignored(path):
+    return shell(["git", "check-ignore", "-q", "--no-index", "--", path.rstrip("/")])[0] == 0
+
+
+def references():
+    texts = {name: text for name, text in pages().items() if name != "_sidebar.md"}
+    return reference_errors(texts, tree_files(), source_text(), wiki_names(), ignored)
+
+
+def check_errors(with_references=True):
     missing = [name for name in LIBRARIES if not (ASSETS / name).is_file()]
     if missing:
         return [f"docs/wiki/assets/{name} is missing, run python -m tools.build_wiki_bundle" for name in missing]
@@ -128,10 +207,41 @@ def check_errors():
     if stale:
         errors.append("the wiki bundle is older than the wiki pages, run python -m tools.build_wiki_bundle")
     errors += structure_errors()
+    errors += references() if with_references else []
     return errors + mermaid_errors({f"docs/wiki/{name}": text for name, text in pages().items()})
 
 
+SAMPLE_FILES = ["src/move.rs", "src/net/link.rs", "tests/move_test.rs", "data/guns.toml"]
+SAMPLE_SOURCE = 'fn walk_speed() {}\nconst MAX_LEAD: u32 = 0;\nstruct TickInputs;\nfn bug_walk() {}\nopen("settings.yml")'
+REFERENCE_CASES = [
+    ("names that exist", "`src/move.rs`, `move_test.rs`, `net/link.rs`, `walk_speed()` and `TickInputs::new`", []),
+    ("a deleted test file", "Run `tests/old_test.rs`.", ["page.md:3: the path tests/old_test.rs"]),
+    ("a renamed function", "`walk_rate` sets the speed.", ["page.md:3: the name walk_rate"]),
+    ("a name on the list", "`OUTSIDE_VAR` changes nothing.", []),
+    ("a name prefix", "Each test starts with `bug_`.", []),
+    ("a file that the code names", "The game writes `settings.yml`.", []),
+    ("a rule id, a command and a number", "`D2409`, `cargo run -p client`, `127.0.0.1` and `move` stay.", []),
+    ("a placeholder path", "`src/<module>.rs` and `data/*.toml`", []),
+    ("a generated path", "The build writes `target/debug/client.exe`.", []),
+    ("a code block", "```\nold_name()\n```", []),
+]
+
+
+def selftest():
+    failures = []
+    for title, line, wanted in REFERENCE_CASES:
+        texts = {"page.md": f"# Page\n\n{line}\n"}
+        found = reference_errors(texts, SAMPLE_FILES, SAMPLE_SOURCE, {"OUTSIDE_VAR"}, lambda path: path.startswith("target/"))
+        if len(found) != len(wanted) or not all(any(part in item for item in found) for part in wanted):
+            failures.append(f"{title}: {found or 'no error'}")
+    if failures:
+        fail("build_wiki_bundle selftest failed:\n" + "\n".join(failures))
+    print(f"build_wiki_bundle selftest passed: {len(REFERENCE_CASES)} reference cases")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     if args == ["check"]:
         errors = check_errors()
         if errors:
@@ -140,7 +250,7 @@ def run(args):
     elif not args:
         build()
     else:
-        fail("usage: python -m tools.build_wiki_bundle [check]")
+        fail("usage: python -m tools.build_wiki_bundle [check | selftest]")
 
 
 if __name__ == "__main__":

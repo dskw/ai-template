@@ -1,6 +1,7 @@
 ---
 name: plan-create
 description: Writes a plan folder with steps and verification for open features, for a list of bugs or for a refactor, then creates the worktree of the plan. Use it in the main repository when a feature or a bug has no active plan.
+tier: standard
 ---
 # plan-create
 

@@ -1,0 +1,174 @@
+import re
+from pathlib import PurePosixPath
+
+from tools._lib import ROOT, any_match, fail, main, split_row, tree_files
+
+RULE_FILES = ["docs/*_CONVENTIONS.md", "docs/design/**/*.md"]
+RULE_ID = r"[A-Z]+-?\d+[a-z]?"
+ID_PARTS = re.compile(r"^([A-Z]+)-?(\d+)([a-z]?)$")
+ID_LIST = rf"{RULE_ID}(?:(?:, and |, | and | to ){RULE_ID})*"
+RANGE_SENTENCE = re.compile(rf"\b[Rr]ules? ({ID_LIST}) (?:is|are) in [^`.]*`([^`]+)`")
+
+
+def id_key(item):
+    prefix, number, suffix = ID_PARTS.match(item).groups()
+    return prefix, int(number), suffix
+
+
+def rule_rows(text):
+    rows = []
+    lines = text.split("\n")
+    in_table = False
+    for number, line in enumerate(lines, 1):
+        if not line.startswith("|"):
+            in_table = False
+            continue
+        cells = split_row(line)
+        if cells == ["ID", "Rule"]:
+            in_table = True
+        elif in_table and cells and re.fullmatch(RULE_ID, cells[0]):
+            rows.append((cells[0], number))
+    return rows
+
+
+def named_ids(listing, held):
+    named = set()
+    for item in re.split(r", and |, | and ", listing):
+        first, _, last = item.partition(" to ")
+        if not last:
+            named.add(first)
+            continue
+        low, high = id_key(first), id_key(last)
+        named.update(rule for rule in held if low <= id_key(rule) <= high)
+        named.update((first, last))
+    return named
+
+
+def target_of(source, path, texts):
+    for candidate in (path, str(PurePosixPath(source).parent / path)):
+        parts = []
+        for part in candidate.split("/"):
+            if part == "..":
+                parts = parts[:-1]
+            elif part not in ("", "."):
+                parts.append(part)
+        name = "/".join(parts)
+        if name in texts or (ROOT / name).is_file():
+            return name
+    return None
+
+
+def errors(texts):
+    found = []
+    first_use = {}
+    held = {}
+    for name in sorted(texts):
+        held[name] = set()
+        for item, number in rule_rows(texts[name]):
+            held[name].add(item)
+            if item in first_use:
+                found.append(f"{name}:{number}: the rule id {item} is in use at {first_use[item]}")
+            else:
+                first_use[item] = f"{name}:{number}"
+    groups = {}
+    for name in sorted(texts):
+        for number, line in enumerate(texts[name].split("\n"), 1):
+            if line.startswith("|"):
+                continue
+            for match in RANGE_SENTENCE.finditer(line):
+                target = target_of(name, match.group(2), texts)
+                if target is None:
+                    found.append(f"{name}:{number}: the range sentence names the missing file {match.group(2)}")
+                    continue
+                if target not in held:
+                    held[target] = {item for item, _ in rule_rows((ROOT / target).read_text(encoding="utf-8"))}
+                for item in named_ids(match.group(1), held[target]):
+                    prefix = id_key(item)[0]
+                    group = groups.setdefault((name, target, prefix), {"lines": [], "named": set()})
+                    group["named"].add(item)
+                    if number not in group["lines"]:
+                        group["lines"].append(number)
+    for (name, target, prefix), group in groups.items():
+        rules = {item for item in held[target] if id_key(item)[0] == prefix}
+        lines = ", ".join(str(number) for number in group["lines"])
+        missing = sorted(rules - group["named"], key=id_key)
+        stale = sorted(group["named"] - rules, key=id_key)
+        if missing:
+            found.append(f"{name}:{lines}: the range sentences of {target} leave out the rules {', '.join(missing)}")
+        if stale:
+            found.append(f"{name}:{lines}: the range sentences of {target} name the rules {', '.join(stale)}, which it does not hold")
+    return found
+
+
+def rule_files():
+    return [name for name in tree_files() if any_match(name, RULE_FILES)]
+
+
+def check_errors():
+    return errors({name: (ROOT / name).read_text(encoding="utf-8") for name in rule_files()})
+
+
+SAMPLE_CONVENTIONS = """# Sample conventions
+
+## Rules
+| ID | Rule |
+|---|---|
+| X001 | One. |
+| X002 | Two. |
+
+Rules X010 to X012 and X014 are in `docs/design/SAMPLE.md`. Rule X013 is in `docs/design/SAMPLE.md`.
+"""
+
+SAMPLE_DESIGN = """# Sample design
+
+## Rules
+| ID | Rule |
+|---|---|
+| X010 | Ten. |
+| X011 | Eleven. |
+| X011a | Eleven a. |
+| X012 | Twelve. |
+| X013 | Thirteen. |
+| X014 | Fourteen. |
+
+## Decisions
+| ID | Decision |
+|---|---|
+| X001 | A decision table reuses a prefix. |
+"""
+
+SELFTEST_CASES = [
+    ("clean files", {}, []),
+    ("a duplicate rule id", {"docs/design/SAMPLE.md": SAMPLE_DESIGN + "\n## More rules\n| ID | Rule |\n|---|---|\n| X012 | Again. |\n"}, ["the rule id X012 is in use"]),
+    ("a new rule outside the range", {"docs/design/SAMPLE.md": SAMPLE_DESIGN + "\n| ID | Rule |\n|---|---|\n| X015 | Fifteen. |\n"}, ["leave out the rules X015"]),
+    ("a list form", {"docs/SAMPLE_CONVENTIONS.md": SAMPLE_CONVENTIONS.replace("X010 to X012 and X014", "X010, X011, X011a and X012")}, ["leave out the rules X014"]),
+    ("a rule that moved away", {"docs/design/SAMPLE.md": SAMPLE_DESIGN.replace("| X013 | Thirteen. |\n", "")}, ["name the rules X013"]),
+]
+
+
+def selftest():
+    failures = []
+    for title, change, wanted in SELFTEST_CASES:
+        texts = {"docs/SAMPLE_CONVENTIONS.md": SAMPLE_CONVENTIONS, "docs/design/SAMPLE.md": SAMPLE_DESIGN}
+        texts.update(change)
+        found = errors(texts)
+        if len(found) != len(wanted) or not all(any(part in line for line in found) for part in wanted):
+            failures.append(f"{title}: {found or 'no error'}")
+    if failures:
+        fail("rule_ids selftest failed:\n" + "\n".join(failures))
+    print(f"rule_ids selftest passed: {len(SELFTEST_CASES)} cases")
+
+
+def run(args):
+    if args == ["selftest"]:
+        return selftest()
+    if args:
+        fail("usage: python -m tools.rule_ids [selftest]")
+    found = check_errors()
+    if found:
+        fail("\n".join(found))
+    print("rule ids ok")
+
+
+if __name__ == "__main__":
+    main(run)

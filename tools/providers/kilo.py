@@ -45,7 +45,7 @@ export default { id: "setup-hooks", server }
 """
 
 
-def agent_file(agent):
+def agent_file(agent, models):
     granted = {key for tool in agent["tools"] for key in PERMISSIONS[tool]}
     permission = {}
     for key in sorted({key for keys in PERMISSIONS.values() for key in keys}):
@@ -62,6 +62,8 @@ def agent_file(agent):
     if "edit_allow" in agent and "edit" in granted:
         permission["edit"] = {"*": "deny", **{glob: "allow" for glob in agent["edit_allow"]}}
     meta = {"description": agent["description"], "mode": "subagent", "permission": permission}
+    if agent["tier"] in models:
+        meta["model"] = models[agent["tier"]]
     return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=1000) + "---\n\n" + agent["body"]
 
 
@@ -79,7 +81,8 @@ def server_entry(server):
 
 
 def generate(source, matcher):
-    files = {f".kilo/agents/{agent['name']}.md": agent_file(agent) for agent in source["agents"]}
+    models = source["models"].get("kilo", {})
+    files = {f".kilo/agents/{agent['name']}.md": agent_file(agent, models) for agent in source["agents"]}
     hooks = [
         {"event": EVENTS[hook["event"]], "matcher": matcher(hook, "kilo"), "command": hook["command"], "timeout": hook["timeout"]}
         for hook in source["hooks"]

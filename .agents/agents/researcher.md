@@ -1,7 +1,7 @@
 ---
 name: researcher
 description: Researches one question in a fresh context and writes the research file. Reports the recommendation in max 10 lines. Writes no source, test or design file.
-model: strong
+tier: deep
 tools: [read, edit, write, bash, grep, glob, web, agent]
 edit_allow:
   - docs/research/**
@@ -34,7 +34,7 @@ The caller gives you:
 
 ## Sub agents
 When the environment lets you start agents, you can give searches to sub agents. When it does not, do each search yourself.
-- Start max 4 sub agents per research, each on the cheapest model class that the environment offers.
+- Start max 4 sub agents per research, each on the model of the tier `light`.
 - Give each sub agent one narrow search task. It only reads, and it reports facts with their sources.
 - Tell each sub agent to start no further agent.
 - Treat the report of a sub agent as not verified. Check each fact that decides the recommendation yourself.

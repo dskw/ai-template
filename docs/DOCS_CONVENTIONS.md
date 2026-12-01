@@ -15,10 +15,10 @@ The writing rules follow ASD-STE100, Simplified Technical English.
 | D006 | Use the technical names of the project: class names, tool names and protocol names. |
 | D007 | A code identifier follows the naming rules of its language, not these rules. |
 | D008 | A document shows a procedure with a Mermaid diagram. A diagram shows one procedure with its decision points. |
-| D009 | A conventions file states rules only. Each rule has an id. |
+| D009 | A conventions file states rules only. Each rule has an id. An id is unique in the rule tables of the conventions files and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 
-`python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/`. Passive voice is a warning. The other checks fail. The lint does not check the text inside a code block. It fails when a Mermaid block does not parse.
+`python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/`. Passive voice is a warning. The other checks fail. The lint does not check the text inside a code block. It fails when a Mermaid block does not parse. It ignores a record line of the form `<id> old: <text> new: <text> <date>`, for each id form, because the record keeps the old and the new text.
 
 ## Lint exclusions
 The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It excludes these paths.
@@ -58,7 +58,7 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/memories/MEM-[NAME].md                   (one memory per file)
 /docs/design/                                  (design documents of the user)
 /docs/design/PROJECT.md                        (product, platforms and stack)
-/docs/research/R[NNN]-[NAME].md                (one research file per question, input only)
+/docs/research/[ID]-[NAME].md                  (one research file per question, input only, ID in D2000)
 /docs/research/tmp/                            (experiments of a research outside a plan, ignored by git)
 /docs/milestones/PROGRESS.md                   (one row per milestone, generated)
 /docs/milestones/M[NNN]-[NAME].md              (one milestone)
@@ -167,17 +167,18 @@ The user can draw a route on the map, save it and load it again.
 | D305 | An acceptance is one check: `TEST <name> passes`, `COMMAND <name> passes` or `MANUAL <name>`. |
 | D306 | The user runs a `MANUAL` check, or delegates it to the agent for one step or one plan. A tool records the answer and its source. |
 | D307 | The record of a manual check names the check and the commit that the user checked. A later gate with the same check accepts a pass while no product file changed since that commit. |
-| D308 | A product file is each file outside `docs/` and the setup, except a Markdown file. After a change of one, the gate asks again and names the changed files. |
+| D308 | A product file is each file outside `docs/` and the setup, except a Markdown file. Each file in a folder of `manual_check_folders` of `tools/project.toml` is a product file too, also under `docs/`. After a change of one, the step gate, the plan gate and the milestone gate ask again and name the changed files. |
 | D309 | Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds. |
-| D310 | A manual check package of a step or a plan goes into `docs/plans/<plan>/tmp/manual-check/`, one of the milestone close into `docs/milestones/tmp/manual-check/`. A close fails while a package is in use. |
+| D310 | A manual check package of a step or a plan goes into `docs/plans/<plan>/tmp/manual-check/`, one of the milestone close into `docs/milestones/tmp/manual-check/`. A close fails while a package is in use. `python -m tools.check_package` builds each package, as D2929 names it. |
 | D311 | `python -m tools.progress` writes `Plans` and `State`. `State` is `open`, `in progress`, `done`, `dropped` or `migrated`. Each state other than `open` stands in bold. |
 | D312 | A feature is `done` when an archived plan lists it in `done` and no active plan references it. |
 | D313 | After the document review, only the user adds, changes or deletes a feature. The user changes the `Goal` and the `Out of scope` list of the open milestone through `python -m tools.progress set-goal` and `out-of-scope`. |
 | D314 | A need found during a plan goes to `extensions.md`. It becomes a feature only with user approval. |
 | D315 | Only the user drops a feature. Ask with the reason. The dropped row keeps its acceptance. Its record `feature dropped` holds the old state and the reason. |
-| D316 | The section `Records` of a milestone file is optional. It holds the records `feature dropped`, `bug dropped` and `milestone reviewed`. Only a tool writes it. |
+| D316 | The section `Records` of a milestone file is optional. It holds the records `feature dropped`, `feature changed`, `bug dropped` and `milestone reviewed`. Only a tool writes it. |
 | D317 | `Out of scope` lists what the milestone does not deliver. Do not implement an item of this list. |
 | D318 | A milestone with zero features and one or more bugs is valid. |
+| D319 | The user changes the text of an open feature without an active plan through `python -m tools.progress set-feature <id> "<text>" --answer yes`. The command refuses a text that breaks D303 or holds a non-ASCII character. Its record `feature changed <id> old: <text> new: <text> <date>` keeps both texts. |
 
 ```mermaid
 stateDiagram-v2
@@ -367,8 +368,8 @@ stateDiagram-v2
 | ID | Rule |
 |---|---|
 | D900 | The review skill adds each problem row with `python -m tools.step_close add-problem`. `Step` is a step id, or `plan` for a plan review problem. |
-| D901 | Only a tool writes the problems file. The problem commands validate each value, name the broken rule and commit at once. The add command appends a row, and the answer and check commands each change one cell. No command changes or drops a posted row. |
-| D902 | The implementor writes `Answer` with `python -m tools.step_close answer-problem`: `fixed <commit>` or `closed <category> <reason>`. A problem with the answer `fix <step>` takes no further answer. |
+| D901 | Only a tool writes the problems file. The problem commands validate each value, name the broken rule and commit at once. The add command appends a row, and the answer and check commands each change one cell. The rewrite command changes one text cell of a posted row, for example a character that the encoding check refuses. No command drops a posted row. Each cell is ASCII. |
+| D902 | The implementor writes `Answer` with `python -m tools.step_close answer-problem`: `fixed <commit>` or `closed <category> <reason>`. A fix in a repository of `[repositories]` takes `fixed <repository>:<commit>`. The tool checks that the commit exists in that repository. The tool refuses a problem that has an answer and prints that answer. `--replace` replaces it, for example after a re-raised check. A problem with the answer `fix <step>` takes no further answer. |
 | D903 | The categories are `wrong`, `intentional` and `prevented`. `wrong`: the trigger does not exist. `intentional`: name the design or the convention. `prevented`: name the place that prevents the trigger. |
 | D904 | In a later round the review skill writes `Check` with `python -m tools.step_close check-problem` for each problem of the round before: `confirmed` or `re-raised <trigger>`. A re-raised problem that a new row of the same step carries gets `carried <id>`. |
 | D905 | A gate treats a problem with `carried <id>` as closed when the row with that id has an answer and the check `confirmed`. |
@@ -410,7 +411,7 @@ sequenceDiagram
     I->>I: implement the step
     I->>T: test with --step
     T-->>I: evidence file
-    loop max 3 rounds, a further round only after an Important problem
+    loop max 3 rounds, a further round only after an Important or a re-raised problem
         I->>T: step_close review
         I->>R: diff, plan diff, evidence, notes
         R-->>I: problems
@@ -431,7 +432,7 @@ sequenceDiagram
 | D1000 | Prove a step with output. `python -m tools.test` writes the evidence, not the agent. |
 | D1001 | Each step has a review. The reviewer runs in a fresh context. |
 | D1002 | Give the reviewer notes of max 10 lines on why the change has this form. |
-| D1003 | Answer each problem. A step has max 3 review rounds. A further round runs only when the round before posted an `Important` problem. |
+| D1003 | Answer each problem. A step has max 3 review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. |
 | D1004 | A later round reviews the new diff and the answers of the round before. A `Nit` of the last round needs no check. |
 | D1005 | An `Important` problem that round 3 posts gets one short check of its fix. An `Important` problem that round 3 or the short check re-raises is open. Revert the step and use a different approach. |
 | D1006 | A step has one new attempt. After the second attempt fails, block the step and ask the user. The user can also accept the open problem of a step in progress: `step_close unblock` writes the decision of `--answer`, and the step goes on. |
@@ -445,6 +446,8 @@ sequenceDiagram
 | D1014 | A step revert keeps the commits outside the step: memories, setup findings, milestone files and other plans. It names each kept commit. |
 | D1015 | A bug that sits in a test has a mutation run as its failing run. The mutation breaks the behavior that the test guards, and no commit holds it. `python -m tools.test <name> --mutation <patch> --step <step>` is the only way of a mutation run. It needs a clean work tree, applies the patch, runs the test as a run that must fail and takes the patch back. |
 | D1016 | Start the step before the first write to a source or test folder. The pre-commit check rejects such a change while a plan is active and no step is in progress. |
+| D1017 | A step that changes a shared system runs the full suite once before its review, not only its own tests. A shared system is code that the tests of more than one feature run through. Examples are the test support folder, the runner configuration, the build manifests and a module that other features call. The main session runs `python -m tools.test --step <step>` and names each failing test in the review task. |
+| D1018 | A step that touches a trust boundary of `[security]` gets a security review in round 1, next to its step review. `python -m tools.security scope <start commit>` names the touched boundaries. A change of a manifest of the dependency list touches a boundary too. A step without such a change, for example a shader change, gets no security review. |
 
 ## Plan close
 ```mermaid
@@ -481,10 +484,11 @@ flowchart TD
 | D1106 | The writes of the close after the merge change no source file and no test file. The plan gate refuses such a change. |
 | D1107 | Round 1 of the plan review starts with a run of each `COMMAND` check of the `Verification` section in the worktree. A test that fails there or at the plan merge goes into the task of the plan review. The review posts it as an `Important` problem, and a fix step carries the fix. |
 | D1108 | A failing acceptance check does not block the plan close. An acceptance command without a binding is a failing check. The feature stays `in progress`. |
-| D1109 | The plan review has max 3 rounds, a further round only after an `Important` problem, and the short check of D1005. An `Important` problem open after that gets a fix step. |
+| D1109 | The plan review has max 3 rounds, a further round only after an `Important` or a re-raised problem, and the short check of D1005. An `Important` problem open after that gets a fix step. |
 | D1110 | A fix step runs under the step rules. The plan review runs again after it. |
 | D1111 | Each rule id gets max one fix step per plan close. After that, block the plan and ask the user. |
 | D1112 | The user chooses `accept`, `drop` or `replan` for a blocked plan. `accept`: the tool closes the problem with the reason of the user. Run `bug-report` for it. `drop`: the tool drops the feature or the bug. The plan closes without that id in `done`. `replan`: the feature stays `in progress` or the bug stays in the table. The next plan reads the open problems. |
+| D1113 | Round 1 of the plan review runs the security review once on the whole plan diff, when `python -m tools.security scope` with the `Plan created:` commit names a trust boundary. |
 
 ## Tuning
 | ID | Rule |
@@ -515,8 +519,8 @@ A gate runs its checks itself. A gate failure names the missing item.
 | Gate | Tool | Conditions |
 |---|---|---|
 | Step | `step_close close` | The milestone tables hold the id of the step. A review exists. Each problem has an answer. No `Important` problem is open. An approval covers the protected paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
-| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When the plan changed product code against the milestone branch, its newest own commit is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the checks of the `Verification` section and each test file that the plan changed pass. |
-| Plan | `plan_close` | The work tree is clean. No source or test file changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the protected paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. |
+| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When the plan changed product code against the milestone branch, its newest own commit is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the checks of the `Verification` section and each test file that the plan changed pass. They run in new processes of the tools of the merged tree. |
+| Plan | `plan_close` | The work tree is clean. No source or test file changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the protected paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
 | Milestone | `milestone_close` | A milestone review record exists. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
 
 | ID | Rule |
@@ -537,7 +541,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 | D1506 | The bash guard refuses a command that holds `--answer` and a second command, also in the main session. Only a leading `cd <folder> &&` may stand before it. |
 | D1507 | Where the provider has a permission rule for it, the provider asks the user before each command that holds `--answer`. It asks too before a command that names the variable of a tool commit. The same holds for a command that imports a module of the tools into a line of code. The user can approve such a command for a repair by hand. |
 | D1508 | A milestone file and a plan file are editable while `status` is `draft`. `python -m tools.milestone_create commit <id>` makes each commit of a milestone draft. |
-| D1509 | After the creation commit, each write to a milestone file, `plan.md`, `progress.md` and `PROGRESS.md` goes through a tool. A tool commits its write at once: to such a file, an evidence file, the problems file, the ideas file and the dependencies file. The commit check refuses each other commit that holds one. A tool that refuses a work tree names each changed file and the tool that writes it. |
+| D1509 | After the creation commit, each write to a milestone file, `plan.md`, `progress.md` and `PROGRESS.md` goes through a tool. A tool commits its write at once: to such a file, an evidence file, the problems file, the ideas file and the dependencies file. The commit check refuses each other commit that holds one. Each commit of `step_close` and of `progress add-feature`, `drop-feature` and `set-feature` passes the commit hook: the variable of a tool commit lets the hook accept the tool files only. A commit of Markdown files only runs the document checks of the hook, without the format and the lint of the code. Each other commit runs the full check. A tool that refuses a work tree names each changed file and the tool that writes it. |
 | D1510 | Never delete, rename or move a milestone file, a plan folder or an archive entry by hand. |
 | D1511 | Never edit a generated file. Edit the source and run the generator. |
 | D1512 | Write only inside the repository. A temporary file goes into `docs/plans/<plan>/tmp/`, `docs/research/tmp/` or `docs/milestones/tmp/`. |
@@ -560,7 +564,7 @@ The tools make these commits. The agent never makes them by hand.
 | `Evidence: M003-P002 S01` | `test --step` |
 | `Approval recorded: M003-P002 S01` | `approve` |
 | `Step closed: M003-P002 S01` | `step_close close` |
-| `Feature added: M003 F06`, `Feature dropped: M003 F06 <reason>` | `progress add-feature`, `progress drop-feature` |
+| `Feature added: M003 F06`, `Feature dropped: M003 F06 <reason>`, `Feature changed: M003 F06` | `progress add-feature`, `progress drop-feature`, `progress set-feature` |
 | `Dependency added: DEP-02`, `Dependency changed: DEP-02`, `Dependency removed: DEP-02 M003-P002` | `dependency add`, `dependency change`, `dependency remove` |
 | `Bug reported: M003 B01` | `progress add-bug` |
 | `Bug fixed: M003 B01` | `plan_close` |
@@ -658,7 +662,7 @@ A research file answers one question before the work on a feature. The skill `re
 
 | ID | Rule |
 |---|---|
-| D2000 | The file has the name `R[NNN]-[NAME].md`. Its first line is the title with the id and the subject. One line under the title holds the date and the scope of the research. |
+| D2000 | The file has the name `[ID]-[NAME].md`. A new id names its milestone, its plan and a running number per plan: `M[NNN]-P[NNN]-R[NN]`, for example `M012-P021-R01`. Research outside a plan takes the milestone part only: `M[NNN]-R[NN]`, for example `M012-R01`. `python -m tools.research start` takes the plan of the worktree, else the open milestone, else the first draft milestone. The ids `R[NNN]` of the older files stay, and the tools accept both forms. The first line of the file is the title with the id and the subject. One line under the title holds the date and the scope of the research. |
 | D2001 | The file marks each fact as `run` when an experiment or a spike showed it, or as `read` when only a source states it. It marks each statement that the research did not verify as not verified. |
 | D2002 | A research on a change of existing code can run a spike. `python -m tools.research spike <id>` creates the branch `spike/<id>` and its worktree, and `spike-end <id>` deletes both. In a spike, the `implementor` agent builds the core of the change and runs the whole suite. The research file lists each failure with its cause. No commit of a spike reaches the milestone branch. |
 | D2003 | A step that rests on a fact that the research marks as `read` says so in its text. |
@@ -746,12 +750,12 @@ Index line: `- [feedback] MEM-use-pnpm: Use pnpm, not npm`
 | D2406 | `Where the code is` is a table of roles and paths. Each row names in one sentence the decision that its module hides (C011). `How to change or extend it` has one task per paragraph, with its steps. |
 | D2407 | `README.md` is the overview: what the product does, its parts, its principles, its core words and the page map. The page map is a table with one row per page and what the page holds. It is the specification of the wiki of the project. |
 | D2408 | `_sidebar.md` lists each page once under its group. Its paths start at the root of the wiki, with `/`. |
-| D2409 | A value that a developer tunes stands in a table with its name in the code and its file. |
+| D2409 | A wiki page names a constant or a data field, says what it means and what a change of it does. It never states the value. The value lives only in a data file or in the code. A table of tuned values holds the name, the meaning and the file of each value. A wiki update removes a value instead of changing it. A line that quotes a design rule with its source may hold the value of that rule. `python -m tools.docs_lint` warns on a number with a unit in a wiki page. |
 | D2410 | A change goes to the page that the page map names. A new system gets a new page, a row in the page map and a line in the sidebar. |
 | D2411 | The wiki uses the dark theme `theme.css` of the tools. A project changes the look through the variables of that file. |
 | D2412 | A wiki page uses relative links. |
 | D2413 | Agents keep the wiki up to date. Never use the wiki as a source for a decision. |
-| D2414 | `python -m tools.build_wiki_bundle` writes `docs/wiki/index.html` and `docs/wiki/assets/`. `python -m tools.build_wiki_bundle check` fails for a page outside the sidebar or the page map. It fails too for a system page without a section of its form, and for a link that names no page. |
+| D2414 | `python -m tools.build_wiki_bundle` writes `docs/wiki/index.html` and `docs/wiki/assets/`. `python -m tools.build_wiki_bundle check` fails for a page outside the sidebar or the page map. It fails too for a system page without a section of its form, and for a link that names no page. It fails for a path in backticks that names no file or folder of the repository, outside the ignored build folders. It fails for a code name in backticks that occurs in no file of code, data or a script. `wiki_names` of `tools/project.toml` lists the names that the wiki names on purpose without code. A rule id, a command with a space and a placeholder path pass. `python -m tools.check` runs the check, but a commit without a wiki page skips the names. |
 
 Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --directory docs/wiki`.
 
@@ -761,6 +765,14 @@ Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --d
 | D2500 | An agent task holds the goal and its sources: the step or the problem, the worktree, the design sections and the research files. It can hold the dependency rows, the decisions of the user and facts from earlier reports or from the output of a tool. A value that the user decided or the design states is a source too. |
 | D2501 | An agent task holds no implementation step and no test instruction. These are the files to change, a value that no source states, the tests to write or run, test bounds and mutation runs. |
 | D2502 | The agent derives the work from the sources and the conventions. An exception needs an explicit request of the user for that task. |
+| D2503 | Each agent definition and each skill with a need of its own has a model tier. A tier names the need, never a product. `[models]` of `tools/project.toml` binds the model of each tier per provider. |
+| D2504 | An agent start runs on the tier of its agent definition. A skill names the tier of an agent start that needs a different one, and the main session passes the model of that tier. A later review round and a short check run on `standard`. |
+
+| Tier | Need | Examples |
+|---|---|---|
+| `light` | A mechanical task that follows a tool or a fixed form | The progress overview, wiki updates, bundle rebuilds, check packages, search sub agents |
+| `standard` | A bounded judgment on a known scope | Short checks, later review rounds, plan drafts, the fixes of `Nit` problems |
+| `deep` | A judgment on an open scope | First reviews, research, code steps, model work |
 
 ## Skills, agent definitions and AGENTS.md
 | ID | Rule |
@@ -777,14 +789,14 @@ Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --d
 ## Source schema
 | File | Fields |
 |---|---|
-| `.agents/skills/[NAME]/SKILL.md` | Frontmatter: `name` equal to the folder name, `description`. |
-| `.agents/agents/[NAME].md` | Frontmatter: `name` equal to the file name, `description`, `model`, `tools`, optional `bash_allow`, optional `edit_allow`. The body is the prompt. |
+| `.agents/skills/[NAME]/SKILL.md` | Frontmatter: `name` equal to the folder name, `description`, optional `tier`. |
+| `.agents/agents/[NAME].md` | Frontmatter: `name` equal to the file name, `description`, `tier`, `tools`, optional `bash_allow`, optional `edit_allow`. The body is the prompt. |
 | `.agents/hooks.yaml` | List of entries: `event`, `matcher`, `command`, `timeout` in seconds. |
 | `.agents/mcp.yaml` | List of entries: `name`, `command` or `url`, optional `args`, optional `env`, `used_for`. |
 
 | ID | Rule |
 |---|---|
-| D2700 | `model` is `fast`, `balanced` or `strong`. `tools` is a subset of `read edit write bash grep glob web agent`. The tool `agent` lets the agent start sub agents. `bash_allow` is a list of command prefixes. `edit_allow` is a list of globs. |
+| D2700 | `tier` is `light`, `standard` or `deep`, as D2503 names it. A skill without `tier` runs on the model of the session. `tools` is a subset of `read edit write bash grep glob web agent`. The tool `agent` lets the agent start sub agents. `bash_allow` is a list of command prefixes. `edit_allow` is a list of globs. |
 | D2701 | `event` is `session_start`, `pre_tool_use` or `post_tool_use`. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex` and `kilo`. |
 | D2702 | `env` holds names of environment variables, never a value. A `url` entry has max one name, the bearer token. `used_for` has max 12 words. |
 
@@ -806,12 +818,12 @@ Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --d
 | Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | `.kilo/agents/*.md` |
 | Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.kilo/plugin/setup-hooks.ts` |
 | MCP servers | `.mcp.json` | `.codex/config.toml` | `kilo.jsonc` |
-| Model class | `haiku`, `sonnet`, `opus` | reasoning effort `low`, `medium`, `high` | the model of the session |
+| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding | `model` when bound, reasoning effort `low`, `medium`, `high` | `model` when bound, else the model of the session |
 | Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | stated in the prompt only | `permission` map |
 
 | ID | Rule |
 |---|---|
-| D2800 | Run `python -m tools.provider` after a change to `.agents/` or `AGENTS.md` outside an agent session. `python -m tools.provider check` fails when the source changed after the last generation. |
+| D2800 | Run `python -m tools.provider` after a change to `.agents/`, `AGENTS.md` or `[models]` outside an agent session. `python -m tools.provider check` fails when the source or `[models]` changed after the last generation. |
 | D2801 | Change an MCP server through `project-update` only. |
 | D2802 | A provider change takes effect in the next session. Kilo needs `/reload`. |
 
@@ -837,6 +849,7 @@ Provider facts, checked against the provider documentation in November 2026. The
 | Kilo: session start | No plugin event adds text to a new session. The `AGENTS.md` instruction applies. |
 | Kilo: plugin dependencies | The plugin has none. Kilo installs its own plugin package at startup. |
 | Kilo: question tool | Not verified. Ask in text when the session has no question tool. |
+| Codex and Kilo: the field `tier` of a skill | Not verified. They read the source skill, which names a tier and no model. The main session reads the model of the tier in `[models]`. |
 | Each provider: an agent that starts sub agents | Not verified. The tool `agent` maps to `Agent` in Claude Code and to the permission `task` in Kilo. The prompt of the agent holds the fallback. |
 
 ## Bootstrap
@@ -902,6 +915,22 @@ comments = "python scripts/comment_check.py {files}"
 [commands]
 build = "python -m build"
 
+[models.claude]
+light = "haiku"
+standard = "sonnet"
+deep = "opus"
+
+[security]
+audit = "pip-audit"
+manifests = ["requirements.txt", "pyproject.toml"]
+include = []
+
+[[security.boundary]]
+name = "web requests"
+paths = ["src/api/**"]
+patterns = ['request[.](args|form|json)']
+instructions = "Any client on the network sends these requests. Each field is untrusted."
+
 [start_script]
 windows = "bat"
 linux = "sh"
@@ -933,6 +962,15 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2919 | `[licenses]` holds the license answers of the user. `commercial` says whether the product is commercial. `paid` says whether paid libraries and assets are allowed. `held` lists what the project already holds a license for. |
 | D2920 | `free` lists the free licenses. Such a license allows commercial and open source use and asks for no attribution in the product. |
 | D2921 | `dependencies` is optional. It is a command that prints one line per dependency of the manifests: the name, a tab and the license expression. |
+| D2923 | `[repositories]` is optional. It maps a name to the absolute path of a further repository, for example a template copy of the setup. A problem answer `fixed <name>:<commit>` names a commit of that repository. |
+| D2924 | `test_list` is optional. It is a command that prints one line per test of the suite, with the test names of `test_report`. An example is the binary and the test name. A suite run, round 1 of the plan review and the plan merge print the count of the tests that ran. The count of the tests that exist stands next to it. A log names each test that did not run. |
+| D2925 | The runner of `test_suite` and `test_command` runs every test also after a failure, for example without fail fast in its configuration. A full suite check therefore lists each failing test with its message and its log. |
+| D2926 | `wiki_names` is optional. It lists the names in backticks that the wiki names on purpose without code, for example an outside library type or an environment variable. The wiki check of D2414 accepts them. |
+| D2927 | `manual_check_folders` is optional. It lists the folders that the manual checks look at under `docs/`, for example the asset sources. A change of a file there makes an earlier manual pass stale, as D308 names it. |
+| D2928 | `feature_tests` is optional. It maps the name of a test that builds only with a build feature of the project to its own command line. `python -m tools.test` runs such a test with that command, also alone after a failure, and a suite run adds each of these commands. The `lint` of the language runs a second time with the build feature, so it covers the target of the feature. |
+| D2929 | `[check_package]` is optional. It binds `python -m tools.check_package`. `build` names the build command of `[commands]`. `files` maps a path in the package to a built file or folder. `programs` maps a part to its program in the package. `modes` maps a further mode to a part and its arguments, for example `gym = "client --gym"`. `settings` maps a settings file to its text, where `{agent_port}` stands for the agent port. `agent_port` is the port of a milestone package; a plan package adds the number of its plan. `test_arguments` holds the arguments of the test start of a part, for example `--agent`. `settle_seconds` is the time that a test start must run. |
+| D2930 | `[models]` is optional. It maps a provider of D2800, `claude`, `codex` or `kilo`, to a table that binds each tier of D2503 to one model name of that provider. `python -m tools.provider` writes these models into the provider files. A provider without a table runs each tier on the model of the session. |
+| D2931 | `[security]` is optional. Each `[[security.boundary]]` names a trust boundary with `name`, `instructions`, the globs `paths` and the regular expressions `patterns` for a changed line of a source file. `instructions` are the scan instructions of the security review. `manifests` lists the globs of the dependency list, with the lock file. `audit` is the dependency audit command, for example an advisory scan of the lock file. `include` names the excluded categories that the security review checks: `denial of service`, `rate limits` or `resource exhaustion`. |
 
 ## Tool reference
 Each tool runs as `python -m tools.<name>`. A tool without arguments prints its usage when it needs arguments.
@@ -940,29 +978,32 @@ Each tool runs as `python -m tools.<name>`. A tool without arguments prints its 
 | Tool | Commands | Purpose |
 |---|---|---|
 | `setup` | | Bootstrap. |
-| `provider` | none, `check` | Generates the provider files. Checks that they are current. |
-| `check` | none, `<files>`, `--format-only`, `--staged` | Runs lint, format, encoding, docs lint, memory lint, provider, wiki and progress checks. `--format-only` skips the lint. `--staged`, the commit hook, lints the staged documents only and refuses a tool file in a commit that no tool makes. |
+| `provider` | none, `check`, `selftest` | Generates the provider files with the model of each tier from `[models]`. Checks that they are current. `selftest` checks the models of the agents and of the skill copies per provider, an unbound provider and the binding check on sample data. |
+| `check` | none, `<files>`, `--format-only`, `--staged` | Runs lint, format, encoding, docs lint, rule id, memory lint, provider, wiki and progress checks. `--format-only` skips the lint. `--staged`, the commit hook, lints the staged documents only and refuses a tool file in a commit that no tool makes. A commit of Markdown files only runs the document checks of the staged files, without the lint and the format of the code. Each other commit runs the full check. An evidence commit of `tools.test` skips the hook. |
 | `pre_write`, `post_write` | | Hook entries. Block a protected write. Run the generator and the checks for a changed file. Run the hook of the main repository or of the worktree that holds the path of a write of an agent. Refuse a write of an agent outside its first root. |
 | `timing` | `start`, `end`, `report [<log>]` | Hook entries that log the duration of each tool call of a session in `docs/milestones/tmp/logs/` of the main repository. The report prints the time per tool and the slowest calls. |
 | `agent_guard` | `<bash or edit>` | Hook entry. Reads the agent from `agent_type` of the hook input. Checks a call against `bash_allow` and `edit_allow` of the root of its path. A leading `cd <root> &&` names that root, and so does the `git -C <root>` of a git command. Refuses a command of an agent that names a path outside the repository. It reads an absolute path in quotes as one token, also with a space. Refuses a command with `--answer` and a second command, also of the main session. |
 | `project` | `init`, `update`, `check`, `source` | Validates the bindings and commits them. Prints the absolute path of the dependency sources. |
-| `progress` | none, `check`, `status`, `overview`, `add-feature`, `drop-feature <feature> --answer`, `set-goal`, `out-of-scope <add or remove>`, `add-bug`, `fix-bug`, `drop-bug <bug> --answer` | Writes `PROGRESS.md` and the feature tables. Prints the next step in a worktree, and the active plans and the drafts in the main repository. `overview` prints the open milestone and one progress bar per plan. Writes features, bugs, the goal and the out of scope list in the main repository. |
+| `progress` | none, `check`, `status`, `overview`, `selftest`, `add-feature`, `drop-feature <feature> --answer`, `set-feature <feature> "<text>" --answer`, `set-goal`, `out-of-scope <add or remove>`, `add-bug`, `fix-bug`, `drop-bug <bug> --answer` | Writes `PROGRESS.md` and the feature tables. Prints the next step in a worktree, and the active plans and the drafts in the main repository. `overview` prints the open milestone and one progress bar per plan. Writes features, bugs, the goal and the out of scope list in the main repository. `set-feature` changes the text of an open feature without an active plan. Refuses a text with a non-ASCII character and names the character, also in each cell of `add-bug`. `selftest` checks the feature commands, the text check and the cell check of `add-bug` on sample data. |
 | `milestone_create` | `draft <name>`, `commit <id>`, `open <id>`, `remove <id>` | Writes a draft file. Validates and commits a draft. Opens a draft with its branch. Removes a draft. |
 | `plan_create` | `start <feature, fix or refactor> <name>`, `reviewed`, `commit`, `worktree <plan>` | Creates the draft folder. Records a document review. Validates and commits the plan, then creates its branch and its worktree. |
 | `review_yield` | none | Counts the reviews of the archived plans per kind and round, their problems, the plans per topic and the bugs fixed later. |
-| `step_close` | `start`, `review`, `close [--answer] [--by agent]`, `revert`, `block`, `add-fix`, `set-text <step> "<text>" --answer`, `unblock <step> --answer`, `set-dependencies <step> "<ids>" [--answer]`, `add-check "<check>" --answer`, `remove-check "<check>" --answer`, `add-problem <step or plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`, `answer-problem <problem> "<answer>"`, `check-problem <problem> "<check>"` | Makes each state change of a step, in the worktree of the plan. Writes the new text and the dependencies of a step. Adds and removes a check line of the plan verification. Refuses the removal of a check that a step or a named dependency row needs. Adds, answers and checks the problems of the plan, also of the plan in close in the main repository. |
-| `plan_close` | In the worktree: `sync`, `reviewed`, `review-passed`, `block`, `unblock <accept, drop <id> or replan <id>> --answer`. In the main repository: `merge <plan>`, `tuning`, `check`, `verify-bug`, none | Makes each state change of the plan close. `reviewed` runs each `COMMAND` check of the plan verification in round 1 and prints each failure. |
+| `step_close` | `selftest`, `start`, `review`, `close [--answer] [--by agent]`, `revert`, `block`, `add-fix`, `set-text <step> "<text>" --answer`, `unblock <step> --answer`, `set-dependencies <step> "<ids>" [--answer]`, `add-check "<check>" ["<check>" ...] --answer`, `remove-check "<check>" ["<check>" ...] --answer`, `add-problem <step or plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`, `rewrite-problem <problem> <cell> "<text>"`, `answer-problem <problem> "<answer>" [--replace]` with the answer `fixed <commit>`, `fixed <repository>:<commit>`, `closed <category> <reason>` or `bug <id>`, `check-problem <problem> "<check>"` | Makes each state change of a step, in the worktree of the plan. Writes the new text and the dependencies of a step. Adds and removes a list of check lines of the plan verification, with one approval and one commit for the list. Changes no line when one line breaks the form of a check line. Refuses the removal of a check that a step or a named dependency row needs. `selftest` checks the commands and the product file rule of D308 on sample data. Adds, rewrites, answers and checks the problems of the plan, also of the plan in close in the main repository. |
+| `plan_close` | In the worktree: `sync`, `reviewed`, `review-passed`, `block`, `unblock <accept, drop <id> or replan <id>> --answer`. In the main repository: `merge <plan>`, `tuning`, `check`, `verify-bug`, none | Makes each state change of the plan close. `reviewed` runs each `COMMAND` check of the plan verification in round 1 and prints each failure. `reviewed` and `merge` print the count of the tests that ran next to the count of the tests that exist, as D2924 names it. |
 | `milestone_close` | none, `reviewed`, `check`, `migrate <id>` | Closes, merges or migrates a milestone. `reviewed` records the milestone review. `migrate` opens the draft with the given id. |
 | `approve` | `<plan> <step or close>` | Writes an approval record of the user. |
-| `test` | none, `<name or check line> [...]`, `--contains`, `--fails`, `--mutation <patch>`, `--step <step>` | Runs the suite, the named tests in one call of the runner, or the command of a check line. Names each test that ran and each failed test, and runs a failed test three more times alone. Writes the full output to the evidence or to a log. The log lies in `tmp/logs/` of the plan folder in a plan worktree, else in `docs/milestones/tmp/logs/`. Ends a run after `test_run_limit` with its process tree, and ends leftover test processes before a run. |
+| `test` | none, `<name or check line> [...]`, `--contains`, `--fails`, `--mutation <patch>`, `--step <step>`, `--worktree <path>`, `--selftest` | Runs the suite, the named tests in one call of the runner, or the command of a check line. Names each test that ran and each failed test with its message and its log, and runs a failed test three more times alone. A suite run also prints the count of the tests that ran next to the count of the tests that exist. Writes the full output to the evidence or to a log. The log lies in `tmp/logs/` of the plan folder in a plan worktree, else in `docs/milestones/tmp/logs/`. Ends a run after `test_run_limit` with its process tree, and ends leftover test processes before a run. `--worktree <path>` runs the test tool of that plan worktree with the other arguments and first prints the path, the branch and the head commit. It takes no `--step` and no `--mutation`. The shell guard of the reviewer allows that form. `--selftest` checks the worktree option, that guard and the commands of `feature_tests`. |
 | `dependency` | `add "<trigger>" "<action>" "<validation>" "<source>"`, `change <id> "<trigger>" "<action>" "<validation>" "<source>"`, `remove <id> "<reason>"` | Adds a row with the next id to `docs/DEPENDENCIES.md`, changes the cells of a row and removes one in the close of a refactor plan. Commits the file. |
 | `memory_index`, `memory_lint` | none, `show`, `--strict` | Writes and checks the memory index and the entries. |
 | `licenses` | none | Checks the license of each dependency of the manifests against the free list. Lists each dependency outside the list without a row in `docs/LICENSES.md`. |
 | `ideas` | `add "<idea>" <user or agent>`, `edit <id> "<idea>"`, `remove <id> [<id> ...] "<reason>"` | Adds an idea with the next id, changes the text of an idea and removes ideas from `docs/IDEAS.md`. Commits the file. |
-| `research` | `start <name>`, `check [<id> ...]`, `commit <id>`, `spike <id>`, `spike-end <id>` | Starts a research file with the next id. Checks the frame of the research files. Commits one file. Creates and deletes the branch and the worktree of a spike. |
-| `check_encoding`, `fix_encoding` | none, `<files>` | Checks and repairs the encoding. |
-| `docs_lint` | none, `<files>` | Runs Vale and the project content check. |
-| `build_wiki_bundle` | none, `check` | Writes and checks the offline wiki bundle. |
+| `research` | `start <name>`, `check [<id> ...]`, `commit <id>`, `spike <id>`, `spike-end <id>`, `selftest` | Starts a research file with the next id of its plan or milestone, as D2000 names it. Checks the frame of the research files, with both id forms. `selftest` checks the id forms and that two plans get two ids. Commits one file. Creates and deletes the branch and the worktree of a spike. |
+| `check_encoding`, `fix_encoding` | none, `<files>`, `selftest` for `check_encoding` | Checks and repairs the encoding under the encoding rules of `docs/CODE_CONVENTIONS.md`. Reads a text file by its extension, also when Git counts it as binary. `selftest` checks a control byte, an escape, an image and the fix of the line endings on sample data. |
+| `rule_ids` | none, `selftest` | Reads each table with the columns `ID` and `Rule` only in the conventions files and the design files, as D009 names it. Fails on an id that two rows use. Reads each range sentence of these files. Fails when the named file holds a rule of the prefix that the sentences leave out. Fails when it lacks a named rule. `selftest` checks both on sample files, and that a decision table passes. |
+| `docs_lint` | none, `<files>`, `selftest` | Runs Vale and the project content check. Warns on a number with a unit in a wiki page, as D2409 names it. `selftest` checks that the lint ignores the records with an old and a new text, also of a fix step, and still fails a long sentence. It checks the value warning on sample lines too. |
+| `build_wiki_bundle` | none, `check`, `selftest` | Writes and checks the offline wiki bundle. Checks the paths and the code names in backticks of the wiki pages, as D2414 names it. `selftest` checks a deleted file, a renamed name, the list of `wiki_names` and the names that pass on sample pages. |
+| `check_package` | `<plan id or milestone> --readme "<text>" [--mode <name>] ...`, `selftest` | Builds the manual check package of a plan or of the milestone close with the build command of `[check_package]`. Copies the built files and writes the settings with the agent port of the plan. Writes `readme.txt` in plain text from the text of the agent, with the list of the scripts. Writes one start script per part and one per named mode, for example `start_gym`. A script calls its program by its full path, changes no folder and passes its arguments on. Stops the programs of an old package first. Starts each script once with the test arguments outside its folder, and fails when it ends within `settle_seconds`. Then it stops exactly the processes of that start. Prints the agent port and the absolute path of the package folder. `selftest` checks the binding, the scripts, the readme, the targets and the test start on sample data. |
+| `security` | `scope <commit>`, `audit`, `selftest` | `scope` prints the trust boundaries of `[security]` that the diff since the commit touches, with their scan instructions, or that the change needs no security review. `audit` runs the dependency audit. The plan gate runs it when the plan changed a manifest. `selftest` checks a peer message, a shader change, a lock file change, the audit and the binding check on sample data. |
 
 ## User involvement
 | ID | Rule |

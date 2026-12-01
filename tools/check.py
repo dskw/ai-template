@@ -2,7 +2,7 @@ import os
 import shlex
 import subprocess
 
-from tools import build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider
+from tools import build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
@@ -106,6 +106,12 @@ def staged_files():
     return [name for name in output.split() if (ROOT / name).is_file()] if code == 0 else []
 
 
+def markdown_only():
+    code, output = shell(["git", "diff", "--cached", "--name-only"])
+    names = output.splitlines() if code == 0 else []
+    return bool(names) and all(name.endswith(".md") for name in names)
+
+
 def run(args):
     format_only = "--format-only" in args
     # the commit hook lints the staged documents only, so a commit prints no warning of an unchanged document
@@ -115,15 +121,22 @@ def run(args):
     if args:
         files = [os.path.relpath(os.path.abspath(name), ROOT).replace("\\", "/") for name in args]
         files = [name for name in files if (ROOT / name).is_file()]
+    documents_only = staged and files is None and markdown_only()
+    if documents_only:
+        files = staged_files()
     documents = [name for name in staged_files() if name.endswith(".md")] if staged and files is None else files
-    checks = [("lint and format", lambda: (language_errors(files, format_only), [])), ("encoding", lambda: (check_encoding.errors(files), []))]
+    checks = [] if documents_only else [("lint and format", lambda: (language_errors(files, format_only), []))]
+    checks.append(("encoding", lambda: (check_encoding.errors(files), [])))
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None) if documents or not staged else ([], [])))
+    if touches(files, rule_ids.RULE_FILES):
+        checks.append(("rule ids", lambda: (rule_ids.check_errors(), [])))
     if touches(files, ["docs/MEMORY.md", "docs/memories/**"]):
         checks.append(("memory lint", memory_lint.lint))
     if touches(files, [".agents/**", "AGENTS.md"]):
         checks.append(("provider", lambda: (provider.check_errors(), [])))
     if touches(files, ["docs/wiki/**"]):
-        checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(), [])))
+        references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"])
+        checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(references), [])))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
     if files is None:

@@ -1,10 +1,10 @@
 import json
+import re
 
 import yaml
 
 from tools._lib import TOOL_COMMIT
 
-MODELS = {"fast": "haiku", "balanced": "sonnet", "strong": "opus"}
 TOOLS = {
     "read": ["Read"],
     "edit": ["Edit"],
@@ -34,14 +34,25 @@ def command_hook(command, timeout=None):
     return hook
 
 
-def agent_file(agent):
+def agent_file(agent, models):
     meta = {
         "name": agent["name"],
         "description": agent["description"],
         "tools": ", ".join(name for tool in agent["tools"] for name in TOOLS[tool]),
-        "model": MODELS[agent["model"]],
+        "model": models.get(agent["tier"], "inherit"),
     }
     return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=1000) + "---\n\n" + agent["body"]
+
+
+def skill_file(text, tier, models):
+    """The skill copy names the model of its tier in place of the tier, and the model next to each tier of an agent
+    start."""
+    head, separator, body = text.partition("\n---\n")
+    head = re.sub(r"\ntier: \w+", "", head)
+    if tier in models:
+        head += f"\nmodel: {models[tier]}"
+    named = lambda match: f"{match.group(0)} (model `{models[match.group(1)]}`)" if match.group(1) in models else match.group(0)
+    return head + separator + re.sub(r"tier `(\w+)`", named, body)
 
 
 def server_entry(server):
@@ -58,13 +69,17 @@ def server_entry(server):
 
 
 def generate(source, matcher):
+    models = source["models"].get("claude", {})
     files = {"CLAUDE.md": "@AGENTS.md\n"}
     for skill in source["skills"]:
         for path in sorted(skill["dir"].rglob("*")):
             if path.is_file():
-                files[f".claude/skills/{skill['name']}/{path.relative_to(skill['dir']).as_posix()}"] = path.read_bytes()
+                content = path.read_bytes()
+                if path == skill["dir"] / "SKILL.md":
+                    content = skill_file(content.decode("utf-8"), skill["tier"], models).encode("utf-8")
+                files[f".claude/skills/{skill['name']}/{path.relative_to(skill['dir']).as_posix()}"] = content
     for agent in source["agents"]:
-        files[f".claude/agents/{agent['name']}.md"] = agent_file(agent)
+        files[f".claude/agents/{agent['name']}.md"] = agent_file(agent, models)
     hooks = {}
     for hook in source["hooks"]:
         group = {"hooks": [command_hook(hook["command"], hook["timeout"])]}

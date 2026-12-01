@@ -1,15 +1,18 @@
 import hashlib
 import json
 import re
+import tempfile
+import tomllib
+from pathlib import Path
 
 import yaml
 
-from tools._lib import ROOT, fail, main, read, words, write
+from tools._lib import PROJECT_FILE, ROOT, fail, main, read, words, write
 from tools.providers import claude, codex, kilo
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
-MODELS = ("fast", "balanced", "strong")
+TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use")
 PROVIDERS = ("claude", "codex", "kilo")
@@ -44,13 +47,15 @@ def load_source():
         name, meta, _ = split(folder / "SKILL.md") if (folder / "SKILL.md").exists() else fail(f"{folder.name}: SKILL.md is missing")
         if meta.get("name") != folder.name or not meta.get("description"):
             fail(f"{name}: name must equal the folder name and description is necessary")
-        skills.append({"name": folder.name, "dir": folder})
+        if "tier" in meta and meta["tier"] not in TIERS:
+            fail(f"{name}: tier must be one of {', '.join(TIERS)}")
+        skills.append({"name": folder.name, "dir": folder, "tier": meta.get("tier")})
     for path in sorted((SOURCE / "agents").glob("*.md")):
         name, meta, body = split(path)
         if meta.get("name") != path.stem or not meta.get("description"):
             fail(f"{name}: name must equal the file name and description is necessary")
-        if meta.get("model") not in MODELS:
-            fail(f"{name}: model must be one of {', '.join(MODELS)}")
+        if meta.get("tier") not in TIERS:
+            fail(f"{name}: tier must be one of {', '.join(TIERS)}")
         tools = meta.get("tools")
         if not isinstance(tools, list) or not tools or any(tool not in TOOLS for tool in tools):
             fail(f"{name}: tools must be a list with a subset of {' '.join(TOOLS)}")
@@ -91,7 +96,35 @@ def load_source():
         unknown = set(server) - {"name", "command", "url", "args", "env", "used_for"}
         if unknown:
             fail(f"{name}: unknown field {' '.join(sorted(unknown))}")
-    return {"skills": skills, "agents": agents, "hooks": hooks, "mcp": servers}
+    return {"skills": skills, "agents": agents, "hooks": hooks, "mcp": servers, "models": models()}
+
+
+def models():
+    """The model of each tier per provider from [models] of the bindings. A provider without a table runs each tier on
+    the model of the session."""
+    if not PROJECT_FILE.exists():
+        return {}
+    try:
+        table = tomllib.loads(read(PROJECT_FILE)).get("models", {})
+    except tomllib.TOMLDecodeError as error:
+        fail(f"tools/project.toml: {error}")
+    errors = binding_errors({"models": table})
+    if errors:
+        fail("\n".join(errors))
+    return table
+
+
+def binding_errors(project):
+    table = project.get("models", {})
+    if not isinstance(table, dict):
+        return ["tools/project.toml: [models] maps each provider to a table of the tiers"]
+    found = []
+    for provider, tiers in table.items():
+        if provider not in PROVIDERS:
+            found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
+        elif not isinstance(tiers, dict) or set(tiers) != set(TIERS) or not all(isinstance(value, str) and value.strip() for value in tiers.values()):
+            found.append(f"tools/project.toml: [models.{provider}] maps each tier of {', '.join(TIERS)} to one model name")
+    return found
 
 
 def matcher(hook, provider):
@@ -99,8 +132,9 @@ def matcher(hook, provider):
     return value[provider] if isinstance(value, dict) else value
 
 
-def source_hash():
+def source_hash(bound=None):
     digest = hashlib.sha256()
+    digest.update(json.dumps(models() if bound is None else bound, sort_keys=True).encode("utf-8"))
     files = [path for path in SOURCE.rglob("*") if path.is_file() and ".generated" not in path.parts]
     for path in sorted(files + [ROOT / "AGENTS.md"], key=lambda item: item.relative_to(ROOT).as_posix()):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
@@ -137,7 +171,7 @@ def generate():
         for folder in folders:
             if not any(folder.iterdir()):
                 folder.rmdir()
-    write(MANIFEST, json.dumps({"source_hash": source_hash(), "files": sorted(files)}, indent=2) + "\n")
+    write(MANIFEST, json.dumps({"source_hash": source_hash(source["models"]), "files": sorted(files)}, indent=2) + "\n")
     print(f"generated {len(files)} provider files")
     if hooks_before is not None and hooks_before != hooks_file.read_bytes():
         print("Codex: the hooks changed, approve them again in /hooks")
@@ -151,6 +185,8 @@ def check_errors():
 
 
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     if args == ["check"]:
         errors = check_errors()
         if errors:
@@ -159,7 +195,73 @@ def run(args):
     elif not args:
         generate()
     else:
-        fail("usage: python -m tools.provider [check]")
+        fail("usage: python -m tools.provider [check|selftest]")
+
+
+SAMPLE_SKILL = """---
+name: sample-show
+description: Shows a sample.
+tier: light
+---
+# sample-show
+
+1. Start the `reviewer` agent on the tier `standard` for a later round.
+2. Start the `implementor` agent for a code step.
+"""
+
+
+def sample_source(folder, tiers):
+    skill = Path(folder) / "sample-show"
+    skill.mkdir(parents=True, exist_ok=True)
+    (skill / "SKILL.md").write_bytes(SAMPLE_SKILL.encode("utf-8"))
+    agent = {"name": "reviewer", "description": "Reviews.", "tier": "deep", "tools": ["read"], "body": "You review.\n"}
+    return {"skills": [{"name": "sample-show", "dir": skill, "tier": "light"}], "agents": [agent], "hooks": [], "mcp": [], "models": tiers}
+
+
+def selftest():
+    bound = {
+        "claude": {"light": "small-a", "standard": "middle-a", "deep": "large-a"},
+        "codex": {"light": "small-b", "standard": "middle-b", "deep": "large-b"},
+        "kilo": {"light": "p/small-c", "standard": "p/middle-c", "deep": "p/large-c"},
+    }
+    changed = {**bound, "claude": {**bound["claude"], "light": "small-new"}}
+    failures, checks = [], []
+
+    def expect(title, condition):
+        checks.append(title)
+        if not condition:
+            failures.append(title)
+
+    def head(text):
+        return text.split("\n---\n")[0].split("\n")
+
+    with tempfile.TemporaryDirectory() as folder:
+        files = {}
+        for module in (claude, codex, kilo):
+            files.update(module.generate(sample_source(folder, bound), matcher))
+        skill = files[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
+        expect("the claude skill names the model of its tier", "model: small-a" in head(skill) and "tier: light" not in head(skill))
+        expect("the claude skill names the model of an agent start", "tier `standard` (model `middle-a`)" in skill)
+        expect("the claude agent takes the model of its tier", "model: large-a" in head(files[".claude/agents/reviewer.md"]))
+        codex_agent = files[".codex/agents/reviewer.toml"].split("\n")
+        expect("the codex agent takes the model and the effort of its tier", 'model = "large-b"' in codex_agent and 'model_reasoning_effort = "high"' in codex_agent)
+        expect("the kilo agent takes the model of its tier", "model: p/large-c" in head(files[".kilo/agents/reviewer.md"]))
+        later = claude.generate(sample_source(folder, changed), matcher)[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
+        expect("a new light model reaches the skill", "model: small-new" in head(later))
+        unbound = {}
+        for module in (claude, codex, kilo):
+            unbound.update(module.generate(sample_source(folder, {}), matcher))
+        expect("an unbound claude agent inherits the model of the session", "model: inherit" in head(unbound[".claude/agents/reviewer.md"]))
+        expect("an unbound claude skill names no model", not any(line.startswith("model:") for line in head(unbound[".claude/skills/sample-show/SKILL.md"].decode("utf-8"))))
+        expect("an unbound codex agent names no model", not any(line.startswith("model =") for line in unbound[".codex/agents/reviewer.toml"].split("\n")))
+        expect("an unbound kilo agent names no model", not any(line.startswith("model:") for line in head(unbound[".kilo/agents/reviewer.md"])))
+    expect("a change of [models] makes the provider files stale", source_hash(bound) != source_hash(changed))
+    expect("a complete binding passes", binding_errors({"models": bound}) == [])
+    expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
+    expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)
+    if failures:
+        fail("provider selftest failed:\n" + "\n".join(failures))
+    print(f"provider selftest passed: {len(checks)} checks")
 
 
 if __name__ == "__main__":

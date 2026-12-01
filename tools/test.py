@@ -2,12 +2,14 @@ import datetime
 import os
 import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 from tools._lib import (
     LOG_FOLDER,
     ROOT,
+    Fail,
     active_plan,
     any_match,
     clean_tree,
@@ -24,6 +26,7 @@ from tools._lib import (
     read,
     require_plan,
     run as shell,
+    setup_root,
     take_option,
     unclean,
     write,
@@ -193,6 +196,23 @@ def read_cases(report):
         return None
 
 
+def test_commands(project, names):
+    own = project.get("feature_tests", {})
+    shared = [name for name in names if name not in own]
+    template = project["test_command"]
+    if not shared:
+        commands = []
+    elif "{names}" in template:
+        commands = [template.replace("{names}", " ".join(shared))]
+    else:
+        commands = [template.replace("{name}", item) for item in shared]
+    return commands + [own[name] for name in names if name in own]
+
+
+def suite_commands(project):
+    return [project["test_suite"], *project.get("feature_tests", {}).values()]
+
+
 def run_once(command, project, plan):
     """One run of a command line with a fresh report. Returns the exit code, the output, the log, the cases of the
     report or None, and whether the run hung."""
@@ -238,7 +258,7 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
     ran = [case for case, _, _ in counted]
     lines = [f"ran {len(ran)}: {', '.join(ran)}" if len(ran) <= LISTED else f"ran {len(ran)}, each named in {log}"]
     if len(ran) > LISTED:
-        write(log, read(log) + "\nTests that ran:\n" + "\n".join(ran) + "\n")
+        write(log, read(log) + RAN_HEADING + "\n".join(ran) + "\n")
     if extra:
         lines.append(f"also ran, not counted: {', '.join(extra[:LISTED])}")
     explained = any(bad for case, bad, _ in cases if case in extra)
@@ -252,11 +272,11 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
         lines.append(f"{len(failed)} tests failed, so no test runs again: look for a shared cause")
     for case, text in failed:
         if len(failed) > RERUN_LIMIT:
-            lines += [f"--- failed: {case}", tail(text)]
+            lines += [f"--- failed: {case}, full output: {log}", tail(text)]
             continue
         count, logs = rerun(case, project, plan)
         if count == RUNS - 1:
-            lines.append(f"--- fails each time: {case}. A steady defect")
+            lines.append(f"--- fails each time: {case}. A steady defect. Logs: {log} {' '.join(logs)}")
         else:
             lines.append(
                 f"--- fails in {count + 1} of {RUNS} runs: {case}. The test has no fixed result: the cause lies in the"
@@ -264,6 +284,60 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
             )
         lines.append(tail(text))
     return 1, "\n".join(lines)
+
+
+RAN_LINE = re.compile(r"^ran \d+: (.*)$")
+RAN_LOG = re.compile(r"^ran \d+, each named in (.+)$")
+RAN_HEADING = "\nTests that ran:\n"
+
+
+def ran_names(text):
+    """The names of the tests that ran, from the line `ran` of each result of `summary` in a text, or from the log
+    that such a line names."""
+    names = set()
+    for line in text.split("\n"):
+        listed, logged = RAN_LINE.match(line), RAN_LOG.match(line)
+        if listed:
+            names |= {" ".join(name.split()) for name in listed.group(1).split(", ") if name.strip()}
+        elif logged and Path(logged.group(1)).is_file():
+            parts = read(Path(logged.group(1))).split(RAN_HEADING, 1)
+            names |= {" ".join(name.split()) for name in (parts[1] if len(parts) == 2 else "").split("\n") if name.strip()}
+    return names
+
+
+def existing_tests(project):
+    """The names of the tests that exist, one per line of the command `test_list` of the binding. None without that
+    command or when it fails."""
+    command = project.get("test_list")
+    if not command:
+        return None
+    try:
+        result = subprocess.run(command, cwd=ROOT, shell=True, capture_output=True, timeout=project["test_run_limit"])
+    except subprocess.TimeoutExpired:
+        return None
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.decode("utf-8", errors="replace").splitlines()
+    return {" ".join(line.split()) for line in lines if line.strip()}
+
+
+def count_text(ran, existing):
+    """The line with the counts and the sorted names of the tests that did not run. Each test that ran exists."""
+    if existing is None:
+        return f"tests: {len(ran)} ran, the count of the tests that exist needs test_list in tools/project.toml", []
+    total = existing | ran
+    return f"tests: {len(ran)} ran of {len(total)} that exist", sorted(total - ran)
+
+
+def count_line(texts, plan=None):
+    """The count of the tests that ran in the results `texts` next to the count of the tests that exist. A log names
+    each test that did not run."""
+    line, missing = count_text(set().union(*(ran_names(text) for text in texts)), existing_tests(load_project()))
+    if missing:
+        log = log_path(plan)
+        write(log, "Tests that did not run:\n" + "\n".join(missing) + "\n")
+        line += f", {len(missing)} did not run, each named in {log}"
+    return line
 
 
 def fails_as_expected(cases, name, contains):
@@ -283,7 +357,7 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     project = load_project()
     names = [name] if isinstance(name, str) and name else list(name or [])
     if kind == "SUITE":
-        commands, label = [project["test_suite"]], "suite"
+        commands, label = suite_commands(project), "suite"
     elif kind == "TEST":
         template, label = project["test_command"], " ".join(names)
         if "{names}" in template:
@@ -312,6 +386,8 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     else:
         code, text = summary(code, output, cases, wanted, log, project, plan, contains, hung)
         evidence_code = code
+        if kind == "SUITE":
+            text += "\n" + count_line([text], plan)
     if step_id:
         append_evidence(plan, step_id, label, command, evidence_code, output, extra)
     return code, text
@@ -364,7 +440,111 @@ def changed_tests(base):
 USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
     ' | "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>] | <name> --mutation <patch> [--step <step>]'
+    ' | --worktree <path> [<name or check line> ...] [--contains] [--fails] | --selftest'
 )
+
+
+def worktree_target(path):
+    """The root of the main repository or of a plan worktree that `path` names, and the line with its path, its branch
+    and its head commit. Fails for each other path."""
+    root = setup_root(path) if path else None
+    if root is None or os.path.normcase(os.path.abspath(path)) != os.path.normcase(str(root)):
+        fail(f"--worktree takes the root of a plan worktree of this repository, not {path}")
+    code, commit_id = shell(["git", "-C", str(root), "rev-parse", "--short=12", "HEAD"])
+    _, name = shell(["git", "-C", str(root), "symbolic-ref", "--short", "-q", "HEAD"])
+    if code != 0:
+        fail(f"{root} has no head commit")
+    return root, f"worktree: {root.as_posix()}\nbranch: {name.strip() or 'detached'}\nhead: {commit_id.strip()}"
+
+
+def run_in_worktree(path, args):
+    """Runs the test tool of a worktree with the other arguments there, after a line with the path and the head commit.
+    A run in another worktree writes no evidence and applies no patch."""
+    if "--step" in args or "--mutation" in args:
+        fail("a run with --worktree writes no evidence and applies no patch: drop --step and --mutation")
+    root, header = worktree_target(path)
+    print(header, flush=True)
+    return subprocess.run([sys.executable, "-m", "tools.test", *args], cwd=root).returncode
+
+
+def worktree_cases():
+    """The worktree option and the guard of the reviewer on the test runs that name a worktree."""
+    from tools import agent_guard
+
+    errors = []
+    root, header = worktree_target(str(ROOT))
+    head_id = git("rev-parse", "--short=12", "HEAD")
+    if root != ROOT.resolve() or f"worktree: {ROOT.resolve().as_posix()}" not in header or f"head: {head_id}" not in header:
+        errors.append(f"--worktree of this root: {header}")
+    for path in (str(ROOT / "docs"), str(ROOT.parent), ""):
+        try:
+            worktree_target(path)
+            errors.append(f"--worktree {path!r} passed")
+        except Fail:
+            pass
+    worktree = (agent_guard.main_root() / ".worktrees" / "M012-P021-sample").as_posix()
+    for command, allowed in (
+        (f"python -m tools.test --worktree {worktree} route_save", True),
+        (f'python -m tools.test --worktree "{worktree}" "TEST route_save passes"', True),
+        (f"python -m tools.test --worktree {ROOT.parent.as_posix()}/other route_save", False),
+        (f"python -m tools.test --worktree {worktree} route_save && git push", False),
+    ):
+        refusal = agent_guard.bash_refusal("reviewer", command)
+        if (refusal is None) != allowed:
+            errors.append(f"guard of the reviewer on '{command}': {refusal}")
+    return errors, 8
+
+
+def failure_cases():
+    """A run with two failing tests in the middle lists both with message and log, and each later result counts."""
+    global rerun
+    errors = []
+    names = [f"crate sample::{word}" for word in ("one", "two", "three", "four", "five")]
+    cases = [(name, name.endswith(("two", "four")), f"panicked at {name.split('::')[-1]}" if name.endswith(("two", "four")) else "") for name in names]
+    own, rerun = rerun, lambda case, project, plan: (RUNS - 1, [f"{case.split('::')[-1]}-again.log"])
+    try:
+        code, text = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
+    finally:
+        rerun = own
+    if code != 1 or "passed 3, failed 2" not in text:
+        errors.append(f"the counts of a run with two failures: {text}")
+    for word in ("two", "four"):
+        if f"--- fails each time: crate sample::{word}. A steady defect. Logs: sample.log {word}-again.log" not in text or f"panicked at {word}" not in text:
+            errors.append(f"the failure {word} lacks its message or its logs: {text}")
+    if ran_names(text) != set(names):
+        errors.append(f"the tests that ran after the failures: {sorted(ran_names(text))}")
+    line, missing = count_text(set(names), set(names) | {"crate sample::six"})
+    if line != "tests: 5 ran of 6 that exist" or missing != ["crate sample::six"]:
+        errors.append(f"the count of the tests that ran: {line} {missing}")
+    line, missing = count_text(set(names), None)
+    if "5 ran" not in line or "test_list" not in line or missing:
+        errors.append(f"the count without test_list: {line}")
+    return errors, 6
+
+
+def feature_cases():
+    """A test of `feature_tests` runs with its own command, also alone after a failure, and the suite adds it."""
+    project = {"test_suite": "runner all", "test_command": "runner {names}", "feature_tests": {"gauge": "runner --feature x gauge"}}
+    cases = [
+        ("shared and own tests", test_commands(project, ["alpha", "gauge", "beta"]), ["runner alpha beta", "runner --feature x gauge"]),
+        ("an own test alone", test_commands(project, ["gauge"]), ["runner --feature x gauge"]),
+        ("one name per call", test_commands({**project, "test_command": "runner {name}"}, ["alpha", "gauge"]), ["runner alpha", "runner --feature x gauge"]),
+        ("the suite", suite_commands(project), ["runner all", "runner --feature x gauge"]),
+        ("the suite without the key", suite_commands({"test_suite": "runner all"}), ["runner all"]),
+    ]
+    errors = [f"{title}: {found}, expected {wanted}" for title, found, wanted in cases if found != wanted]
+    return errors, len(cases)
+
+
+def selftest():
+    errors, count = [], 0
+    for cases in (worktree_cases, failure_cases, feature_cases):
+        found, number = cases()
+        errors += found
+        count += number
+    if errors:
+        fail("test selftest failed:\n" + "\n".join(errors))
+    print(f"test selftest passed: {count} checks")
 
 
 def kind_and_names(args):
@@ -382,6 +562,12 @@ def kind_and_names(args):
 
 
 def run(args):
+    if args == ["--selftest"]:
+        selftest()
+        return 0
+    worktree = take_option(args, "--worktree")
+    if worktree is not None:
+        return run_in_worktree(worktree, args)
     step_id = take_option(args, "--step")
     patch = take_option(args, "--mutation")
     must_fail = "--fails" in args or patch is not None

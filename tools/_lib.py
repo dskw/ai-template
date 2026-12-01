@@ -46,6 +46,9 @@ DEPENDENCY_ID = re.compile(r"^DEP-\d{2}$")
 PLAN_TYPES = ("feature", "fix", "refactor")
 # a step with this verification is a research step: it adds a research file and changes no source or test file
 RESEARCH_CHECK = "COMMAND research_check passes"
+# the id of a research file names its milestone and plan and a running number, for example M012-P021-R01, or M012-R01
+# outside a plan; the ids R001 to R051 of the files before that form stay
+RESEARCH_ID = r"R\d{3}|M\d{3}(?:-P\d{3})?-R\d{2}"
 # the commands that each project has without a row in its bindings
 BUILTIN_COMMANDS = {"research_check": "python -m tools.research check"}
 FEATURE_TYPES = ("new", "update", "refactor")
@@ -129,7 +132,7 @@ RECORD_TYPES = [
     "dependencies removed",
 ]
 # the record lines of a milestone file, in its optional section Records
-MILESTONE_RECORD_TYPES = ["feature dropped", "bug dropped", "milestone reviewed"]
+MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed"]
 
 
 class Fail(Exception):
@@ -862,13 +865,20 @@ def settled(row):
     return row["Severity"] == "Pre-existing" or row["Answer"].startswith(TOOL_ANSWERS)
 
 
-# a review has max 3 rounds; a further round runs only when the round before posted an Important problem
+# a review has max 3 rounds; a further round runs only when the round before posted an Important problem or a check
+# re-raised a problem
 ROUNDS = ("1", "2", "3")
 MAX_ROUNDS = len(ROUNDS)
 
 
 def posted_important(rows, round_number):
     return any(row["Round"] == str(round_number) and row["Severity"] == "Important" for row in rows)
+
+
+def further_round(rows, round_number):
+    """Whether a review round may follow round `round_number`: it posted an Important problem, or a problem that no
+    tool settled has the check re-raised, which the gate sends to a further round."""
+    return posted_important(rows, round_number) or any(row["Check"].startswith("re-raised") and not settled(row) for row in rows)
 
 
 def problem_errors(rows, hint, held):
@@ -962,11 +972,19 @@ MANUAL_RECORDS = ("manual passed", "manual failed", "plan manual passed", "plan 
 SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".kilo/**", "CLAUDE.md", ".mcp.json", "kilo.jsonc", ".vale.ini"]
 
 
+def product_files(names, folders):
+    """The names of product files: each file outside `docs/` and the setup, except a Markdown file, and each file in a
+    folder of a manual check, also under `docs/`."""
+    patterns = [folder.rstrip("/") + "/" for folder in folders]
+    own = [name for name in names if not name.startswith("docs/") and not name.endswith(".md") and not any_match(name, SETUP_PATHS)]
+    return sorted(set(own) | {name for name in names if any_match(name, patterns)})
+
+
 def product_changes(commit_hash):
-    """The files of the product that changed since a commit, committed or not: each file outside `docs/` and the
-    setup, except a Markdown file."""
+    """The product files that changed since a commit, committed or not. `manual_check_folders` of the bindings names
+    the folders of the manual checks."""
     names = set(git("diff", "--name-only", commit_hash).splitlines()) | set(git("ls-files", "-o", "--exclude-standard").splitlines())
-    return sorted(name for name in names if not name.startswith("docs/") and not name.endswith(".md") and not any_match(name, SETUP_PATHS))
+    return product_files(names, load_project().get("manual_check_folders", []))
 
 
 def earlier_pass(all_problems, name):

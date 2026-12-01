@@ -37,7 +37,7 @@ The caller gives you:
 11. A bug can sit in the test, so the old test passes on correct code. Then use a mutation run as the failing run. For a mutation run, write the patch into the folder `tmp/` of the plan and run `python -m tools.test <name> --step <step> --mutation <patch>`. It is the only way of a mutation run. Never take a change back with a checkout of a file.
 12. When the step adds a test that the verification of the plan does not name, report it as an open question. The main session adds its check line after the approval of the user.
 13. For a problem, decide first if its trigger exists and if the design wants the behavior. When not, run `python -m tools.step_close answer-problem <problem> "closed <category> <reason>"` and change no code.
-14. For a fix of a problem, run `python -m tools.step_close answer-problem <problem> "fixed <commit>"` after the commit. Never edit the problems file: the write hook refuses it. When the tool refuses a value, correct it as the tool names.
+14. For a fix of a problem, run `python -m tools.step_close answer-problem <problem> "fixed <commit>"` after the commit. A fix in a repository of `[repositories]` in the project binding takes `"fixed <repository>:<commit>"`. The tool refuses a problem that has an answer and prints it. Check the id first. Add `--replace` only for a new answer to a re-raised problem. Never edit the problems file: the write hook refuses it. When the tool refuses a value, correct it as the tool names.
 15. Commit the work with a message of your own.
 
 ## Runs

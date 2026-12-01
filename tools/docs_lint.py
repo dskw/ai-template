@@ -1,9 +1,11 @@
 import json
 import re
 import shutil
+import tempfile
+from pathlib import Path
 
-from tools import build_wiki_bundle
-from tools._lib import DOCS, PROJECT_FILE, ROOT, any_match, fail, load_project, main, read, read_table, run as shell, tree_files
+from tools import build_wiki_bundle, rule_ids
+from tools._lib import DOCS, PROJECT_FILE, ROOT, any_match, fail, load_project, main, read, read_table, run as shell, tree_files, write
 
 SCOPE = ["docs/**/*.md", "AGENTS.md", ".agents/**/*.md", "CHANGELOG.md"]
 AGNOSTIC = [".agents/skills/**", ".agents/agents/**"]
@@ -15,6 +17,14 @@ CONTENT = [
 ]
 STATE_PATH = re.compile(r"docs/(?:milestones|plans|design)/([^\s`'\")/]+)")
 FIXED_NAMES = ("archive", "PROGRESS.md", "PROJECT.md")
+WIKI_PAGES = ["docs/wiki/**/*.md"]
+UNITS = (
+    r"m/s|km/h|m|cm|mm|km|s|ms|us|ns|Hz|kHz|fps|px|pixels?|degrees?|deg|rad|%|percent|HP|ticks?"
+    r"|meters?|seconds?|milliseconds?|minutes?|frames?|bytes?|KB|MB|GB|KiB|MiB|GiB"
+)
+WIKI_VALUE = re.compile(rf"(?<![\w.])\d+(?:\.\d+)? ?(?:{UNITS})(?![\w/])")
+FENCE = re.compile(r"^\s*```")
+CODE_SPAN = re.compile(r"`[^`]*`")
 
 
 def exclusions():
@@ -57,6 +67,28 @@ def content_errors(name):
     return errors
 
 
+def design_rules():
+    names = [name for name in rule_ids.rule_files() if name.startswith("docs/design/")]
+    return {item for name in names for item, _ in rule_ids.rule_rows(read(ROOT / name))}
+
+
+def value_warnings(texts, rules):
+    warnings = []
+    for name, text in texts.items():
+        fence = False
+        for number, line in enumerate(text.split("\n"), 1):
+            if FENCE.match(line):
+                fence = not fence
+                continue
+            if fence or "design/" in line or set(re.findall(rf"\b{rule_ids.RULE_ID}\b", line)) & rules:
+                continue
+            values = WIKI_VALUE.findall(CODE_SPAN.sub("", line))
+            if values:
+                listed = ", ".join(values)
+                warnings.append(f"{name}:{number}: the value {listed}. Name the constant or the data field instead (D2409)")
+    return warnings
+
+
 def lint(files=None):
     excluded = exclusions()
     names = [name for name in (files if files is not None else tree_files()) if (ROOT / name).is_file()]
@@ -64,13 +96,57 @@ def lint(files=None):
     errors, warnings = vale(prose) if prose else ([], [])
     diagrams = {name: read(ROOT / name) for name in prose if not name.startswith("docs/wiki/")}
     errors += build_wiki_bundle.mermaid_errors(diagrams)
+    pages = {name: read(ROOT / name) for name in prose if any_match(name, WIKI_PAGES)}
+    if pages:
+        warnings += value_warnings(pages, design_rules())
     for name in names:
         if any_match(name, AGNOSTIC):
             errors += content_errors(name)
     return errors, warnings
 
 
+TWENTY = "the route menu saves each waypoint of the route in the format of the design and shows a short note"
+RECORD_CASES = [
+    ("a text change of a fix step", f"- text changed S09-fix old: {TWENTY} new: {TWENTY} 2026-12-01", 0),
+    ("a text change of a step", f"- text changed S03 old: {TWENTY} new: {TWENTY} 2026-12-01", 0),
+    ("a feature change", f"- feature changed F04 old: {TWENTY} new: {TWENTY} 2026-12-01", 0),
+    ("an unblock record", f"- step unblocked S02 old: N01=open N02=open new: user {TWENTY} 2026-12-01", 0),
+    ("a long sentence", f"The tool writes {TWENTY} and then {TWENTY}.", 1),
+]
+VALUE_CASES = [
+    ("a speed in meters per second", "The walk speed is 6.2 m/s.", 1),
+    ("a speed in words", "The walk speed is 6.2 meters per second.", 1),
+    ("a time and an angle in a table", "| Turn | 0.2 s | 90 degrees |", 1),
+    ("a constant and its file", "`SPEED` in `movement.rs` sets the walk speed.", 0),
+    ("a count without a unit", "The gun fires 6 pellets per shot.", 0),
+    ("a value in a code span", "Run `tool --wait 5s` once.", 0),
+    ("a value in a code block", "```\nspeed = 6.2 m/s\n```", 0),
+    ("a design rule with its id", "Rule X101 sets a reach of 3 m.", 0),
+    ("a design rule with its file", "The [concept](../../design/CONCEPT.md) sets a reach of 3 m.", 0),
+]
+
+
+def selftest():
+    errors = []
+    with tempfile.TemporaryDirectory() as folder:
+        for index, (title, line, wanted) in enumerate(RECORD_CASES):
+            path = Path(folder) / f"case{index}.md"
+            write(path, f"# Case\n\n{line}\n")
+            found = vale([str(path)])[0]
+            if len(found) != wanted:
+                errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
+    for title, text, wanted in VALUE_CASES:
+        found = value_warnings({"docs/wiki/case.md": f"# Case\n\n{text}\n"}, {"X101"})
+        if len(found) != wanted:
+            errors.append(f"{title}: {len(found)} warnings, expected {wanted}: {found}")
+    if errors:
+        fail("docs_lint selftest failed:\n" + "\n".join(errors))
+    print(f"docs_lint selftest passed: {len(RECORD_CASES)} record checks, {len(VALUE_CASES)} wiki value checks")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     errors, warnings = lint(args or None)
     for line in warnings:
         print(f"warning: {line}")

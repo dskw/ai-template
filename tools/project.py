@@ -1,7 +1,7 @@
 import re
 import tomllib
 
-from tools import licenses
+from tools import check_package, licenses, provider, security
 from tools._lib import (
     DOCS,
     MILESTONES,
@@ -63,10 +63,20 @@ def errors():
         found.append("tools/project.toml: test_command must hold {name} or {names}")
     if "test_report" in project and not isinstance(project["test_report"], str):
         found.append("tools/project.toml: test_report must be the path of one report file")
+    if "test_list" in project and not (isinstance(project["test_list"], str) and project["test_list"].strip()):
+        found.append("tools/project.toml: test_list must be one command line that prints one line per test")
     if not isinstance(project["test_run_limit"], int) or isinstance(project["test_run_limit"], bool) or project["test_run_limit"] < 1:
         found.append("tools/project.toml: test_run_limit must be a number of seconds")
     if not is_text_list(project.get("test_binaries", [])):
         found.append("tools/project.toml: test_binaries must be a list of globs")
+    own = project.get("feature_tests", {})
+    if not isinstance(own, dict) or not all(isinstance(value, str) and value.strip() for value in own.values()):
+        found.append("tools/project.toml: feature_tests maps each test name to one command line")
+    manual = project.get("manual_check_folders", [])
+    if not is_text_list(manual):
+        found.append("tools/project.toml: manual_check_folders must be a list of folders")
+    else:
+        found += [f"tools/project.toml: the manual check folder {folder} does not exist" for folder in manual if "*" not in folder and not (ROOT / folder).is_dir()]
     start_script = project.get("start_script", {})
     if not isinstance(start_script, dict) or not all(isinstance(value, str) and value and "." not in value for value in start_script.values()):
         found.append("tools/project.toml: [start_script] maps each platform to a file type without dot, for example windows = \"bat\"")
@@ -75,6 +85,9 @@ def errors():
     if project["ci"] != "none" and not (ROOT / project["ci"]).is_file():
         found.append(f"tools/project.toml: ci must be 'none' or the path of the pipeline file, {project['ci']} is missing")
     found += licenses.binding_errors(project)
+    found += check_package.binding_errors(project)
+    found += provider.binding_errors(project)
+    found += security.binding_errors(project)
     if not licenses.LICENSES.is_file():
         found.append(f"{licenses.LICENSES_NAME} is missing")
     if not (DOCS / "design" / "PROJECT.md").is_file():

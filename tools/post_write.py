@@ -3,7 +3,7 @@ import sys
 from tools._lib import ROOT, any_match, hook_input, main, outside, split_hook, tool
 
 GENERATORS = [
-    ("provider", [".agents/**", "AGENTS.md"], [".agents/.generated/**"]),
+    ("provider", [".agents/**", "AGENTS.md", "tools/project.toml"], [".agents/.generated/**"]),
     ("build_wiki_bundle", ["docs/wiki/**"], ["docs/wiki/assets/**", "docs/wiki/index.html"]),
     ("memory_index", ["docs/memories/**"], []),
 ]

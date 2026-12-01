@@ -10,15 +10,16 @@ An agent task holds the goal and its sources, with no implementation step and no
 
 ## Procedure
 1. Run `python -m tools.plan_close reviewed` in the worktree of the plan. It prints the review round. In round 1 it first runs each `COMMAND` check of the plan verification and prints each failing test.
-2. Start the `reviewer` agent in a fresh context with the scope plan review.
-3. Give it the plan folder, the notes of the implementor and the round. Name each test that failed in that run or at the plan merge. Name the dependency sources: the path that `python -m tools.project source` prints, unless it prints `none`. In a later round, add the problem rows of the round before with their answers.
-4. Add one row per posted problem with `python -m tools.step_close add-problem plan <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`. When the tool names a broken rule, correct that value and run it again.
-5. In a later round, write the result of the reviewer for each problem of the round before with `python -m tools.step_close check-problem <problem> "<check>"`.
-6. Leave the answer of a `Pre-existing` problem empty. The plan close reports it as a bug.
-7. Start the `implementor` agent with the plan folder and the problem rows. It answers each problem and commits each fix.
-8. When the round posted an `Important` problem, start again at step 1 for the next round, up to round 3.
-9. When round 3 posted an `Important` problem, run the short check after its fix: the reviewer confirms or re-raises each fix and posts nothing new. Write each result with `check-problem`. When an `Important` problem is still open, follow the section Open problem.
-10. Commit all changes. Run `python -m tools.plan_close review-passed`.
+2. Start the `reviewer` agent in a fresh context with the scope plan review. Round 1 runs on the tier `deep`, a later round on the tier `standard`.
+3. In round 1, run `python -m tools.security scope <commit>` with the `Plan created:` commit. When it prints `security review: yes`, also start a `reviewer` agent on the tier `deep` with the scope security review, that commit and that output. Its problems belong to the same round.
+4. Give the reviewer of step 2 the plan folder, the notes of the implementor and the round. Name each test that failed in that run or at the plan merge. Name the printed count of the tests that ran next to the count of the tests that exist. Name the worktree of the plan: a rerun of a test takes `python -m tools.test --worktree <worktree> <name>`. Name the dependency sources: the path that `python -m tools.project source` prints, unless it prints `none`. In a later round, add the problem rows of the round before with their answers.
+5. Add one row per posted problem with `python -m tools.step_close add-problem plan <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`. When the tool names a broken rule, correct that value and run it again.
+6. In a later round, write the result of the reviewer for each problem of the round before with `python -m tools.step_close check-problem <problem> "<check>"`.
+7. Leave the answer of a `Pre-existing` problem empty. The plan close reports it as a bug.
+8. Start the `implementor` agent with the plan folder and the problem rows. It answers each problem and commits each fix.
+9. When the round posted an `Important` problem or re-raised a problem, start again at step 1 for the next round, up to round 3.
+10. When round 3 posted an `Important` problem, run the short check after its fix on the tier `standard`. The reviewer confirms or re-raises each fix and posts nothing new. Write each result with `check-problem`. When an `Important` problem is still open, follow the section Open problem.
+11. Commit all changes. Run `python -m tools.plan_close review-passed`.
 
 ## Open problem
 1. Show the user each open problem, also a non-breaking one, with its trigger and its fix. Ask for a fix step or an acceptance with a reason.
@@ -38,4 +39,4 @@ An agent task holds the goal and its sources, with no implementation step and no
 3. For `accept`, run `python -m tools.plan_close unblock accept --answer "<reason of the user>"`. The plan close reports each accepted problem as a bug.
 4. For `drop`, run `python -m tools.plan_close unblock drop <id> --answer "<reason of the user>"`. The plan merge writes the drop to the milestone.
 5. For `replan`, run `python -m tools.plan_close unblock replan <id> --answer "<reason of the user>"`.
-6. Continue at step 10 of the procedure.
+6. Continue at step 11 of the procedure.

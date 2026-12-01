@@ -11,14 +11,17 @@ from tools._lib import (
     MILESTONES,
     OLD_STEP_HEADER,
     PROGRESS_HEADER,
+    RESEARCH_ID,
     STEP_HEADER,
     Fail,
     FEATURE_TYPES,
+    MILESTONE_RECORD_TYPES,
     Problems,
     active_plan,
     active_plans,
     add_milestone_record,
     all_steps,
+    ask,
     branch,
     commit,
     in_worktree,
@@ -38,6 +41,7 @@ from tools._lib import (
     plans,
     read,
     read_table,
+    record_lines,
     rel,
     require_branch,
     required_steps,
@@ -45,6 +49,7 @@ from tools._lib import (
     save_milestone,
     table_lines,
     take_option,
+    today,
     user_reason,
     words,
     write,
@@ -335,6 +340,37 @@ def check_text(text, limit, name):
         fail(f"{name} must have 1 to {limit} words")
     if "|" in text or "\n" in text:
         fail(f"{name} must be one line without '|'")
+    error = ascii_error(text, name)
+    if error:
+        fail(error)
+
+
+def ascii_error(text, name):
+    found = "".join(sorted({char for char in text if not char.isascii()}))
+    if found:
+        return f"{name} must be ASCII: '{found}' breaks the encoding check of the milestone file, write for example +- or x"
+    return None
+
+
+def bug_cell_errors(row):
+    """The errors of the cells of a new bug row: a '|' or a non-ASCII character."""
+    if any("|" in value for value in row.values()):
+        return ["a cell must not hold '|'"]
+    return [error for key, value in row.items() if (error := ascii_error(value, f"the cell {key}"))]
+
+
+def commit_milestone(milestone, message):
+    """Saves the milestone file and commits it through the commit hook. A refused commit leaves the files as before."""
+    before = read(milestone["path"])
+    save_milestone(milestone)
+    regenerate()
+    try:
+        commit(message, [milestone["path"], PROGRESS])
+    except Fail:
+        write(milestone["path"], before)
+        regenerate()
+        git("add", "--", milestone["rel"], rel(PROGRESS))
+        raise
 
 
 def add_feature(milestone_id, kind, text, acceptance):
@@ -351,9 +387,7 @@ def add_feature(milestone_id, kind, text, acceptance):
     milestone["features"].append(
         {"ID": feature_id, "Feature": text, "Type": kind, "Acceptance": acceptance, "Plans": "", "State": "open"}
     )
-    save_milestone(milestone)
-    regenerate()
-    commit(f"Feature added: {milestone_id} {feature_id}", [milestone["path"], PROGRESS], verify=False)
+    commit_milestone(milestone, f"Feature added: {milestone_id} {feature_id}")
     print(f"added {milestone_id} {feature_id}")
 
 
@@ -421,13 +455,45 @@ def drop_feature(feature_id, reason):
             old = row["State"]
             row["State"] = "dropped"
             add_milestone_record(milestone, "feature dropped", feature_id, "old:", old, "new:", "dropped", reason)
-            save_milestone(milestone)
-            regenerate()
-            message = f"Feature dropped: {milestone['id']} {feature_id} {reason}\n\nState: {old} -> dropped"
-            commit(message, [milestone["path"], PROGRESS], verify=False)
+            commit_milestone(milestone, f"Feature dropped: {milestone['id']} {feature_id} {reason}\n\nState: {old} -> dropped")
             print(f"dropped {milestone['id']} {feature_id}")
             return
     fail(f"{feature_id} is not in the feature table of {milestone['id']}")
+
+
+def changeable_feature(milestone, feature_id, text, held):
+    """The row of an open feature that takes the new text. `held` maps each feature id of an active plan to the plan."""
+    check_text(text, 12, "the feature text")
+    row = next((row for row in milestone["features"] if row["ID"] == feature_id), None)
+    if not row:
+        fail(f"{feature_id} is not in the feature table of {milestone['id']}")
+    if feature_id in held:
+        fail(f"the active plan {held[feature_id]} holds {feature_id}")
+    if row["State"] != "open":
+        fail(f"{feature_id} has state {row['State']}, only an open feature takes a new text")
+    if row["Feature"] == text:
+        fail(f"{feature_id} has this text")
+    return row
+
+
+def change_feature(milestone, row, text):
+    old = row["Feature"]
+    row["Feature"] = text
+    add_milestone_record(milestone, "feature changed", row["ID"], "old:", old, "new:", text)
+
+
+def set_feature(feature_id, text, answer):
+    """Changes the text of an open feature without an active plan on a decision of the user. The record keeps the old
+    and the new text."""
+    milestone = require_milestone()
+    text = " ".join(text.split())
+    held = {item: plan["id"] for plan in active_plans() for item in plan["ids"] if plan["meta"]["milestone"] == milestone["id"]}
+    row = changeable_feature(milestone, feature_id, text, held)
+    if not ask(f"Change the text of {feature_id} from '{row['Feature']}' to '{text}': did the user approve it?", answer):
+        fail("the user did not approve the new text")
+    change_feature(milestone, row, text)
+    commit_milestone(milestone, f"Feature changed: {milestone['id']} {feature_id}")
+    print(f"changed {milestone['id']} {feature_id}")
 
 
 def bug_errors(milestone, row, all_milestones):
@@ -449,7 +515,7 @@ def bug_errors(milestone, row, all_milestones):
     if not parse_check(row["Acceptance"]):
         errors.append(f"{row['ID']}: the acceptance must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
     cause = row.get("Cause", "")
-    match = re.fullmatch(r"(user|R\d{3}) (\S.*)", cause)
+    match = re.fullmatch(rf"(user|{RESEARCH_ID}) (\S.*)", cause)
     if cause and not (match and words(match.group(2)) <= 20):
         errors.append(f"{row['ID']}: the cause must be empty, or 'user <cause>' or '<research id> <cause>' with max 20 words")
     elif match and match.group(1) != "user" and not list((MILESTONES.parent / "research").glob(f"{match.group(1)}-*.md")):
@@ -471,9 +537,7 @@ def next_bug_id(milestone):
 def add_bug(text, feature, source, acceptance, cause=""):
     milestone = require_milestone()
     row = {"ID": next_bug_id(milestone), "Bug": text, "Feature": feature, "Source": source, "Acceptance": acceptance, "Cause": " ".join(cause.split())}
-    if any("|" in value for value in row.values()):
-        fail("a cell must not hold '|'")
-    errors = bug_errors(milestone, row, milestones())
+    errors = bug_cell_errors(row) or bug_errors(milestone, row, milestones())
     if errors:
         fail("\n".join(errors))
     milestone["bugs"].append(row)
@@ -511,11 +575,106 @@ def drop_bug(bug_id, reason):
     print(f"dropped {milestone['id']} {bug_id}")
 
 
+SAMPLE_OLD = "Save a route to a file"
+SAMPLE_NEW = "Save a route with its waypoint notes to a file"
+
+
+def sample_milestone():
+    text = "# M003 Route planning\n\n## Goal\nThe user saves a route.\n"
+    states = {"F01": "open", "F02": "open", "F03": "in progress"}
+    features = [{"ID": key, "Feature": SAMPLE_OLD, "Type": "new", "Acceptance": "TEST route_save passes", "Plans": "", "State": state} for key, state in states.items()]
+    return {"id": "M003", "rel": "M003-route-planning.md", "text": text, "features": features, "records": []}
+
+
+def refused(function, *args):
+    """The message of a refusal of the call, or None when the call passes."""
+    try:
+        function(*args)
+    except Fail as error:
+        return str(error)
+    return None
+
+
+def feature_cases():
+    errors = []
+    milestone = sample_milestone()
+    held = {"F02": "M003-P002"}
+    change_feature(milestone, changeable_feature(milestone, "F01", SAMPLE_NEW, held), SAMPLE_NEW)
+    records = record_lines(milestone["text"], milestone["rel"], MILESTONE_RECORD_TYPES)
+    wanted = {"type": "feature changed", "ids": ["F01", "old:", *SAMPLE_OLD.split(), "new:", *SAMPLE_NEW.split()], "date": today()}
+    if milestone["features"][0]["Feature"] != SAMPLE_NEW or records != [wanted]:
+        errors.append(f"set-feature of an open feature: the records are {records}")
+    message = refused(changeable_feature, milestone, "F02", SAMPLE_NEW, held)
+    if not message or "M003-P002" not in message:
+        errors.append(f"set-feature of a feature with an active plan: {message}")
+    message = refused(changeable_feature, milestone, "F03", SAMPLE_NEW, held)
+    if not message or "in progress" not in message:
+        errors.append(f"set-feature of a feature in progress: {message}")
+    message = refused(changeable_feature, milestone, "F01", "Save a route within \u00b15 meters", held)
+    if not message or "\u00b1" not in message:
+        errors.append(f"set-feature with a plus-minus sign: {message}")
+    message = refused(changeable_feature, milestone, "F01", " ".join(["word"] * 13), held)
+    if not message or "12 words" not in message:
+        errors.append(f"set-feature with 13 words: {message}")
+    return errors, 5
+
+
+def text_cases():
+    errors = []
+    sign = chr(0xB1)
+    for limit, name in ((12, "the feature text"), (12, "the reason"), (60, "the goal")):
+        message = refused(check_text, f"Save a route within {sign}5 meters", limit, name)
+        if not message or name not in message or sign not in message:
+            errors.append(f"{name} with a plus-minus sign: {message}")
+    message = refused(check_text, "Save a route within +-5 meters", 12, "the feature text")
+    if message:
+        errors.append(f"the feature text in ASCII: {message}")
+    row = {"ID": "B01", "Bug": f"Route drifts by {sign}5 meters", "Feature": "", "Source": "user", "Acceptance": "TEST route_save passes", "Cause": ""}
+    found = bug_cell_errors(row)
+    if len(found) != 1 or "Bug" not in found[0] or sign not in found[0]:
+        errors.append(f"add-bug with a plus-minus sign: {found}")
+    found = bug_cell_errors({**row, "Bug": "Route drifts by +-5 meters"})
+    if found:
+        errors.append(f"add-bug in ASCII: {found}")
+    return errors, 6
+
+
+def cause_cases():
+    """The cause of a bug takes a research id of both forms, and a file of that id must exist."""
+    errors = []
+    milestone = sample_milestone()
+    row = {"ID": "B01", "Bug": "Route drifts", "Feature": "", "Source": "user", "Acceptance": "TEST route_save passes"}
+    # a research file of this repository stands for the cause with a file; a copy without research skips that case
+    names = sorted(path.name for path in (MILESTONES.parent / "research").glob("*.md"))
+    known = next((match.group(0) for match in (re.match(RESEARCH_ID, name) for name in names) if match), None)
+    cases = (("M003-P002-R01 the cause", "does not exist"), ("M003-R01 the cause", "does not exist"), ("R51 the cause", "must be empty"))
+    if known:
+        cases = ((f"{known} the cause", None), *cases)
+    for cause, wanted in cases:
+        found = bug_errors(milestone, {**row, "Cause": cause}, [milestone])
+        if (wanted is None and found) or (wanted and (len(found) != 1 or wanted not in found[0])):
+            errors.append(f"the cause '{cause}': {found}")
+    return errors, len(cases)
+
+
+def selftest():
+    errors, count = [], 0
+    for cases in (feature_cases, text_cases, cause_cases):
+        found, number = cases()
+        errors += found
+        count += number
+    if errors:
+        fail("progress selftest failed:\n" + "\n".join(errors))
+    print(f"progress selftest passed: {count} checks")
+
+
 def run(args):
     answer = take_option(args, "--answer")
     command = args[0] if args else ""
     rest = args[1:]
-    if command == "":
+    if args == ["selftest"]:
+        selftest()
+    elif command == "":
         regenerate()
         errors = check_errors()
         if errors:
@@ -534,6 +693,8 @@ def run(args):
         add_feature(*rest)
     elif command == "drop-feature" and len(rest) == 1:
         drop_feature(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
+    elif command == "set-feature" and len(rest) == 2:
+        set_feature(*rest, answer)
     elif command == "set-goal" and len(rest) == 1:
         set_goal(rest[0])
     elif command == "out-of-scope" and len(rest) == 2 and rest[0] in ("add", "remove"):
@@ -548,9 +709,10 @@ def run(args):
         drop_bug(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
     else:
         fail(
-            "usage: python -m tools.progress [check | status | overview"
+            "usage: python -m tools.progress [check | status | overview | selftest"
             ' | add-feature <milestone> <new|update|refactor> "<text>" "<acceptance>"'
             ' | drop-feature <feature> --answer "<reason of the user>"'
+            ' | set-feature <feature> "<text>" --answer yes|no'
             ' | set-goal "<text>" | out-of-scope <add|remove> "<item>"'
             ' | add-bug "<text>" "<feature or empty>" "<source>" "<acceptance>" ["<cause>"]'
             ' | fix-bug <bug> | drop-bug <bug> --answer "<reason of the user>"]'

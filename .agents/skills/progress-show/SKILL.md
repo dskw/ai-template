@@ -1,6 +1,7 @@
 ---
 name: progress-show
 description: Shows the progress of the open milestone with one progress bar per plan. Use it when the user asks for the progress or an overview of the milestone.
+tier: light
 ---
 # progress-show
 

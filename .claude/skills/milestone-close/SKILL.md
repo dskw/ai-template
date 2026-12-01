@@ -13,7 +13,7 @@ An agent task holds the goal and its sources, with no implementation step and no
 2. Run `python -m tools.test`, the whole suite. For each failure, run `bug-report`, stop the close and create a fix plan with `plan-create`.
 3. Follow the section Milestone review.
 4. Run `python -m tools.milestone_close check`.
-5. For a manual check, put the package of the section Manual verification of `step-run` into the milestone package folder of `docs/DOCS_CONVENTIONS.md`. Ask the user and pass the answer as the tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds.
+5. For a manual check, build the package with `python -m tools.check_package milestone` as the section Manual verification of `step-run` names it. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds, as D308 of `docs/DOCS_CONVENTIONS.md` names it.
 6. Run `python -m tools.licenses`. Add the row of each item that it lists to `docs/LICENSES.md` and commit it. Ask the user when the license answers of the bindings forbid the license.
 7. Ask the user to close the package. Run `python -m tools.milestone_close`. It writes the version and the changelog entry from the done features and the fixed bugs. Fix each item that the gate names and run it again.
 8. When the tool lists files with a merge conflict, resolve them and run `git add`.

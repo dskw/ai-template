@@ -1,6 +1,6 @@
 import json
 
-EFFORT = {"fast": "low", "balanced": "medium", "strong": "high"}
+EFFORT = {"light": "low", "standard": "medium", "deep": "high"}
 EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse"}
 
 
@@ -24,11 +24,13 @@ def restrictions(agent):
     return "\n".join(lines)
 
 
-def agent_file(agent):
+def agent_file(agent, models):
+    model = f"model = {text(models[agent['tier']])}\n" if agent["tier"] in models else ""
     return (
         f"name = {text(agent['name'])}\n"
         f"description = {text(agent['description'])}\n"
-        f"model_reasoning_effort = {text(EFFORT[agent['model']])}\n"
+        f"{model}"
+        f"model_reasoning_effort = {text(EFFORT[agent['tier']])}\n"
         f"developer_instructions = {block(agent['body'].rstrip() + chr(10) + restrictions(agent))}\n"
     )
 
@@ -51,7 +53,8 @@ def config(source):
 
 
 def generate(source, matcher):
-    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent) for agent in source["agents"]}
+    models = source["models"].get("codex", {})
+    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, models) for agent in source["agents"]}
     files[".codex/config.toml"] = config(source)
     hooks = {}
     for hook in source["hooks"]:

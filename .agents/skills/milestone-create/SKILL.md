@@ -37,7 +37,7 @@ A draft stays editable until it opens. Use this section when the user changes a 
 4. Run `python -m tools.milestone_create remove <id>` when the user drops the draft. Run `idea-add` for each feature that the user wants to keep as an idea.
 
 ## Scope change of an open milestone
-After the creation commit, change the goal with `python -m tools.progress set-goal "<text>"`. Change the out of scope list with `python -m tools.progress out-of-scope add "<item>"` or `out-of-scope remove "<item>"`. Run them only on a user decision.
+After the creation commit, change the goal with `python -m tools.progress set-goal "<text>"`. Change the out of scope list with `python -m tools.progress out-of-scope add "<item>"` or `out-of-scope remove "<item>"`. Change the text of an open feature without an active plan with `python -m tools.progress set-feature <id> "<text>" --answer yes`. Run them only on a user decision.
 
 ## Milestone for bugs only
 When the user reports a bug and no milestone is open, write a milestone with an empty feature table and the bug rows. The goal text is in `docs/DOCS_CONVENTIONS.md`, section Bugs. Open it in step 13, also when a draft waits. The bugs come before the drafts.
