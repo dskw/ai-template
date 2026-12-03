@@ -1,5 +1,5 @@
 {
-  "source_hash": "178191a8bba604331c6eb1cba84a5f57fdf4a73959eee3e582961ad0a12bceb9",
+  "source_hash": "1298c35171008562efa8e6dfa4efe2c969f15fb258cd14c20a1059a6988dcc8e",
   "files": [
     ".claude/agents/implementor.md",
     ".claude/agents/researcher.md",
@@ -23,6 +23,7 @@
     ".claude/skills/project-init/SKILL.md",
     ".claude/skills/project-update/SKILL.md",
     ".claude/skills/research-run/SKILL.md",
+    ".claude/skills/review-pattern/SKILL.md",
     ".claude/skills/review-plan/SKILL.md",
     ".claude/skills/review-step/SKILL.md",
     ".claude/skills/step-run/SKILL.md",

@@ -505,7 +505,7 @@ flowchart TD
 | D1203 | A rule id fixed three times: add a lint rule or a convention rule. |
 | D1204 | A bug with the source `user` in a `done` feature: add one line to the failure patterns of `REVIEW.md`. |
 | D1205 | Show the tuning changes to the user with the extension decisions. Apply them after the user agrees. |
-| D1206 | The tuning adds a line to `REVIEW.md`, a conventions file or the blocklist. It never changes a skill or an agent definition. |
+| D1206 | The tuning adds a line to `REVIEW.md`, a conventions file or the blocklist. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
 | D1207 | `REVIEW.md` holds no content of the project, such as its entities or its mechanics, outside its section `Project patterns`. A tuning line for a project topic goes into that section, into a dependency, or nowhere. |
 
 ## Milestone close

@@ -37,6 +37,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `memory-consolidate`: reviews, merges and deletes memories. `plan-close` calls it.
 - `dependency-add`: adds a structural dependency of the project. `milestone-create` and `plan-close` call it.
 - `dependency-remove`: removes a dependency after a refactor. `plan-close` calls it.
+- `review-pattern`: adds, changes or removes a failure pattern of the review rules. `plan-close` calls it for a tuning change.
 
 ## Memory
 - Read `docs/MEMORY.md` at session start when no hook injected it. Open an entry file only when its index line is relevant to the task.
