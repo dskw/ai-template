@@ -566,8 +566,15 @@ def load_project():
 
 def build_env(project=None):
     """The environment of a build, lint or test command: the variables of `build_cache` in the bindings point each
-    worktree to one shared build cache. None without that table."""
-    cache = (project or load_project()).get("build_cache", {})
+    worktree to one shared build cache. A wrapper program that the path does not hold is left out with a notice, so
+    the build runs without the cache. None without that table."""
+    import shutil
+
+    cache = dict((project or load_project()).get("build_cache", {}))
+    for key in [key for key in cache if key.endswith("_WRAPPER")]:
+        if not shutil.which(cache[key]):
+            print(f"build cache: {cache[key]} is not on the path, the build runs without {key}", file=sys.stderr)
+            del cache[key]
     return {**os.environ, **cache} if cache else None
 
 
