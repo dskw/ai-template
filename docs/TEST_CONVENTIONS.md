@@ -12,6 +12,8 @@ Each rule has an id. A review problem names the id.
 | T005 | Do not write a test for a setter, a getter or a utility. |
 | T006 | A new outcome of a feature extends the test of the feature. Do not add a second feature test. |
 | T007 | The name of a test is the name in its check: `TEST <name> passes`. |
+| T008 | A test checks a property of the behavior. It never asserts that a value equals its own setting, also not with the setting read from the program or a data file. |
+| T009 | A step that replaces a mechanism audits the tests of that mechanism against the new design. A step of the same plan rewrites each check that passes with the new path broken. |
 
 ## Fakes
 | ID | Rule |
@@ -40,7 +42,7 @@ Each rule has an id. A review problem names the id.
 | T303 | Run the test of a step with `--step <step>`. The tool writes the evidence file. |
 | T304 | In a fix step, run the regression test with `--step` and `--fails` before the fix, then with `--step` after the fix. A run with `--fails` counts only when the build passes and the test fails. |
 | T305 | A step runs its verification and the tests whose files it changes or adds. Nothing else. |
-| T306 | A plan close runs the checks of its `Verification` section and the tests that the plan changed or added. The `COMMAND` checks run before the plan review too. Only the milestone close runs the whole suite. |
+| T306 | A plan close runs the checks of its `Verification` section and the tests that the plan changed or added. The `COMMAND` checks run before the plan review too. Only the milestone close runs the whole suite. Each gate skips an on-demand check of `on_demand` in `tools/project.toml` and accepts its recorded pass instead. |
 | T307 | A test covers the changed code when it calls, spawns or reads a changed module, type or function. The `Verification` section of a plan lists these tests, so the plan close runs them. |
 | T308 | A test takes no fixed resource of the machine, for example a fixed port or a fixed file outside its own folder. It passes while other tests run. |
 | T309 | The configuration of the test runner ends a test after the per-test timeout. `python -m tools.test` ends a run after `test_run_limit` seconds and reports the hang. |

@@ -11,7 +11,7 @@ Each rule has an id. A review problem names the id.
 | C004 | A change does not expose data or secrets. No secret goes into a log, an error text, a test file or a commit. A secret comes from the environment or from a file outside the repository. |
 | C005 | A change is as small as the step allows. A utility with one caller stays inline. |
 | C006 | Handle only the errors that the runtime can cause. Do not handle errors that the architecture prevents. |
-| C007 | No fallback, legacy path or migration without an entry in `DEPLOYMENT.md`. |
+| C007 | No fallback, legacy path or migration without an entry in `DEPLOYMENT.md`. A default value for a missing field of a config or settings file is no fallback. |
 | C008 | No narrative comments. Tool-directed annotations only. |
 | C009 | UI text follows `docs/design/`. A label is max 3 words. A tooltip is max 12 words. |
 | C010 | Prefer the word type for a category in names, comments and rule texts. Use the word kind only when type already has a meaning in the same context. |
@@ -20,6 +20,7 @@ Each rule has an id. A review problem names the id.
 | C013 | A fix removes the cause of a defect. A longer limit, a retry, a tolerance or a delay is not a fix. |
 | C014 | A step that adds an outside library, asset or code pattern checks its license against the free list of `tools/project.toml`. A license outside the list adds a row to `docs/LICENSES.md` in the same step. A license that the license answers of the bindings forbid blocks the step. |
 | C015 | Maintainable: the step text names the modules that the change touches. The reviewer names each touched module that the step text does not explain. Each module has a test that calls it through its public interface only. One fact lives in one definition, and each user reuses it under C003. |
+| C016 | When an external program resolves a path against the wrong folder, each call of it goes through a wrapper tool. The wrapper turns each path argument into an absolute path in the worktree of the caller. It refuses a path outside that worktree. The agent guard refuses a direct call of the program. |
 
 ## Security rules
 An untrusted input crosses a trust boundary of `[security]` in `tools/project.toml`, for example a message of another machine or an outside file.

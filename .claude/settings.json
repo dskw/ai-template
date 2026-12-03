@@ -5,7 +5,13 @@
   },
   "permissions": {
     "ask": [
-      "Bash(* --answer *)",
+      "Bash(* --answer yes)",
+      "Bash(* --answer no)",
+      "Bash(* --answer y)",
+      "Bash(* --answer n)",
+      "Bash(* --answer \"*\")",
+      "Bash(* --answer '*')",
+      "Bash(* --answer=*)",
       "Bash(*SETUP_TOOL_COMMIT*)",
       "Bash(*import tools*)",
       "Bash(*from tools.*)",
