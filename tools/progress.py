@@ -1,9 +1,11 @@
 import copy
 import re
 
-from tools import project
+from tools import project, test
 from tools._lib import (
+    BUG_HEADER,
     BUG_ID,
+    OLD_BUG_HEADERS,
     EXTENSION_HEADER,
     FEATURE_ID,
     FIX_HEADER,
@@ -24,7 +26,10 @@ from tools._lib import (
     ask,
     branch,
     commit,
+    evidence_data,
+    evidence_source,
     in_worktree,
+    load_project,
     merged,
     require_main,
     worktree_path,
@@ -53,6 +58,7 @@ from tools._lib import (
     user_reason,
     words,
     write,
+    write_bytes,
 )
 
 PROGRESS = MILESTONES / "PROGRESS.md"
@@ -259,6 +265,12 @@ def main_status(milestone):
         print("no active plan")
     if len(found) > 1:
         print("each agent starts in the worktree of its plan: change the directory right before each agent start")
+    bindings = load_project()
+    if bindings.get("graphics_tests"):
+        holders = test.slot_holders(bindings)
+        print(f"graphics test slots: {len(holders)} of {test.graphics_slots(bindings)} held, a further run waits for a free slot")
+        for line in holders:
+            print(f"  {line}")
     open_status(milestone, found)
     for draft in milestones():
         if draft["meta"]["status"] == "draft" and not draft["archived"]:
@@ -285,6 +297,13 @@ def open_status(milestone, found):
 
 
 FILLED, EMPTY = "\u25b0", "\u25b1"
+FEATURE_MARKS = {"done": "\u25a0", "in progress": "\u25e7", "open": "\u25a1", "dropped": "\u00d7", "migrated": "\u2192"}
+
+
+def feature_lines(features):
+    marks = "".join(FEATURE_MARKS[row["State"]] for row in sorted(features, key=lambda row: row["ID"]))
+    legend = " ".join(f"{mark} {state}" for state, mark in FEATURE_MARKS.items())
+    return [f"Features: {marks}", legend]
 
 
 def branch_text(plan, name):
@@ -326,6 +345,8 @@ def overview():
         print("no open milestone")
         return
     print(f"Current Milestone: {milestone['id']}")
+    for line in feature_lines(milestone["features"]):
+        print(line)
     for plan in plans():
         if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
             continue
@@ -496,8 +517,17 @@ def set_feature(feature_id, text, answer):
     print(f"changed {milestone['id']} {feature_id}")
 
 
-def bug_errors(milestone, row, all_milestones):
+BUG_EVIDENCE = re.compile(r"^(none|evidence/M\d{3}-B\d{2}\.\w+)$")
+
+
+def bug_errors(milestone, row, all_milestones, new_evidence=None):
+    """The errors of a bug row. `new_evidence` is the evidence file that the add command writes with the row."""
     errors = []
+    evidence = row.get("Evidence", "")
+    if evidence and not BUG_EVIDENCE.match(evidence):
+        errors.append(f"{row['ID']}: the evidence must be empty, 'none' or 'evidence/<milestone>-<bug>.<extension>'")
+    elif evidence.startswith("evidence/") and not (new_evidence or (MILESTONES / evidence).is_file()):
+        errors.append(f"{row['ID']}: the evidence file docs/milestones/{evidence} does not exist")
     if not 1 <= words(row["Bug"]) <= 12:
         errors.append(f"{row['ID']}: the bug text must have 1 to 12 words")
     feature = row["Feature"]
@@ -534,16 +564,63 @@ def next_bug_id(milestone):
     return next_id("B", used)
 
 
-def add_bug(text, feature, source, acceptance, cause=""):
+def problem_evidence(source):
+    """The evidence file of the review problem that a bug source names, or None."""
+    match = re.fullmatch(r"(M\d{3}-P\d{3}) (N\d{2})", source)
+    if not match:
+        return None
+    plan = next((item for item in plans() if item["id"] == match.group(1)), None)
+    if not plan:
+        return None
+    row = next((item for item in Problems(plan).rows if item["ID"] == match.group(2)), None)
+    return plan["dir"] / row["Evidence"] if row and row.get("Evidence") else None
+
+
+def bug_evidence(milestone, bug_id, source, evidence):
+    """The Evidence cell of a new bug, the file that it links and the bytes of that file. The evidence of a review
+    problem goes along; a bug without it names a file or `none`."""
+    linked = problem_evidence(source)
+    if linked:
+        if evidence not in (None, rel(linked)):
+            fail(f"D411: the problem {source} links {rel(linked)}. Leave --evidence out, the tool copies that file")
+        origin = linked
+    elif evidence is None:
+        fail("D411: name the log or the reproduction of the bug with --evidence <file>, or --evidence none when nobody can reproduce it")
+    elif evidence == "none":
+        return "none", None, None
+    else:
+        origin = evidence_source(evidence)
+    target = MILESTONES / "evidence" / f"{milestone['id']}-{bug_id}{origin.suffix or '.txt'}"
+    if target.exists():
+        fail(f"D411: {rel(target)} exists already")
+    return f"evidence/{target.name}", target, evidence_data(origin)
+
+
+def add_bug(text, feature, source, acceptance, cause="", evidence=None):
     milestone = require_milestone()
-    row = {"ID": next_bug_id(milestone), "Bug": text, "Feature": feature, "Source": source, "Acceptance": acceptance, "Cause": " ".join(cause.split())}
-    errors = bug_cell_errors(row) or bug_errors(milestone, row, milestones())
+    bug_id = next_bug_id(milestone)
+    cell, target, data = bug_evidence(milestone, bug_id, source, evidence)
+    row = {"ID": bug_id, "Bug": text, "Feature": feature, "Source": source, "Acceptance": acceptance, "Cause": " ".join(cause.split()), "Evidence": cell}
+    errors = bug_cell_errors(row) or bug_errors(milestone, row, milestones(), target)
     if errors:
         fail("\n".join(errors))
+    before = read(milestone["path"])
     milestone["bugs"].append(row)
     save_milestone(milestone)
     regenerate()
-    commit(f"Bug reported: {milestone['id']} {row['ID']}", [milestone["path"], PROGRESS])
+    paths = [milestone["path"], PROGRESS]
+    if target:
+        write_bytes(target, data)
+        paths.append(target)
+    try:
+        commit(f"Bug reported: {milestone['id']} {row['ID']}", paths)
+    except Fail:
+        write(milestone["path"], before)
+        if target:
+            target.unlink(missing_ok=True)
+        regenerate()
+        git("add", "-A", "--", *[rel(path) for path in paths], check=False)
+        raise
     print(f"reported {milestone['id']} {row['ID']}")
 
 
@@ -657,9 +734,44 @@ def cause_cases():
     return errors, len(cases)
 
 
+def evidence_cases():
+    """A milestone file from before the Evidence column reads with an empty cell; a new bug of the user names its
+    evidence or `none`; the cell links a file of the evidence folder of the milestones."""
+    milestone = sample_milestone()
+    text = "## Bugs\n| ID | Bug | Feature | Source | Acceptance | Cause |\n|---|---|---|---|---|---|\n| B01 | Route drifts | | user | TEST route_save passes | |\n"
+    rows = read_table(text, "Bugs", BUG_HEADER, "sample", OLD_BUG_HEADERS)
+    errors = [] if rows[0]["Evidence"] == "" and rows[0]["Acceptance"] == "TEST route_save passes" else [f"a bug table without the Evidence column: {rows}"]
+    message = refused(bug_evidence, milestone, "B02", "user", None)
+    if not message or "D411" not in message:
+        errors.append(f"a bug of the user without --evidence: {message}")
+    if bug_evidence(milestone, "B02", "user", "none") != ("none", None, None):
+        errors.append("a bug of the user with --evidence none")
+    row = {**rows[0], "ID": "B02"}
+    for value, new, wanted in (
+        ("none", None, None),
+        ("evidence/M003-B02.txt", MILESTONES / "evidence" / "M003-B02.txt", None),
+        ("evidence/M003-B99.txt", None, "does not exist"),
+        ("tmp/logs/run.txt", None, "must be empty"),
+    ):
+        found = bug_errors(milestone, {**row, "Evidence": value}, [milestone], new)
+        if (wanted is None and found) or (wanted and (len(found) != 1 or wanted not in found[0])):
+            errors.append(f"the bug evidence {value}: {found}")
+    return errors, 7
+
+
+def overview_cases():
+    states = {"F05": "migrated", "F02": "in progress", "F04": "dropped", "F01": "done", "F03": "open"}
+    lines = feature_lines([{"ID": key, "State": state} for key, state in states.items()])
+    wanted = "Features: " + "".join(FEATURE_MARKS[state] for state in ("done", "in progress", "open", "dropped", "migrated"))
+    errors = [] if lines[0] == wanted else [f"the feature line of one feature per state: {lines[0]!r}, expected {wanted!r}"]
+    if any(mark not in lines[1] for mark in FEATURE_MARKS.values()):
+        errors.append(f"the legend line misses a mark: {lines[1]!r}")
+    return errors, 2
+
+
 def selftest():
     errors, count = [], 0
-    for cases in (feature_cases, text_cases, cause_cases):
+    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases):
         found, number = cases()
         errors += found
         count += number
@@ -670,6 +782,7 @@ def selftest():
 
 def run(args):
     answer = take_option(args, "--answer")
+    evidence = take_option(args, "--evidence")
     command = args[0] if args else ""
     rest = args[1:]
     if args == ["selftest"]:
@@ -700,7 +813,7 @@ def run(args):
     elif command == "out-of-scope" and len(rest) == 2 and rest[0] in ("add", "remove"):
         out_of_scope(*rest)
     elif command == "add-bug" and len(rest) in (4, 5):
-        add_bug(*rest)
+        add_bug(*rest, evidence=evidence)
     elif command == "fix-bug" and len(rest) == 1:
         from tools import plan_close
 
@@ -714,7 +827,7 @@ def run(args):
             ' | drop-feature <feature> --answer "<reason of the user>"'
             ' | set-feature <feature> "<text>" --answer yes|no'
             ' | set-goal "<text>" | out-of-scope <add|remove> "<item>"'
-            ' | add-bug "<text>" "<feature or empty>" "<source>" "<acceptance>" ["<cause>"]'
+            ' | add-bug "<text>" "<feature or empty>" "<source>" "<acceptance>" ["<cause>"] [--evidence <file|none>]'
             ' | fix-bug <bug> | drop-bug <bug> --answer "<reason of the user>"]'
         )
 

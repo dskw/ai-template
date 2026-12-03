@@ -4,13 +4,24 @@ import stat
 import subprocess
 import sys
 
-from tools._lib import ROOT, fail, git, git_dir, git_ok, main, run as shell, tool
+from tools._lib import ROOT, fail, git, git_dir, git_ok, main, read, run as shell, tool, write
 
 HOOK = "#!/bin/sh\nexec python -m tools.check --staged\n"
+# git keeps the wiki bundle out of version control; these hooks write it after each change of the work tree
+BUNDLE_LINE = "[ -f tools/build_wiki_bundle.py ] && python -m tools.build_wiki_bundle >/dev/null"
+BUNDLE_HOOKS = ("post-checkout", "post-merge", "post-commit")
 
 
 def step(text):
     print(f"setup: {text}")
+
+
+def add_hook_line(path, line):
+    """Adds a line to a Git hook and keeps its other lines, for example those of another tool."""
+    text = read(path) if path.exists() else "#!/bin/sh\n"
+    if line not in text.splitlines():
+        write(path, text.rstrip("\n") + "\n" + line + "\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def run(args):
@@ -34,6 +45,9 @@ def run(args):
         handle.write(HOOK)
     hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     step("installed the Git pre-commit hook")
+    for name in BUNDLE_HOOKS:
+        add_hook_line(hook.parent / name, BUNDLE_LINE)
+    step(f"the Git hooks {', '.join(BUNDLE_HOOKS)} write the wiki bundle")
     if os.name == "nt" and os.environ.get("PYTHONUTF8") != "1":
         subprocess.run(["setx", "PYTHONUTF8", "1"], capture_output=True, check=False)
         step("set PYTHONUTF8=1 for the user, open a new terminal to use it")

@@ -76,6 +76,7 @@ flowchart TD
 | docs/design/** |
 | docs/research/** |
 | docs/plans/**/evidence/** |
+| docs/milestones/evidence/** |
 | docs/wiki/assets/** |
 | DEPLOYMENT.md |
 

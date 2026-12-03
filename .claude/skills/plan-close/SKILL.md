@@ -12,8 +12,9 @@ An agent task holds the goal and its sources, with no implementation step and no
 1. Run `python -m tools.progress status`. Continue only when it prints that no step is open.
 2. Run `python -m tools.plan_close sync`. For a conflict, resolve the files, run `git add` and run the command again.
 3. Start the `implementor` agent on the tier `light` with the plan folder and the task to compare the changes of the plan with the pages in `docs/wiki/`. It reads the page map of the overview first and updates each page that the changes make wrong or incomplete. A change goes into the section of the page form that fits it. A new system gets a new page, a row in the page map and a line in the sidebar. A page names a constant or a data field and its meaning, never its value, so the update removes a value instead of changing it. The agent runs `python -m tools.build_wiki_bundle check` before its commit and fixes each stale path or name that it names. The agent commits.
-4. Run `review-plan` when the plan changed a source or a test file. A plan without such a change needs no plan review.
-5. Tell the user that the plan is ready for the merge in the main repository.
+4. When the plan verification names an on-demand check of `on_demand` in `tools/project.toml`, run `python -m tools.plan_close check`. It runs each such check without a current pass alone and records its result. The review pass and the merge refuse such a check without a current pass.
+5. Run `review-plan` when the plan changed a source or a test file. A plan without such a change needs no plan review.
+6. Tell the user that the plan is ready for the merge in the main repository.
 
 ## Part 2: in the main repository
 1. Run `python -m tools.plan_close merge <plan>`. It runs the checks and the tests of the plan on the merged tree. It prints the count of the tests that ran next to the count of the tests that exist; tell the user both counts.

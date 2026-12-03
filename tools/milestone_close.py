@@ -53,6 +53,10 @@ def done_plan(milestone, feature_id):
     return None
 
 
+def milestone_problems(milestone):
+    return [Problems(plan) for plan in plans() if plan["meta"]["milestone"] == milestone["id"]]
+
+
 def check(args, answer):
     milestone = open_milestone()
     if not milestone:
@@ -67,7 +71,7 @@ def check(args, answer):
         if kind == "MANUAL":
             if answer is None:
                 # an earlier pass holds while no product file changed since its commit
-                own = [Problems(plan) for plan in plans() if plan["meta"]["milestone"] == milestone["id"]]
+                own = milestone_problems(milestone)
                 record, changed = earlier_pass(own, name)
                 if record and not changed:
                     passed, note = True, f" (the pass at {record['ids'][-1]} holds, no product file changed since)"
@@ -82,6 +86,13 @@ def check(args, answer):
             problems.record(MANUAL[0] if passed else MANUAL[1], row["ID"], name, git("rev-parse", "--short=12", "HEAD"))
             problems.save()
             commit(f"Manual check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
+        elif test.is_on_demand(kind, name):
+            own = milestone_problems(milestone)
+            problems = Problems(done_plan(milestone, row["ID"]))
+            passed, text = test.on_demand_check(own, problems, row["ID"], name, kind)
+            note = f"\n{text}"
+            problems.save()
+            commit(f"On demand check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
         else:
             passed = test.execute(kind, name)[0] == 0
         print(f"{row['ID']} {row['Acceptance']}: {'pass' if passed else 'fail'}{note}")
@@ -126,6 +137,11 @@ def gate(milestone, migrate):
             record = Problems(done_plan(milestone, row["ID"])).last(MANUAL, row["ID"])
             if not record or record["type"] != MANUAL[0]:
                 errors.append(f"{row['ID']}: the manual check {name} has no pass, run python -m tools.milestone_close check")
+        elif test.is_on_demand(kind, name):
+            own = milestone_problems(milestone)
+            passed, note = test.recorded_pass(own, name)
+            if not passed:
+                errors.append(f"{row['ID']}: {note}, run python -m tools.milestone_close check {row['ID']}")
         elif test.execute(kind, name)[0] != 0:
             errors.append(f"{row['ID']}: the acceptance check '{row['Acceptance']}' fails")
     if errors:

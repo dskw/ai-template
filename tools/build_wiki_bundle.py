@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import urllib.request
+import webbrowser
 
 from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write
 
@@ -171,10 +172,45 @@ def reference_errors(texts, files, source, allowed, ignored=lambda path: False):
     return errors
 
 
+def is_source(name):
+    """Whether a file holds names that the wiki pages can name."""
+    return not name.endswith((".md", ".txt")) and (not name.startswith("docs/") or name.startswith("docs/design/"))
+
+
+def removed_names(diff):
+    """The code names that the removed lines of the source files of a diff hold and its added lines do not, and the
+    paths of its deleted source files. A rename is a deletion and an addition."""
+    removed, added, paths = set(), set(), set()
+    source = header = False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            source, header = False, True
+        elif line.startswith("@@"):
+            header = False
+        elif header and line.startswith("--- a/"):
+            source = is_source(line[6:])
+            if source:
+                paths.add(line[6:])
+        elif header and line.startswith("+++ b/"):
+            paths.discard(line[6:])
+            source = is_source(line[6:])
+        elif not header and source and line.startswith("-"):
+            removed |= {word for word in re.findall(r"\w+", line[1:]) if looks_like_code(word)}
+        elif not header and source and line.startswith("+"):
+            added |= set(re.findall(r"\w+", line[1:]))
+    return (removed - added) | paths
+
+
+def staged_removals():
+    """The code names and the paths that the staged change removes."""
+    code, output = shell(["git", "diff", "--cached", "-U0", "--no-color", "--no-renames", "--no-ext-diff"])
+    return removed_names(output) if code == 0 else set()
+
+
 def source_text():
     parts = []
     for name in tree_files():
-        if name.endswith((".md", ".txt")) or (name.startswith("docs/") and not name.startswith("docs/design/")):
+        if not is_source(name):
             continue
         try:
             parts.append((ROOT / name).read_text(encoding="utf-8"))
@@ -201,11 +237,8 @@ def check_errors(with_references=True):
     if missing:
         return [f"docs/wiki/assets/{name} is missing, run python -m tools.build_wiki_bundle" for name in missing]
     errors = []
-    stale = not (ASSETS / "pages.js").exists() or read(ASSETS / "pages.js") != pages_text()
-    for name, target in SUPPORT_FILES:
-        stale = stale or not target.exists() or read(target) != read(SUPPORT / name)
-    if stale:
-        errors.append("the wiki bundle is older than the wiki pages, run python -m tools.build_wiki_bundle")
+    if any(not target.exists() or read(target) != read(SUPPORT / name) for name, target in SUPPORT_FILES):
+        errors.append("the wiki viewer files differ from tools/wiki, run python -m tools.build_wiki_bundle")
     errors += structure_errors()
     errors += references() if with_references else []
     return errors + mermaid_errors({f"docs/wiki/{name}": text for name, text in pages().items()})
@@ -227,6 +260,22 @@ REFERENCE_CASES = [
 ]
 
 
+def diff_text(name, old, new, removed, added):
+    lines = [f"diff --git a/{name} b/{name}", f"--- {old}", f"+++ {new}", "@@ -1 +1 @@"]
+    return "\n".join(lines + [f"-{line}" for line in removed] + [f"+{line}" for line in added])
+
+
+REMOVAL_CASES = [
+    ("a removed function", diff_text("src/move.rs", "a/src/move.rs", "b/src/move.rs", ["fn walk_speed() {}"], []), {"walk_speed"}),
+    ("a renamed function", diff_text("src/move.rs", "a/src/move.rs", "b/src/move.rs", ["fn walk_speed() {}"], ["fn walk_rate() {}"]), {"walk_speed"}),
+    ("a changed body", diff_text("src/move.rs", "a/src/move.rs", "b/src/move.rs", ["    walk_speed(1)"], ["    walk_speed(2)"]), set()),
+    ("a moved function", diff_text("src/move.rs", "a/src/move.rs", "b/src/move.rs", ["fn walk_speed() {}"], []) + "\n" + diff_text("src/walk.rs", "/dev/null", "b/src/walk.rs", [], ["fn walk_speed() {}"]), set()),
+    ("a deleted file", diff_text("src/move.rs", "a/src/move.rs", "/dev/null", ["-- a comment"], []), {"src/move.rs"}),
+    ("a changed document", diff_text("docs/wiki/move.md", "a/docs/wiki/move.md", "b/docs/wiki/move.md", ["`walk_speed`"], []), set()),
+    ("a new file", diff_text("src/new.rs", "/dev/null", "b/src/new.rs", [], ["fn new_name() {}"]), set()),
+]
+
+
 def selftest():
     failures = []
     for title, line, wanted in REFERENCE_CASES:
@@ -234,9 +283,12 @@ def selftest():
         found = reference_errors(texts, SAMPLE_FILES, SAMPLE_SOURCE, {"OUTSIDE_VAR"}, lambda path: path.startswith("target/"))
         if len(found) != len(wanted) or not all(any(part in item for item in found) for part in wanted):
             failures.append(f"{title}: {found or 'no error'}")
+    for title, diff, wanted in REMOVAL_CASES:
+        if removed_names(diff) != wanted:
+            failures.append(f"{title}: {removed_names(diff)}, expected {wanted}")
     if failures:
         fail("build_wiki_bundle selftest failed:\n" + "\n".join(failures))
-    print(f"build_wiki_bundle selftest passed: {len(REFERENCE_CASES)} reference cases")
+    print(f"build_wiki_bundle selftest passed: {len(REFERENCE_CASES)} reference cases, {len(REMOVAL_CASES)} removal cases")
 
 
 def run(args):
@@ -249,8 +301,11 @@ def run(args):
         print("wiki bundle ok")
     elif not args:
         build()
+    elif args == ["open"]:
+        build()
+        webbrowser.open((WIKI / "index.html").as_uri())
     else:
-        fail("usage: python -m tools.build_wiki_bundle [check | selftest]")
+        fail("usage: python -m tools.build_wiki_bundle [open | check | selftest]")
 
 
 if __name__ == "__main__":

@@ -41,5 +41,5 @@ The caller gives you:
 
 ## Output
 1. The first line is the count: `<count> problems`.
-2. Each problem follows in the problem format of `docs/REVIEW.md`, without an id.
+2. Each problem follows as one block in the problem format of `docs/REVIEW.md`, without an id. The lines stand in the order of the cells of the add command. The caller copies each block without a change, so each cell keeps the limits of the problems table. `Topic` has one or two words. `Trigger` and `Class` have max 25 words per sentence. `Fix` has 1 to 20 words. Each cell is one line of ASCII characters without `|`. A problem that names a bug that a run can show ends with the line `Evidence:` of that format.
 3. In a later round, add one line per problem of the round before: the problem id, then `confirmed` or `re-raised <trigger>`.

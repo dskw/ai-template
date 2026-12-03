@@ -28,17 +28,19 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CHECK = re.compile(r"^(?:(TEST|COMMAND) (\S+) passes|(MANUAL) (\S+))$")
 
 FEATURE_HEADER = ["ID", "Feature", "Type", "Acceptance", "Plans", "State"]
-BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause"]
-# a milestone file from before the Cause column keeps its table
-OLD_BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance"]
+BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause", "Evidence"]
+# a milestone file from before the Cause or the Evidence column is read too; its next write adds the columns
+OLD_BUG_HEADERS = [["ID", "Bug", "Feature", "Source", "Acceptance"], ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause"]]
 STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies"]
 # a plan from before the Dependencies column keeps its table
 OLD_STEP_HEADER = ["Step", "Feature", "Text", "Verification"]
 FIX_HEADER = ["Step", "Feature", "Problem", "Text", "Verification"]
 PROGRESS_HEADER = ["Step", "Feature", "State", "Evidence", "Round"]
-PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
+PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Answer", "Check"]
 # a problems file from before the Topic column keeps its table
 OLD_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
+# a problems file from before the Evidence column is read too; its next write adds the column
+TOPIC_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
 EXTENSION_HEADER = ["ID", "Extension", "Decision", "Detail"]
 MILESTONE_HEADER = ["Milestone", "Features", "Done", "Bugs", "Status"]
 DEPENDENCY_HEADER = ["ID", "Trigger", "Action", "Validation"]
@@ -74,6 +76,7 @@ TOOL_OWNED = [
     "docs/plans/*/progress.md",
     "docs/plans/*/problems.md",
     "docs/plans/*/evidence/**",
+    "docs/milestones/evidence/**",
     "docs/IDEAS.md",
     "docs/DEPENDENCIES.md",
 ]
@@ -82,7 +85,8 @@ WRITERS = [
     ("docs/plans/*/problems.md", "the problem commands of python -m tools.step_close, or a state tool"),
     ("docs/plans/*/plan.md", "python -m tools.step_close or python -m tools.plan_close"),
     ("docs/plans/*/progress.md", "python -m tools.step_close"),
-    ("docs/plans/*/evidence/**", "python -m tools.test"),
+    ("docs/plans/*/evidence/**", "python -m tools.test, or python -m tools.step_close add-evidence"),
+    ("docs/milestones/evidence/**", "python -m tools.progress add-bug"),
     ("docs/IDEAS.md", "python -m tools.ideas"),
     ("docs/DEPENDENCIES.md", "python -m tools.dependency"),
     ("docs/milestones/**", "python -m tools.progress or a milestone tool"),
@@ -117,6 +121,8 @@ RECORD_TYPES = [
     "step unblocked",
     "manual passed",
     "manual failed",
+    "on demand passed",
+    "on demand failed",
     "bug verified",
     "plan reviewed",
     "document reviewed",
@@ -130,6 +136,7 @@ RECORD_TYPES = [
     "rejected",
     "text changed",
     "dependencies removed",
+    "check added",
 ]
 # the record lines of a milestone file, in its optional section Records
 MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed"]
@@ -173,6 +180,38 @@ def write(path, text):
     with open(temp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     os.replace(temp, path)
+
+
+def write_bytes(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_bytes(data)
+    os.replace(temp, path)
+
+
+def evidence_source(path):
+    """The file that a record of a reproducible bug copies: a file of the repository, and not an evidence file."""
+    source = Path(path) if Path(path).is_absolute() else ROOT / path
+    if not source.is_file():
+        fail(f"the evidence {path} is no file")
+    try:
+        name = rel(source)
+    except ValueError:
+        fail(f"the evidence {path} lies outside the repository. Write it into the tmp folder of the plan or of the milestones")
+    if "/evidence/" in f"/{name}":
+        fail(f"{name} is an evidence file already. Name the log or the file of the reproduction")
+    return source
+
+
+def evidence_data(source):
+    """The bytes of a copied evidence file; a text file gets LF line endings for the encoding check."""
+    data = source.read_bytes()
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
 def words(text):
@@ -431,11 +470,13 @@ def table_span(lines, heading, path):
 
 
 def read_table(text, heading, header, path, old_header=None):
-    """The rows of a table. A table with `old_header` is read too; its rows get an empty cell per new column."""
+    """The rows of a table. A table with `old_header`, one header or a list of headers, is read too; its rows get an
+    empty cell per new column."""
     lines = text.split("\n")
     first, last = table_span(lines, heading, path)
     found = split_row(lines[first])
-    if found != header and found != old_header:
+    olds = [old_header] if old_header and isinstance(old_header[0], str) else list(old_header or [])
+    if found != header and found not in olds:
         fail(f"{path}:{first + 1}: the table header must be {format_row(header)}")
     rows = []
     for number in range(first + 2, last):
@@ -523,6 +564,13 @@ def load_project():
         fail(f"tools/project.toml: {error}")
 
 
+def build_env(project=None):
+    """The environment of a build, lint or test command: the variables of `build_cache` in the bindings point each
+    worktree to one shared build cache. None without that table."""
+    cache = (project or load_project()).get("build_cache", {})
+    return {**os.environ, **cache} if cache else None
+
+
 def command_table():
     """The named commands of the project: the commands of each project and those of its bindings."""
     return {**BUILTIN_COMMANDS, **load_project().get("commands", {})}
@@ -563,7 +611,7 @@ def load_milestone(path):
         "name": meta["name"],
         "archived": path.parent.name == "archive",
         "features": read_table(text, "Features", FEATURE_HEADER, name),
-        "bugs": read_table(text, "Bugs", BUG_HEADER, name, OLD_BUG_HEADER),
+        "bugs": read_table(text, "Bugs", BUG_HEADER, name, OLD_BUG_HEADERS),
         "records": record_lines(text, name, MILESTONE_RECORD_TYPES),
     }
 
@@ -781,7 +829,7 @@ class Problems:
                 return
             fail(f"{self.rel}: the file is missing")
         self.text = read(self.path)
-        self.rows = read_table(self.text, "Problems", PROBLEM_HEADER, self.rel, OLD_PROBLEM_HEADER)
+        self.rows = read_table(self.text, "Problems", PROBLEM_HEADER, self.rel, [OLD_PROBLEM_HEADER, TOPIC_PROBLEM_HEADER])
         lines = self.text.split("\n")
         if split_row(lines[table_span(lines, "Problems", self.rel)[0]]) == OLD_PROBLEM_HEADER:
             self.header = OLD_PROBLEM_HEADER
@@ -835,6 +883,7 @@ SEVERITIES = ("Important", "Nit", "Pre-existing")
 AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+)$")
 TOOL_ANSWERS = ("reverted", "user ", "fix ")
 CHECK_CELL = re.compile(r"^(confirmed|re-raised \S.*|carried N\d{2})$")
+PROBLEM_EVIDENCE = re.compile(r"^evidence/N\d{2}\.\w+$")
 
 
 def row_errors(row, header=PROBLEM_HEADER):
@@ -851,8 +900,10 @@ def row_errors(row, header=PROBLEM_HEADER):
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):
         if not row[cell]:
             errors.append(f"docs/REVIEW.md, Problem format: the cell {cell} is empty")
-    if header == PROBLEM_HEADER and not 1 <= words(row["Topic"]) <= 2:
+    if "Topic" in header and not 1 <= words(row["Topic"]) <= 2:
         errors.append("D907: Topic must have one or two words")
+    if row.get("Evidence") and not PROBLEM_EVIDENCE.match(row["Evidence"]):
+        errors.append("D910: Evidence must be empty or 'evidence/<problem id>.<extension>'")
     answer = row["Answer"]
     if answer and not (AGENT_ANSWER.match(answer) or answer == "reverted" or re.match(r"^(user \S.*|fix \S+)$", answer)):
         errors.append("D902: Answer must be 'fixed <commit>' or 'closed <wrong|intentional|prevented> <reason>'")
@@ -969,6 +1020,7 @@ def ask(question, answer=None):
 
 # the records of a manual check; a record of the current form ends with the name of the check and the checked commit
 MANUAL_RECORDS = ("manual passed", "manual failed", "plan manual passed", "plan manual failed", "milestone manual passed", "milestone manual failed")
+ON_DEMAND_RECORDS = ("on demand passed", "on demand failed")
 SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".kilo/**", "CLAUDE.md", ".mcp.json", "kilo.jsonc", ".vale.ini"]
 
 
@@ -987,14 +1039,14 @@ def product_changes(commit_hash):
     return product_files(names, load_project().get("manual_check_folders", []))
 
 
-def earlier_pass(all_problems, name):
-    """The newest manual record of the check `name` that names its commit, and the product files that changed since
+def earlier_pass(all_problems, name, types=MANUAL_RECORDS):
+    """The newest record of `types` of the check `name` that names its commit, and the product files that changed since
     that commit. A failed record or no record gives (None, [])."""
     found = []
     for problems in all_problems:
         for record in problems.records:
             ids = record["ids"]
-            if record["type"] in MANUAL_RECORDS and len(ids) >= 2 and ids[-2] == name and re.fullmatch(r"[0-9a-f]{7,40}", ids[-1]):
+            if record["type"] in types and len(ids) >= 2 and ids[-2] == name and re.fullmatch(r"[0-9a-f]{7,40}", ids[-1]):
                 code, stamp = run(["git", "log", "-1", "--format=%ct", ids[-1]])
                 if code == 0 and stamp.strip().isdigit():
                     found.append((int(stamp.strip()), len(found), record))

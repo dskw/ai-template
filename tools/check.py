@@ -1,5 +1,6 @@
 import os
 import shlex
+import shutil
 import subprocess
 
 from tools import build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
@@ -14,12 +15,16 @@ from tools._lib import (
     active_plan,
     active_plans,
     any_match,
+    build_env,
+    git_dir,
     git_ok,
     in_worktree,
     load_project,
     main,
     open_milestone,
+    read,
     run as shell,
+    write,
 )
 
 
@@ -47,7 +52,7 @@ def language_errors(files, format_only=False):
             continue
         keys = ("format",) if format_only else ("format", "lint", "comments")
         for key in (key for key in keys if key in entry):
-            code, output = shell(entry[key].replace("{files}", quote(targets)))
+            code, output = shell(entry[key].replace("{files}", quote(targets)), env=build_env())
             if code != 0:
                 rule = ", the comment rule of docs/CODE_CONVENTIONS.md" if key == "comments" else ""
                 errors.append(f"{entry['name']} {key}{rule}:\n{output.rstrip()}")
@@ -106,6 +111,34 @@ def staged_files():
     return [name for name in output.split() if (ROOT / name).is_file()] if code == 0 else []
 
 
+CHECKED_TREE = "setup-checked-tree"
+
+
+def work_tree_hash():
+    """The tree hash of the work tree with its untracked files that git does not ignore. A copy of the index takes
+    them, so the index of the commit stays as it is."""
+    index = git_dir() / "setup-check-index"
+    if (git_dir() / "index").is_file():
+        shutil.copyfile(git_dir() / "index", index)
+    env = {"GIT_INDEX_FILE": str(index)}
+    try:
+        code, _ = shell(["git", "add", "-A"], env=env)
+        found, output = shell(["git", "write-tree"], env=env)
+    finally:
+        index.unlink(missing_ok=True)
+    return output.strip() if code == 0 and found == 0 else None
+
+
+def staged_hash():
+    code, output = shell(["git", "write-tree"])
+    return output.strip() if code == 0 else None
+
+
+def checked_hash():
+    path = git_dir() / CHECKED_TREE
+    return read(path).strip() if path.is_file() else None
+
+
 def markdown_only():
     code, output = shell(["git", "diff", "--cached", "--name-only"])
     names = output.splitlines() if code == 0 else []
@@ -125,7 +158,13 @@ def run(args):
     if documents_only:
         files = staged_files()
     documents = [name for name in staged_files() if name.endswith(".md")] if staged and files is None else files
-    checks = [] if documents_only else [("lint and format", lambda: (language_errors(files, format_only), []))]
+    full = not staged and files is None and not format_only
+    tree = work_tree_hash() if full else None
+    stored = checked_hash() if staged and not documents_only and files is None else None
+    checked = stored is not None and stored == staged_hash()
+    checks = [] if documents_only or checked else [("lint and format", lambda: (language_errors(files, format_only), []))]
+    if checked:
+        print(f"skip lint and format: the full check passed on the staged tree {stored[:12]}")
     checks.append(("encoding", lambda: (check_encoding.errors(files), [])))
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
@@ -135,7 +174,7 @@ def run(args):
     if touches(files, [".agents/**", "AGENTS.md"]):
         checks.append(("provider", lambda: (provider.check_errors(), [])))
     if touches(files, ["docs/wiki/**"]):
-        references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"])
+        references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"]) or bool(build_wiki_bundle.staged_removals())
         checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(references), [])))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
@@ -157,6 +196,8 @@ def run(args):
             print("\n".join(errors))
         else:
             print(f"ok {name}")
+    if tree and not failed and work_tree_hash() == tree:
+        write(git_dir() / CHECKED_TREE, tree + "\n")
     return 1 if failed else 0
 
 

@@ -42,7 +42,7 @@ Never run a failed test again by hand to make a gate pass. The test tool runs it
 An agent can report that it waits for its own build or test run. Then read the logs of that run in the folder `tmp/logs/` of the plan folder and the evidence file of the step. When the run finished, send the agent a message with the result and tell it to go on. When no run is active, tell it to run the command again in the foreground.
 
 ## Test that the plan did not name
-When a report or a review names tests that the verification of the plan does not hold, ask the user once for the whole list. After the approval, run `python -m tools.step_close add-check "TEST <name> passes" ["TEST <name> passes" ...] --answer yes` once with each line. The tool adds no line when one line breaks the form, and names that line.
+When a report or a review names tests that the verification of the plan does not hold, run `python -m tools.step_close add-check "TEST <name> passes" ["TEST <name> passes" ...] --source <source>` once with the whole list. Ask the user nothing. The source is `report` for a report, else the id of the review problem. The tool records each added line with its source. It adds no line when one line breaks the form, and names that line.
 
 ## Test that a step deleted
 When a step deletes a test on a decision of the user, and the verification of the plan holds its check line, ask the user. After the approval, run `python -m tools.step_close remove-check "TEST <name> passes" ["TEST <name> passes" ...] --answer yes` once with each line. The tool refuses a check that a step or a named dependency row needs, and then removes no line.

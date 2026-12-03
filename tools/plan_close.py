@@ -24,6 +24,7 @@ from tools._lib import (
     git_dir,
     git_ok,
     has_commit,
+    in_worktree,
     load_plan,
     load_project,
     main,
@@ -124,10 +125,35 @@ def passes(acceptance, item, problems):
     if kind == "MANUAL":
         record = problems.last(("manual passed", "manual failed"), item)
         return bool(record) and record["type"] == "manual passed"
+    if test.is_on_demand(kind, name):
+        passed, note = test.recorded_pass([problems], name)
+        if not passed:
+            print(f"{item} {acceptance}: {note}, run python -m tools.plan_close check {item}")
+        return passed
     return not unbound(acceptance, item) and test.execute(kind, name)[0] == 0
 
 
+def demand_check(plan, problems, args):
+    for kind, name in demand_lines(plan):
+        if args and name not in args:
+            continue
+        passed, note = test.on_demand_check([problems], problems, "verification", name, kind)
+        print(f"verification {kind} {name}: {'pass' if passed else 'fail'}\n{note}")
+
+
+def worktree_check(args):
+    plan, _, problems = worktree_context()
+    if not demand_lines(plan):
+        fail("in the worktree, check runs only the on-demand lines of the plan verification, and this plan has none")
+    demand_check(plan, problems, args)
+    problems.save()
+    commit(f"On demand check recorded: {plan['id']}", [problems.path], verify=False)
+    return 0
+
+
 def check(args, answer, by=None):
+    if in_worktree():
+        return worktree_check(args)
     plan, milestone, problems = context()
     code = 0
     for item in plan["ids"]:
@@ -145,6 +171,9 @@ def check(args, answer, by=None):
             problems.record("manual passed" if passed else "manual failed", item, name, git("rev-parse", "--short=12", "HEAD"))
         elif unbound(row["Acceptance"], item):
             continue
+        elif test.is_on_demand(kind, name):
+            passed, note = test.on_demand_check([problems], problems, item, name, kind)
+            source = f"\n{note}"
         else:
             passed = test.execute(kind, name)[0] == 0
         print(f"{item} {row['Acceptance']}: {'pass' if passed else 'fail'}{source}")
@@ -158,6 +187,7 @@ def check(args, answer, by=None):
         problems.record("plan manual passed" if passed else "plan manual failed", name, git("rev-parse", "--short=12", "HEAD"))
         source = note or (" (checked by the agent on request of the user)" if by == "agent" else "")
         print(f"verification MANUAL {name}: {'pass' if passed else 'fail'}{source}")
+    demand_check(plan, problems, args)
     problems.save()
     commit(f"Manual check recorded: {plan['id']}", [problems.path], verify=False)
     return code
@@ -348,6 +378,10 @@ def reviewed():
             if kind != "COMMAND":
                 continue
             code, output = test.execute(kind, name)
+            if name in test.on_demand():
+                print(output)
+                print(test.recorded_pass([problems], name)[1])
+                continue
             outputs.append(output)
             if code != 0:
                 failed = True
@@ -355,6 +389,10 @@ def reviewed():
         print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
+        added = [" ".join(record["ids"]) for record in problems.records if record["type"] == "check added"]
+        if added:
+            print("check lines added during the plan, each with its source; name them in the task of the plan review:")
+            print("\n".join(added))
     problems.record("plan reviewed")
     problems.save()
     commit(f"Plan reviewed: {plan['id']}", [problems.path], verify=False)
@@ -372,6 +410,7 @@ def review_passed():
     if not last or last["type"] not in ("plan reviewed", "plan unblocked"):
         errors.append("the plan has no review of the current state, run review-plan")
     errors += plan_problem_errors(problems)
+    errors += test.demand_errors([problems], [name for _, name in demand_lines(plan)], "python -m tools.plan_close check")
     dirty = [name for name in dirty_files() if name != problems.rel]
     if dirty:
         errors.append("commit these changes before the review pass: " + " ".join(dirty))
@@ -484,21 +523,25 @@ def merged_tree_errors(plan):
     code, output = tool("check", env={TOOL_COMMIT: "1"})
     if code != 0:
         return [f"python -m tools.check fails:\n{output}"]
-    failures, outputs = [], []
+    outputs = []
+    project = load_project()
     names = [name for kind, name in plan_checks(plan) if kind == "TEST"]
     names += [name for name in test.changed_tests("HEAD") if name not in names]
+    names, skipped = test.demand_split(project, "TEST", names)
+    commands, skipped_commands = test.demand_split(project, "COMMAND", [name for kind, name in plan_checks(plan) if kind == "COMMAND"])
+    for line in skipped + skipped_commands:
+        print(line)
+    failures = test.demand_errors([Problems(plan)], [name for _, name in demand_lines(plan, project)], "python -m tools.plan_close check")
     if names:
         code, output = tool("test", *names)
         outputs.append(output)
         if code != 0:
             failures.append(f"the tests {' '.join(names)} fail:\n{output}")
-    for kind, name in plan_checks(plan):
-        if kind != "COMMAND":
-            continue
+    for name in commands:
         code, output = tool("test", f"COMMAND {name} passes")
         outputs.append(output)
         if code != 0:
-            failures.append(f"the check '{kind} {name}' fails:\n{output}")
+            failures.append(f"the check 'COMMAND {name}' fails:\n{output}")
     print(test.count_line(outputs))
     return failures
 
@@ -549,6 +592,15 @@ def plan_checks(plan):
     """The checks of the Verification section of a plan as (kind, name)."""
     lines = (section(plan["text"], "Verification") or "").split("\n")
     return [check for line in lines if line.startswith("- ") and (check := parse_check(line[2:]))]
+
+
+def demand_lines(plan, project=None):
+    own = test.on_demand(project)
+    lines = []
+    for kind, name in plan_checks(plan):
+        if kind in ("TEST", "COMMAND") and name in own and (kind, name) not in lines:
+            lines.append((kind, name))
+    return lines
 
 
 def fix_bug(plan, milestone, bug_id):
@@ -715,7 +767,7 @@ def run(args):
     fail(
         "usage: python -m tools.plan_close [close | merge <plan> | tuning"
         " | check [<id> --answer yes|no [--by agent]] | verify-bug <bug>]\n"
-        "in the worktree of the plan: python -m tools.plan_close <sync | reviewed | review-passed | block"
+        "in the worktree of the plan: python -m tools.plan_close <sync | reviewed | review-passed | check [<name>] | block"
         ' | unblock <accept | drop <id> | replan <id>> --answer "<reason of the user>">'
     )
 

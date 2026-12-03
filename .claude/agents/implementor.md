@@ -27,16 +27,18 @@ The caller gives you:
 9. Run the tests whose files you changed or added in one call: `python -m tools.test <name> [<name> ...]`. Run no other test.
 10. For a fix plan step, write the regression test first. Run it with `python -m tools.test <name> --step <step> --fails` on the code without the fix. Then fix the code and run it with `python -m tools.test <name> --step <step>`. The step gate needs the failing run before the passing run in the evidence.
 11. A bug can sit in the test, so the old test passes on correct code. Then use a mutation run as the failing run. For a mutation run, write the patch into the folder `tmp/` of the plan and run `python -m tools.test <name> --step <step> --mutation <patch>`. It is the only way of a mutation run. Never take a change back with a checkout of a file.
-12. When the step adds a test that the verification of the plan does not name, report it as an open question. The main session adds its check line after the approval of the user.
+12. When the step adds or exercises a test that the verification of the plan does not name, name it in your report. The main session adds its check line.
 13. For a problem, decide first if its trigger exists and if the design wants the behavior. When not, run `python -m tools.step_close answer-problem <problem> "closed <category> <reason>"` and change no code.
 14. For a fix of a problem, run `python -m tools.step_close answer-problem <problem> "fixed <commit>"` after the commit. A fix in a repository of `[repositories]` in the project binding takes `"fixed <repository>:<commit>"`. The tool refuses a problem that has an answer and prints it. Check the id first. Add `--replace` only for a new answer to a re-raised problem. Never edit the problems file: the write hook refuses it. When the tool refuses a value, correct it as the tool names.
-15. Commit the work with a message of your own.
+15. A change that removes or renames a name in the code updates each wiki page that names it, in the same commit.
+16. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
 
 ## Runs
 - For the source of a dependency, run `python -m tools.project source` and read only in the folder that it prints. Never read a dependency in a folder of the user account, and never ask for a permission to read outside the repository.
-- Run each build and each test in the foreground with the longest timeout that the shell tool allows. The shell tool moves a longer command into the background, and its output then lands outside the repository.
-- Never poll a file or a log in a loop, and never end your turn to wait for a run. The test tool writes the full log into the folder `tmp/logs/` of the plan folder; read a result there.
-- When the shell tool moves a run into the background, wait for it max the seconds of `test_run_limit` in `tools/project.toml`. Then report the hang and stop waiting.
+- Start a run of the full suite or of a test that renders in the background. Run each other build and test in the foreground with the longest timeout that the shell tool allows.
+- While a run goes on in the background, do the next task of the step: the wiki pages or the notes of the report. Read its result only from the completion notice, never by repeated reads of its output file. The test tool also writes the full log into the folder `tmp/logs/` of the plan folder.
+- Never poll a file or a log in a loop, and never end your turn to wait for a run.
+- Wait for a run in the background max the seconds of `test_run_limit` in `tools/project.toml`. Then report the hang and stop waiting.
 - Never start a second build while a build runs. It only waits on the build lock.
 - Never run a failed test again by hand to make a gate pass. The test tool runs it again and reports whether it fails each time or only in some runs.
 

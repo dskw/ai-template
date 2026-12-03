@@ -1,27 +1,40 @@
+import atexit
 import datetime
+import fnmatch
 import os
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 from tools._lib import (
     LOG_FOLDER,
+    MANUAL_RECORDS,
+    ON_DEMAND_RECORDS,
     ROOT,
     Fail,
+    Problems,
     active_plan,
     any_match,
+    branch,
+    build_env,
     clean_tree,
     command_table,
     commit,
+    common_dir,
+    earlier_pass,
     fail,
     git,
+    git_dir,
     in_worktree,
     load_project,
     main,
+    main_root,
     milestone_logs,
     parse_check,
+    product_changes,
     progress_row,
     read,
     require_plan,
@@ -34,6 +47,11 @@ from tools._lib import (
 
 # the lines of output that the tool prints per failed test, and for a failed run without a report file
 FAILURE_LINES = 60
+# the graphics slots lie in this folder of the shared Git folder; `graphics_slots` of the bindings overrides the count
+GRAPHICS_FOLDER = "setup-graphics"
+GRAPHICS_SLOTS = 2
+# the seconds between two looks for a free graphics slot
+SLOT_POLL = 10
 
 
 def evidence_path(plan, step_id):
@@ -85,13 +103,100 @@ def failed_before_passed(plan, step_id, name):
     return failed is not None and any(run["expect"] == "pass" and run["code"] == 0 for run in runs[failed + 1 :])
 
 
+SPIKE_BRANCH = re.compile(r"^spike/(M\d{3}-P\d{3})-R\d{2}$")
+
+
+def spike_logs(name, home):
+    """The log folder of the plan that owns the spike branch `name`, in the worktree of that plan under the main
+    repository `home`. None for another branch or a plan without a worktree."""
+    match = SPIKE_BRANCH.match(name or "")
+    if not match:
+        return None
+    plan_id = match.group(1)
+    folders = sorted(path for path in (home / ".worktrees" / plan_id / "docs" / "plans").glob(f"{plan_id}-*") if path.is_dir())
+    return folders[0] / "tmp" / LOG_FOLDER if folders else None
+
+
 def log_path(plan=None):
-    """A new log file: in the temporary folder of the plan of this worktree, else in that of the milestones."""
+    """A new log file: in the temporary folder of the plan of this worktree or of the plan that owns this spike, else
+    in that of the milestones."""
     plan = plan or (active_plan() if in_worktree() else None)
-    folder = plan["dir"] / "tmp" / LOG_FOLDER if plan and in_worktree() else milestone_logs()
+    if plan and in_worktree():
+        folder = plan["dir"] / "tmp" / LOG_FOLDER
+    else:
+        folder = (spike_logs(branch(), main_root()) if in_worktree() else None) or milestone_logs()
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     return folder / f"{stamp}.log"
+
+
+RUN_LOCK = "setup-test-run.lock"
+
+
+def process_key(pid):
+    """The id and the start time of a live process, which tell it from a later process with the same id. None for a
+    process that ended."""
+    import psutil
+
+    try:
+        return f"{pid} {psutil.Process(pid).create_time():.3f}"
+    except psutil.NoSuchProcess:
+        return None
+
+
+def lock_state(path, own):
+    """`own` when a process of the set `own` holds the lock file `path`, the line of another live holder, or None for a
+    missing lock or one whose process ended."""
+    try:
+        key, _, about = read(path).partition("\n")
+    except FileNotFoundError:
+        return None
+    pid = key.split()[0] if key.split() else ""
+    if not pid.isdigit() or process_key(int(pid)) != key:
+        return None
+    return "own" if int(pid) in own else f"process {pid}: {about.strip()}"
+
+
+def release(path):
+    if lock_state(path, {os.getpid()}) == "own":
+        os.remove(path)
+
+
+def claim(path, about):
+    """Takes the lock file `path` for this process until its end. Returns None when this process or one of its parents
+    holds the lock, else the line of the live process that holds it. A lock of an ended process goes."""
+    import psutil
+
+    me = psutil.Process()
+    own = {me.pid} | {process.pid for process in me.parents()}
+    temp = path.with_name(f"{path.name}.{me.pid}")
+    write(temp, f"{process_key(me.pid)}\n{about}\n")
+    try:
+        for _ in range(3):
+            try:
+                os.link(temp, path)
+            except FileExistsError:
+                state = lock_state(path, own)
+                if state:
+                    return None if state == "own" else state
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+                continue
+            atexit.register(release, path)
+            return None
+    finally:
+        os.remove(temp)
+    return lock_state(path, own) or "a run that takes the lock at the same time"
+
+
+def hold_run():
+    """Takes the run lock of this worktree. Fails while the tool of another run lives, before it ends a process."""
+    tool_name = Path(sys.argv[0]).stem
+    holder = claim(git_dir() / RUN_LOCK, f"python -m tools.{tool_name} {' '.join(sys.argv[1:])}".strip())
+    if holder:
+        fail(f"another test run of this worktree still runs, {holder}\nwait for its end and run again; this run ended no process")
 
 
 def end_tree(pid):
@@ -111,10 +216,10 @@ def end_tree(pid):
     psutil.wait_procs(tree, timeout=10)
 
 
-def run_limited(command, limit):
+def run_limited(command, limit, env=None):
     """Runs a command line with a time limit in seconds. On the limit and on each early stop it ends the whole process
     tree. Returns the exit code, the output and whether the run hung."""
-    process = subprocess.Popen(command, cwd=ROOT, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    process = subprocess.Popen(command, cwd=ROOT, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     hung = False
     try:
         output, _ = process.communicate(timeout=limit)
@@ -150,6 +255,88 @@ def end_leftovers(patterns):
             end_tree(process.pid)
             lines.append(f"ended the leftover test process {process.pid} {name}")
     return lines
+
+
+def worktree_roots():
+    lines = git("worktree", "list", "--porcelain").splitlines()
+    return [Path(line[len("worktree ") :]).resolve() for line in lines if line.startswith("worktree ")]
+
+
+def busy_lines(processes, roots, patterns, own):
+    lines = []
+    for pid, exe in processes:
+        if not exe or pid in own:
+            continue
+        path = Path(exe).resolve()
+        for root in roots:
+            try:
+                name = path.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if any_match(name, patterns):
+                lines.append(f"{pid} {path.as_posix()}")
+                break
+    return lines
+
+
+def busy_test_processes(extra=()):
+    import psutil
+
+    me = psutil.Process()
+    own = {me.pid} | {process.pid for process in me.parents() + me.children(recursive=True)}
+    processes = [(process.pid, process.info.get("exe")) for process in psutil.process_iter(["pid", "exe"])]
+    return busy_lines(processes, worktree_roots(), [*load_project().get("test_binaries", []), *extra], own)
+
+
+def on_demand(project=None):
+    return set((project or load_project()).get("on_demand", []))
+
+
+def is_on_demand(kind, name, project=None):
+    return kind in ("TEST", "COMMAND") and name in on_demand(project)
+
+
+def skip_line(kind, name):
+    return f'skipped the on-demand check {name}: it runs alone with python -m tools.test "{kind} {name} passes" --step <step>'
+
+
+def demand_split(project, kind, names):
+    own = on_demand(project)
+    return [name for name in names if name not in own], [skip_line(kind, name) for name in names if name in own]
+
+
+def recorded_pass(all_problems, name):
+    record, changed = earlier_pass(all_problems, name, ON_DEMAND_RECORDS)
+    if record and not changed:
+        return True, f"the on-demand pass at {record['ids'][-1]} holds, no product file changed since"
+    stale = f", the pass at {record['ids'][-1]} no longer holds, these files changed since: {' '.join(changed)}" if record else ""
+    return False, f"the on-demand check {name} has no current pass{stale}"
+
+
+def record_on_demand(problems, item, name, passed, head):
+    changed = product_changes("HEAD") if passed else []
+    if changed:
+        return f"no pass recorded for {name}: commit these product files first, then run it again: {' '.join(changed)}"
+    problems.record(ON_DEMAND_RECORDS[0] if passed else ON_DEMAND_RECORDS[1], item, name, head)
+    return f"recorded on demand {'passed' if passed else 'failed'} {item} {name} {head}"
+
+
+def on_demand_check(all_problems, problems, item, name, kind="COMMAND"):
+    passed, note = recorded_pass(all_problems, name)
+    if passed:
+        return True, note
+    head = git("rev-parse", "--short=12", "HEAD")
+    code, text = execute(kind, name, demand=True)
+    return code == 0, f"{text}\n{record_on_demand(problems, item, name, code == 0, head)}"
+
+
+def demand_errors(all_problems, names, command):
+    errors = []
+    for name in names:
+        passed, note = recorded_pass(all_problems, name)
+        if not passed:
+            errors.append(f"{note}: run {command} {name}")
+    return errors
 
 
 def report_cases(path):
@@ -210,18 +397,73 @@ def test_commands(project, names):
 
 
 def suite_commands(project):
-    return [project["test_suite"], *project.get("feature_tests", {}).values()]
+    own = on_demand(project)
+    return [project["test_suite"], *(command for name, command in project.get("feature_tests", {}).items() if name not in own)]
 
 
-def run_once(command, project, plan):
-    """One run of a command line with a fresh report. Returns the exit code, the output, the log, the cases of the
-    report or None, and whether the run hung."""
+def uses_graphics(project, names):
+    """Whether a run of the tests or commands `names` uses the graphics card: a name matches a glob of
+    `graphics_tests` in the bindings and no glob of it with a leading `!`."""
+    globs = project.get("graphics_tests", [])
+    taken = [glob for glob in globs if not glob.startswith("!")]
+    left = [glob[1:] for glob in globs if glob.startswith("!")]
+
+    def matched(name, patterns):
+        return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+
+    return any(matched(name, taken) and not matched(name, left) for name in names)
+
+
+def graphics_slots(project):
+    return project.get("graphics_slots", GRAPHICS_SLOTS)
+
+
+def slot_paths(project, folder=None):
+    folder = folder or common_dir() / GRAPHICS_FOLDER
+    folder.mkdir(exist_ok=True)
+    return [folder / f"slot-{number}.lock" for number in range(1, graphics_slots(project) + 1)]
+
+
+def slot_holders(project):
+    """The line of each live run of any worktree that holds a graphics slot."""
+    return [state for state in (lock_state(path, set()) for path in slot_paths(project)) if state]
+
+
+def take_slot(project, about, folder=None, poll=SLOT_POLL):
+    """Waits for a free graphics slot and takes it. Returns the slot and the lines of the wait."""
+    start, lines = time.monotonic(), []
+    while True:
+        holders = []
+        for path in slot_paths(project, folder):
+            holder = claim(path, about)
+            if holder is None:
+                if lines:
+                    lines.append(f"took a graphics slot after {time.monotonic() - start:.0f} s")
+                    print(lines[-1], flush=True)
+                return path, lines
+            holders.append(holder)
+        if not lines:
+            lines.append(f"waiting for a free graphics slot, all {len(holders)} are held:\n" + "\n".join(f"  {line}" for line in holders))
+            print(lines[-1], flush=True)
+        if time.monotonic() - start > project["test_run_limit"]:
+            fail(f"no graphics slot came free in {project['test_run_limit']} seconds:\n" + "\n".join(holders))
+        time.sleep(poll)
+
+
+def run_once(command, project, plan, graphics=False):
+    """One run of a command line with a fresh report, in a graphics slot for a run that uses the graphics card.
+    Returns the exit code, the output, the log, the cases of the report or None, and whether the run hung."""
     report = project.get("test_report")
     if report and (ROOT / report).is_file():
         os.remove(ROOT / report)
     ended = end_leftovers(project.get("test_binaries", []))
-    code, output, hung = run_limited(command, project["test_run_limit"])
-    output = "".join(line + "\n" for line in ended) + output
+    slot, waited = take_slot(project, f"{ROOT.resolve().as_posix()}: {command}") if graphics else (None, [])
+    try:
+        code, output, hung = run_limited(command, project["test_run_limit"], build_env(project))
+    finally:
+        if slot:
+            release(slot)
+    output = "".join(line + "\n" for line in ended + waited) + output
     log = log_path(plan)
     write(log, output)
     return code, output, log, read_cases(report), hung
@@ -230,11 +472,10 @@ def run_once(command, project, plan):
 def rerun(case, project, plan):
     """Runs one failed test alone `RUNS - 1` more times. Returns the count of failed runs and the logs."""
     short = re.split(r"[\s:./]+", case)[-1]
-    template = project["test_command"]
-    command = template.replace("{names}", short).replace("{name}", short)
+    command = test_commands(project, [short])[0]
     failed, logs = 0, []
     for _ in range(RUNS - 1):
-        code, output, log, cases, hung = run_once(command, project, plan)
+        code, output, log, cases, hung = run_once(command, project, plan, uses_graphics(project, [short]))
         logs.append(str(log))
         found = [bad for name, bad, _ in cases or [] if name == case]
         failed += 1 if hung or not found or found[0] else 0
@@ -242,15 +483,17 @@ def rerun(case, project, plan):
 
 
 def summary(code, output, cases, names, log, project, plan, contains=False, hung=False):
-    """The short result of a run for the agent, and the exit code. It names each test that ran. A failed test runs
-    alone again, so the result tells a steady defect from a test without a fixed result. A hang is a failure."""
+    """The short result of a run for the agent, the exit code and one line per failure for the end block. It names
+    each test that ran. A failed test runs alone again, so the result tells a steady defect from a test without a fixed
+    result. A hang is a failure."""
     if hung:
         limit = project["test_run_limit"]
-        return code, f"hang: the run reached the time limit of {limit} seconds and its processes were ended, full output: {log}\n{tail(output)}"
+        text = f"hang: the run reached the time limit of {limit} seconds and its processes were ended, full output: {log}\n{tail(output)}"
+        return code, text, [f"- the run: hang at the time limit of {limit} seconds, log: {log}"]
     if cases is None:
         if code == 0:
-            return 0, "passed"
-        return code, f"failed, full output: {log}\n{tail(output)}"
+            return 0, "passed", []
+        return code, f"failed, full output: {log}\n{tail(output)}", [f"- the run: exit code {code} without a test report, log: {log}"]
     counted = [item for item in cases if not names or any(matches(item[0], name, contains) for name in names)]
     extra = [item[0] for item in cases if item not in counted]
     missing = [name for name in names if not any(matches(case, name, contains) for case, _, _ in cases)]
@@ -263,27 +506,40 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
         lines.append(f"also ran, not counted: {', '.join(extra[:LISTED])}")
     explained = any(bad for case, bad, _ in cases if case in extra)
     if not failed and not missing and (code == 0 or explained):
-        return 0, "\n".join([f"passed {len(ran)}"] + lines)
+        return 0, "\n".join([f"passed {len(ran)}"] + lines), []
     if not failed and not missing:
-        return code, "\n".join([f"failed with exit code {code} and no failed test, full output: {log}"] + lines + [tail(output)])
+        text = "\n".join([f"failed with exit code {code} and no failed test, full output: {log}"] + lines + [tail(output)])
+        return code, text, [f"- the run: exit code {code} without a failed test, log: {log}"]
     lines.insert(0, f"passed {len(ran) - len(failed)}, failed {len(failed)}, full output: {log}")
     lines += [f"no test has the name {name}" for name in missing]
+    block = [f"- {name}: no test has this name" for name in missing]
     if len(failed) > RERUN_LIMIT:
         lines.append(f"{len(failed)} tests failed, so no test runs again: look for a shared cause")
     for case, text in failed:
         if len(failed) > RERUN_LIMIT:
             lines += [f"--- failed: {case}, full output: {log}", tail(text)]
+            block.append(f"- {case}: failed, not run again, log: {log}")
             continue
         count, logs = rerun(case, project, plan)
         if count == RUNS - 1:
             lines.append(f"--- fails each time: {case}. A steady defect. Logs: {log} {' '.join(logs)}")
+            block.append(f"- {case}: fails each time, logs: {log} {' '.join(logs)}")
         else:
             lines.append(
                 f"--- fails in {count + 1} of {RUNS} runs: {case}. The test has no fixed result: the cause lies in the"
                 f" timeline or the order of the test. Logs: {log} {' '.join(logs)}"
             )
+            block.append(f"- {case}: fails in {count + 1} of {RUNS} runs, logs: {log} {' '.join(logs)}")
         lines.append(tail(text))
-    return 1, "\n".join(lines)
+    return 1, "\n".join(lines), block
+
+
+FAILED_HEADING = "failed tests:"
+
+
+def failure_block(entries):
+    """The end block of a run: each failed test with its result of the runs alone and its logs."""
+    return "\n".join([FAILED_HEADING, *entries])
 
 
 RAN_LINE = re.compile(r"^ran \d+: (.*)$")
@@ -312,7 +568,7 @@ def existing_tests(project):
     if not command:
         return None
     try:
-        result = subprocess.run(command, cwd=ROOT, shell=True, capture_output=True, timeout=project["test_run_limit"])
+        result = subprocess.run(command, cwd=ROOT, shell=True, env=build_env(project), capture_output=True, timeout=project["test_run_limit"])
     except subprocess.TimeoutExpired:
         return None
     if result.returncode != 0:
@@ -350,28 +606,41 @@ def fails_as_expected(cases, name, contains):
     return True, "failed as it must"
 
 
-def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None):
+def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False):
     """Runs the suite, the named tests in one call of the runner, or a named command. `name` is one name or a list
-    of test names. A run that must fail counts only when the build passes and the test fails. Returns the exit code and
-    the short result."""
+    of test names. A run that must fail counts only when the build passes and the test fails. An on-demand check runs
+    only with `demand`, alone, and a run with `step_id` records its result. Returns the exit code and the short
+    result."""
+    hold_run()
     project = load_project()
     names = [name] if isinstance(name, str) and name else list(name or [])
+    skipped = [skip_line("TEST", item) for item in project.get("feature_tests", {}) if item in on_demand(project)] if kind == "SUITE" else []
+    if kind != "SUITE" and not demand:
+        names, skipped = demand_split(project, kind, names)
+        if not names:
+            return 0, "\n".join(skipped)
+    wanted_on_demand = [item for item in names if item in on_demand(project)] if kind != "SUITE" else []
+    if wanted_on_demand:
+        if len(names) > 1:
+            fail(f"the on-demand check {wanted_on_demand[0]} runs alone, without further names")
+        end_leftovers(project.get("test_binaries", []))
+        busy = busy_test_processes()
+        if busy:
+            fail(f"the on-demand check {names[0]} runs alone; these test processes still run:\n" + "\n".join(busy))
+        head = git("rev-parse", "--short=12", "HEAD")
     if kind == "SUITE":
         commands, label = suite_commands(project), "suite"
     elif kind == "TEST":
-        template, label = project["test_command"], " ".join(names)
-        if "{names}" in template:
-            commands = [template.replace("{names}", " ".join(names))]
-        else:
-            commands = [template.replace("{name}", item) for item in names]
+        commands, label = test_commands(project, names), " ".join(names)
     else:
         table = command_table()
         if names[0] not in table:
             fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]")
         commands, label = [table[names[0]]], names[0]
+    graphics = bool(project.get("graphics_tests")) if kind == "SUITE" else uses_graphics(project, names)
     code, outputs, cases, hung = 0, [], [], False
     for command in commands:
-        run_code, output, log, found, stuck = run_once(command, project, plan)
+        run_code, output, log, found, stuck = run_once(command, project, plan, graphics)
         code, hung = code or run_code, hung or stuck
         outputs.append(output)
         cases = None if found is None or cases is None else cases + found
@@ -384,18 +653,26 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
         evidence_code = 1 if counts else 0
         code, text = (0 if counts else 1), f"{text}, full output: {log}"
     else:
-        code, text = summary(code, output, cases, wanted, log, project, plan, contains, hung)
+        code, text, block = summary(code, output, cases, wanted, log, project, plan, contains, hung)
         evidence_code = code
         if kind == "SUITE":
             text += "\n" + count_line([text], plan)
+        if block:
+            text += "\n" + failure_block(block)
     if step_id:
         append_evidence(plan, step_id, label, command, evidence_code, output, extra)
-    return code, text
+    if step_id and wanted_on_demand and not must_fail:
+        problems = Problems(plan)
+        text += "\n" + record_on_demand(problems, step_id, names[0], code == 0, head)
+        problems.save()
+        commit(f"On demand check recorded: {plan['id']} {step_id}", [problems.path], verify=False)
+    return code, "\n".join([*skipped, text])
 
 
 def mutate(name, patch, plan, step_id, contains):
     """Runs a test as a run that must fail on the tree with a patch, then takes the patch back. The work tree is clean
     before and after."""
+    hold_run()
     if not clean_tree():
         fail(unclean())
     if not Path(patch).is_file():
@@ -405,7 +682,7 @@ def mutate(name, patch, plan, step_id, contains):
         fail(f"the patch {patch} does not apply:\n{output}")
     git("apply", patch)
     try:
-        return execute("TEST", name, plan, step_id, contains, True, patch)
+        return execute("TEST", name, plan, step_id, contains, True, patch, demand=True)
     finally:
         code, output = shell(["git", "apply", "-R", patch])
         if code != 0 or not clean_tree():
@@ -486,7 +763,7 @@ def worktree_cases():
     for command, allowed in (
         (f"python -m tools.test --worktree {worktree} route_save", True),
         (f'python -m tools.test --worktree "{worktree}" "TEST route_save passes"', True),
-        (f"python -m tools.test --worktree {ROOT.parent.as_posix()}/other route_save", False),
+        (f"python -m tools.test --worktree {agent_guard.main_root().parent.as_posix()}/other route_save", False),
         (f"python -m tools.test --worktree {worktree} route_save && git push", False),
     ):
         refusal = agent_guard.bash_refusal("reviewer", command)
@@ -503,7 +780,7 @@ def failure_cases():
     cases = [(name, name.endswith(("two", "four")), f"panicked at {name.split('::')[-1]}" if name.endswith(("two", "four")) else "") for name in names]
     own, rerun = rerun, lambda case, project, plan: (RUNS - 1, [f"{case.split('::')[-1]}-again.log"])
     try:
-        code, text = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
+        code, text, block = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
     finally:
         rerun = own
     if code != 1 or "passed 3, failed 2" not in text:
@@ -513,13 +790,16 @@ def failure_cases():
             errors.append(f"the failure {word} lacks its message or its logs: {text}")
     if ran_names(text) != set(names):
         errors.append(f"the tests that ran after the failures: {sorted(ran_names(text))}")
+    wanted = [FAILED_HEADING] + [f"- crate sample::{word}: fails each time, logs: sample.log {word}-again.log" for word in ("two", "four")]
+    if failure_block(block) != "\n".join(wanted):
+        errors.append(f"the end block of a run with two failures: {failure_block(block)}")
     line, missing = count_text(set(names), set(names) | {"crate sample::six"})
     if line != "tests: 5 ran of 6 that exist" or missing != ["crate sample::six"]:
         errors.append(f"the count of the tests that ran: {line} {missing}")
     line, missing = count_text(set(names), None)
     if "5 ran" not in line or "test_list" not in line or missing:
         errors.append(f"the count without test_list: {line}")
-    return errors, 6
+    return errors, 7
 
 
 def feature_cases():
@@ -536,9 +816,130 @@ def feature_cases():
     return errors, len(cases)
 
 
+def demand_cases():
+    errors = []
+    project = {"test_suite": "runner all", "on_demand": ["gauge", "perf_scene"], "feature_tests": {"gauge": "runner --feature x gauge", "probe": "runner --feature y probe"}}
+    if suite_commands(project) != ["runner all", "runner --feature y probe"]:
+        errors.append(f"the suite with an on-demand feature test: {suite_commands(project)}")
+    kept, lines = demand_split(project, "COMMAND", ["perf_scene", "lint_selftest"])
+    if kept != ["lint_selftest"] or lines != [skip_line("COMMAND", "perf_scene")] or '"COMMAND perf_scene passes" --step' not in lines[0]:
+        errors.append(f"the split of a gate run: {kept} {lines}")
+    gated = [(kind, name) for kind in ("TEST", "COMMAND", "MANUAL") for name in ("gauge", "perf_scene", "probe") if is_on_demand(kind, name, project)]
+    if gated != [("TEST", "gauge"), ("TEST", "perf_scene"), ("COMMAND", "gauge"), ("COMMAND", "perf_scene")]:
+        errors.append(f"the gates must ask a recorded pass of an on-demand TEST or COMMAND line: {gated}")
+    home, worktree, other = ROOT.resolve() / "sample-home", ROOT.resolve() / "sample-home" / ".worktrees" / "M001-P001", ROOT.resolve() / "sample-other"
+    processes = [
+        (11, str(worktree / "target" / "debug" / "deps" / "fight-0a1b.exe")),
+        (12, str(home / "target" / "debug" / "deps" / "agent-2c3d.exe")),
+        (13, str(home / "target" / "debug" / "deps" / "own-4e5f.exe")),
+        (14, str(other / "target" / "debug" / "deps" / "fight-0a1b.exe")),
+        (15, str(worktree / "target" / "release" / "app.exe")),
+        (16, None),
+    ]
+    found = busy_lines(processes, [home, worktree], ["target/*/deps/*", "target/*/app*"], {13})
+    wanted = [f"11 {(worktree / 'target/debug/deps/fight-0a1b.exe').as_posix()}", f"12 {(home / 'target/debug/deps/agent-2c3d.exe').as_posix()}", f"15 {(worktree / 'target/release/app.exe').as_posix()}"]
+    if found != wanted:
+        errors.append(f"the test processes of each worktree: {found}, expected {wanted}")
+    head = git("rev-parse", "--short=12", "HEAD")
+    sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
+    for line in (f"- manual passed S01 perf_scene {head} 2026-12-02", f"- on demand passed S02 perf_scene {head} 2026-12-02"):
+        sample.records.append(sample.parse(line, 1))
+    record, _ = earlier_pass([sample], "perf_scene", ON_DEMAND_RECORDS)
+    if not record or record["ids"] != ["S02", "perf_scene", head]:
+        errors.append(f"the recorded on-demand pass: {record}")
+    sample.record(ON_DEMAND_RECORDS[1], "F02", "perf_scene", head)
+    if earlier_pass([sample], "perf_scene", ON_DEMAND_RECORDS)[0] or not earlier_pass([sample], "perf_scene", MANUAL_RECORDS)[0]:
+        errors.append("a newer failed on-demand run must drop the on-demand pass, and only that one")
+    found = demand_errors([sample], ["perf_scene", "perf_other"], "python -m tools.plan_close check")
+    wanted = [
+        "the on-demand check perf_scene has no current pass: run python -m tools.plan_close check perf_scene",
+        "the on-demand check perf_other has no current pass: run python -m tools.plan_close check perf_other",
+    ]
+    if found != wanted:
+        errors.append(f"the gate of the on-demand lines without a current pass: {found}, expected {wanted}")
+    return errors, 7
+
+
+def spike_cases():
+    """A spike of a plan writes its logs into the plan folder of the worktree of that plan."""
+    import tempfile
+
+    errors = []
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        plan_dir = home / ".worktrees" / "M012-P021" / "docs" / "plans" / "M012-P021-sample"
+        plan_dir.mkdir(parents=True)
+        cases = [
+            ("a spike of the plan", "spike/M012-P021-R01", plan_dir / "tmp" / LOG_FOLDER),
+            ("a spike outside a plan", "spike/M012-R01", None),
+            ("a spike of a plan without worktree", "spike/M012-P022-R01", None),
+            ("a plan branch", "plan/M012-P021", None),
+            ("a detached head", "", None),
+        ]
+        errors += [f"{title}: {spike_logs(name, home)}, expected {wanted}" for title, name, wanted in cases if spike_logs(name, home) != wanted]
+    return errors, len(cases)
+
+
+def lock_cases():
+    """A live run holds the lock: a second run gets its line and ends no process. A lock of an ended run goes."""
+    import tempfile
+
+    errors = []
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / RUN_LOCK
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            write(path, f"{process_key(other.pid)}\npython -m tools.test sample_test\n")
+            holder = claim(path, "second run")
+            if holder != f"process {other.pid}: python -m tools.test sample_test" or other.poll() is not None:
+                errors.append(f"the lock of a live run: {holder}, the run lives: {other.poll() is None}")
+        finally:
+            end_tree(other.pid)
+        if claim(path, "next run") is not None or lock_state(path, {os.getpid()}) != "own":
+            errors.append(f"the lock of an ended run must go to the next run: {read(path)}")
+        if claim(path, "same run") is not None:
+            errors.append("a second claim of the same run must pass")
+        release(path)
+        if path.exists():
+            errors.append("the release must remove the own lock")
+    return errors, 4
+
+
+def slot_cases():
+    """A run that uses the graphics card waits while each slot is held, prints the wait and then takes a slot."""
+    import contextlib
+    import io
+    import tempfile
+
+    errors = []
+    project = {"graphics_tests": ["agent_*", "client_*", "!*_selftest"], "graphics_slots": 2, "test_run_limit": 60}
+    cases = ((["agent_mode"], True), (["route_save", "client_tests"], True), (["route_save"], False), ([], False), (["client_selftest"], False))
+    for names, wanted in cases:
+        if uses_graphics(project, names) != wanted:
+            errors.append(f"the graphics use of {names}: {not wanted}, expected {wanted}")
+    with tempfile.TemporaryDirectory() as folder:
+        paths = slot_paths(project, Path(folder))
+        others = [subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({seconds})"]) for seconds in (3, 60)]
+        try:
+            for path, other in zip(paths, others):
+                write(path, f"{process_key(other.pid)}\nother worktree: runner {other.pid}\n")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                slot, lines = take_slot(project, "this run", Path(folder), poll=0.5)
+            if slot != paths[0] or not lines or not lines[0].startswith("waiting for a free graphics slot, all 2 are held"):
+                errors.append(f"the wait for a slot: {slot} {lines}")
+            if f"runner {others[1].pid}" not in printed.getvalue() or "took a graphics slot" not in printed.getvalue():
+                errors.append(f"the printed wait: {printed.getvalue()}")
+            release(slot)
+        finally:
+            for other in others:
+                end_tree(other.pid)
+    return errors, 7
+
+
 def selftest():
     errors, count = [], 0
-    for cases in (worktree_cases, failure_cases, feature_cases):
+    for cases in (worktree_cases, failure_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases):
         found, number = cases()
         errors += found
         count += number
@@ -586,7 +987,7 @@ def run(args):
     if patch:
         code, output = mutate(names, patch, plan, step_id, contains)
     else:
-        code, output = execute(kind, names, plan, step_id, contains, must_fail)
+        code, output = execute(kind, names, plan, step_id, contains, must_fail, demand=True)
     print(output)
     print(f"exit: {code}")
     return code

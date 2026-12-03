@@ -29,6 +29,7 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 | docs/research/** |
 | docs/plans/**/evidence/** |
 | docs/plans/**/tmp/** |
+| docs/milestones/evidence/** |
 | docs/milestones/tmp/** |
 | docs/wiki/assets/** |
 | docs/wiki/index.html |
@@ -63,11 +64,12 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/milestones/PROGRESS.md                   (one row per milestone, generated)
 /docs/milestones/M[NNN]-[NAME].md              (one milestone)
 /docs/milestones/archive/                      (closed milestones)
+/docs/milestones/evidence/                     (log or reproduction per bug, written by tools.progress add-bug)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/plan.md       (one plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/progress.md   (one row per step)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/extensions.md (work found during the plan that is not in the plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/problems.md   (review problems, answers and records)
-/docs/plans/M[NNN]-P[NNN]-[NAME]/evidence/     (raw output per step, written by tools.test)
+/docs/plans/M[NNN]-P[NNN]-[NAME]/evidence/     (raw output per step, written by tools.test, and per problem with a bug record)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/tmp/          (temporary files of the plan, the manual check package, deleted at plan close)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/tmp/logs/     (logs of the test tool in the worktree of the plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/tmp/research/ (experiments of a research of the plan)
@@ -145,10 +147,10 @@ The user can draw a route on the map, save it and load it again.
 | F03 | Check the route file by hand | update | MANUAL route_file_check | | open |
 
 ## Bugs
-| ID | Bug | Feature | Source | Acceptance | Cause |
-|---|---|---|---|---|---|
-| B01 | Save fails for routes with one waypoint | F02 | user | TEST bug_route_save_single passes | user The length check divides by the count of segments |
-| B02 | Deleted waypoint still drawn until reload | M002-F04 | M003-P002 N07 | TEST bug_route_delete_redraw passes | |
+| ID | Bug | Feature | Source | Acceptance | Cause | Evidence |
+|---|---|---|---|---|---|---|
+| B01 | Save fails for routes with one waypoint | F02 | user | TEST bug_route_save_single passes | user The length check divides by the count of segments | evidence/M003-B01.md |
+| B02 | Deleted waypoint still drawn until reload | M002-F04 | M003-P002 N07 | TEST bug_route_delete_redraw passes | | evidence/M003-B02.txt |
 
 ## Out of scope
 - Route optimization
@@ -225,6 +227,7 @@ flowchart TD
 | D408 | The user chooses the bugs of a fix plan. In the bugfix phase the plan takes all open bugs. Tell the user the bug list before you write the plan of a bugfix phase. |
 | D409 | Only the user drops a bug. The reason has max 12 words. It is the value of `--answer`. |
 | D410 | A problem in a `done` feature is a bug. A feature plan never references a `done` feature. |
+| D411 | `Evidence` links the record of a bug in `docs/milestones/evidence/`: the log output of the failing run, or the steps to reproduce it and the observed result. `python -m tools.progress add-bug` copies the evidence file of the review problem of the source. Each other bug takes `--evidence <file>` with a record in `docs/milestones/tmp/`, or `--evidence none` when nobody can reproduce it. The tool refuses a bug without one of them. It writes the file as `<milestone>-<bug>.<extension>` and commits it with the row. A row from before the column keeps an empty cell. |
 
 ## PROGRESS.md
 ```
@@ -278,7 +281,7 @@ closed:
 | D603 | A refactor step that adds the first instance of a structure has the new test of the feature acceptance as a further check. |
 | D604 | A refactor step adds no instance, so the row `DEP-01` does not apply to it. |
 | D605 | `Dependencies` holds the id of each row of `docs/DEPENDENCIES.md` whose trigger the step meets, or `none`. The tools refuse an empty cell. |
-| D606 | The `Verification` section of the plan lists the validation of each dependency that a step names, when it is a check. |
+| D606 | The `Verification` section of the plan lists the validation of each dependency that a step names, when it is a check. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature. |
 | D607 | `python -m tools.step_close set-dependencies` writes the `Dependencies` cell of a step of the running plan, also of a complete step. It adds the validation of each named row that is a check to the `Verification` section. A cell that drops a named row needs `--answer`. |
 | D608 | `status` is `draft`, `in progress`, `blocked` or `closed`. |
 | D609 | A plan references ids of its own milestone only. |
@@ -288,7 +291,7 @@ closed:
 | D613 | A step text has max 20 words. The verification is one check in the form of an acceptance. |
 | D614 | The verification passes after that step alone. Cut a step as one increment that the user can see. |
 | D615 | In a fix plan each bug has one step. The verification is the acceptance of the bug. |
-| D616 | A fix plan with a bug without a cause starts with a diagnosis. It is a research step with the question `What causes these bugs, and which bugs share a cause?`. The diagnosis names per bug the cause and the section of the design or of a research that the fix follows. The session then writes the fix steps with `set-text` and the user key. |
+| D616 | A fix plan with a bug without a cause starts with a diagnosis. It is a research step with the question `What causes these bugs, and which bugs share a cause?`. Its step text and the task of its agent name the evidence file of each bug. The diagnosis names per bug the cause and the section of the design or of a research that the fix follows. The session then writes the fix steps with `set-text` and the user key. |
 | D617 | Bugs with one cause share one fix. The first step of the group fixes the cause. Each further step adds its regression test, with a mutation run as its failing run. |
 | D618 | `plan-create` searches the ideas file and the research files for the topics of the bugs of a fix plan. The step of a bug names each match. |
 | D619 | Only `python -m tools.step_close add-fix` writes the `Fix steps` table. |
@@ -352,11 +355,11 @@ stateDiagram-v2
 ## Problems file
 ```
 ## Problems
-| ID | Step | Round | Severity | Rule | Topic | Location | Trigger | Class | Fix | Answer | Check |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| N01 | S01 | 1 | Important | C002 | empty input | src/route/draw.py:88 | A route with zero points | Every caller of draw() | Return when points is empty | fixed 3f2a91c | confirmed |
-| N02 | S01 | 1 | Nit | C005 | helper | src/route/save.py:12 | The helper has one caller | save.py only | Move the helper inline | closed intentional The design names the helper | confirmed |
-| N03 | plan | 1 | Pre-existing | C002 | zoom limit | src/map/view.py:40 | Zoom below zero | view.py only | Clamp the zoom | bug B03 | |
+| ID | Step | Round | Severity | Rule | Topic | Location | Trigger | Class | Fix | Evidence | Answer | Check |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| N01 | S01 | 1 | Important | C002 | empty input | src/route/draw.py:88 | A route with zero points | Every caller of draw() | Return when points is empty | evidence/N01.txt | fixed 3f2a91c | confirmed |
+| N02 | S01 | 1 | Nit | C005 | helper | src/route/save.py:12 | The helper has one caller | save.py only | Move the helper inline | | closed intentional The design names the helper | confirmed |
+| N03 | plan | 1 | Pre-existing | C002 | zoom limit | src/map/view.py:40 | Zoom below zero | view.py only | Clamp the zoom | evidence/N03.md | bug B03 | |
 
 ## Records
 - step started S01 3f2a91c0d1e2 2026-11-10
@@ -368,15 +371,16 @@ stateDiagram-v2
 | ID | Rule |
 |---|---|
 | D900 | The review skill adds each problem row with `python -m tools.step_close add-problem`. `Step` is a step id, or `plan` for a plan review problem. |
-| D901 | Only a tool writes the problems file. The problem commands validate each value, name the broken rule and commit at once. The add command appends a row, and the answer and check commands each change one cell. The rewrite command changes one text cell of a posted row, for example a character that the encoding check refuses. No command drops a posted row. Each cell is ASCII. |
+| D901 | Only a tool writes the problems file. The problem commands validate each value, name the broken rule and commit at once. The add command appends a row. The answer command changes one cell, and the check command changes the `Check` cell of each named problem. The evidence command writes the `Evidence` cell. The rewrite command changes one text cell of a posted row, for example a character that the encoding check refuses. No command drops a posted row. Each cell is ASCII. |
 | D902 | The implementor writes `Answer` with `python -m tools.step_close answer-problem`: `fixed <commit>` or `closed <category> <reason>`. A fix in a repository of `[repositories]` takes `fixed <repository>:<commit>`. The tool checks that the commit exists in that repository. The tool refuses a problem that has an answer and prints that answer. `--replace` replaces it, for example after a re-raised check. A problem with the answer `fix <step>` takes no further answer. |
 | D903 | The categories are `wrong`, `intentional` and `prevented`. `wrong`: the trigger does not exist. `intentional`: name the design or the convention. `prevented`: name the place that prevents the trigger. |
-| D904 | In a later round the review skill writes `Check` with `python -m tools.step_close check-problem` for each problem of the round before: `confirmed` or `re-raised <trigger>`. A re-raised problem that a new row of the same step carries gets `carried <id>`. |
+| D904 | In a later round the review skill writes `Check` with `python -m tools.step_close check-problem` for each problem of the round before: `confirmed` or `re-raised <trigger>`. One command takes several problem ids with one result, for example all confirmed problems of a round. It validates each id first and writes all results in one commit. A re-raised problem that a new row of the same step carries gets `carried <id>`. |
 | D905 | A gate treats a problem with `carried <id>` as closed when the row with that id has an answer and the check `confirmed`. |
 | D906 | The answer of a `Pre-existing` problem is `bug <id>`. The plan close runs `bug-report` for it in the main repository and writes the answer with `answer-problem`. |
 | D907 | `Topic` holds one or two words for the subject of the failure. A problem with the subject of an earlier problem takes its topic. |
 | D908 | The implementor decides before each fix if the trigger exists and if the design wants the behavior. It closes the problem with its category when not. |
 | D909 | A tool writes the answers `reverted`, `user <text>` and `fix <step>`. |
+| D910 | `Evidence` links the record of a problem that names a bug that a run can show. The record holds the log output of the failing run, or the steps to reproduce the bug and the observed result. The review skill writes it with `python -m tools.step_close add-evidence <problem> <file>`. The tool copies the file into the evidence folder of the plan as `evidence/<problem>.<extension>`, writes the cell and commits both. A problems file from before the column gets it at its next write. |
 
 | Record | Writer |
 |---|---|
@@ -388,8 +392,10 @@ stateDiagram-v2
 | `text changed <step> old: <text> new: <text>` | `step_close set-text` |
 | `dependencies removed <step> old: <ids> new: <ids>` | `step_close set-dependencies` |
 | `fix added <step> <problem>` | `step_close add-fix` |
+| `check added <source> <check>` | `step_close add-check` |
 | `approved <step or close> <hash>`, `rejected <step or close> <hash>` | `approve` |
 | `manual passed <id> <check> <hash>`, `manual failed <id> <check> <hash>` | `step_close close`, `plan_close check` |
+| `on demand passed <id> <check> <hash>`, `on demand failed <id> <check> <hash>` | `test --step`, `plan_close check`, `milestone_close check` |
 | `plan manual passed <check> <hash>`, `plan manual failed <check> <hash>` | `plan_close check` |
 | `milestone manual passed <feature> <check> <hash>`, `milestone manual failed <feature> <check> <hash>` | `milestone_close check` |
 | `bug verified <bug>` | `plan_close verify-bug` |
@@ -561,7 +567,7 @@ The tools make these commits. The agent never makes them by hand.
 | `Plan created: M003-P002` | `plan_create commit` |
 | `Step started: M003-P002 S01`, `Step reviewed:`, `Step blocked:`, `Step unblocked:`, `Fix step added:` | `step_close start`, `review`, `block`, `unblock`, `add-fix` |
 | `Problem added: M003-P002 N01`, `Problem answered:`, `Problem checked:` | `step_close add-problem`, `answer-problem`, `check-problem` |
-| `Evidence: M003-P002 S01` | `test --step` |
+| `Evidence: M003-P002 S01`, `Evidence: M003-P002 N03` | `test --step`, `step_close add-evidence` |
 | `Approval recorded: M003-P002 S01` | `approve` |
 | `Step closed: M003-P002 S01` | `step_close close` |
 | `Feature added: M003 F06`, `Feature dropped: M003 F06 <reason>`, `Feature changed: M003 F06` | `progress add-feature`, `progress drop-feature`, `progress set-feature` |
@@ -755,9 +761,9 @@ Index line: `- [feedback] MEM-use-pnpm: Use pnpm, not npm`
 | D2411 | The wiki uses the dark theme `theme.css` of the tools. A project changes the look through the variables of that file. |
 | D2412 | A wiki page uses relative links. |
 | D2413 | Agents keep the wiki up to date. Never use the wiki as a source for a decision. |
-| D2414 | `python -m tools.build_wiki_bundle` writes `docs/wiki/index.html` and `docs/wiki/assets/`. `python -m tools.build_wiki_bundle check` fails for a page outside the sidebar or the page map. It fails too for a system page without a section of its form, and for a link that names no page. It fails for a path in backticks that names no file or folder of the repository, outside the ignored build folders. It fails for a code name in backticks that occurs in no file of code, data or a script. `wiki_names` of `tools/project.toml` lists the names that the wiki names on purpose without code. A rule id, a command with a space and a placeholder path pass. `python -m tools.check` runs the check, but a commit without a wiki page skips the names. |
+| D2414 | `python -m tools.build_wiki_bundle` writes `docs/wiki/index.html` and `docs/wiki/assets/`. Git ignores the bundle `docs/wiki/assets/pages.js`: the post-checkout, post-merge and post-commit hooks write it, and `python -m tools.build_wiki_bundle open` writes it and opens the viewer. `python -m tools.build_wiki_bundle check` fails for a page outside the sidebar or the page map. It fails too for a system page without a section of its form, and for a link that names no page. It fails for a path in backticks that names no file or folder of the repository, outside the ignored build folders. It fails for a code name in backticks that occurs in no file of code, data or a script. `wiki_names` of `tools/project.toml` lists the names that the wiki names on purpose without code. A rule id, a command with a space and a placeholder path pass. `python -m tools.check` runs the check. A commit skips the names unless it stages a wiki page or removes a code name or a source file. |
 
-Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --directory docs/wiki`.
+Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000 --directory docs/wiki`.
 
 ## Agent tasks
 | ID | Rule |
@@ -770,7 +776,7 @@ Open `docs/wiki/index.html` in a browser, or run `python -m http.server 8000 --d
 
 | Tier | Need | Examples |
 |---|---|---|
-| `light` | A mechanical task that follows a tool or a fixed form | The progress overview, wiki updates, bundle rebuilds, check packages, search sub agents |
+| `light` | A mechanical task that follows a tool or a fixed form | The progress overview, wiki updates, check packages, search sub agents |
 | `standard` | A bounded judgment on a known scope | Short checks, later review rounds, plan drafts, the fixes of `Nit` problems |
 | `deep` | A judgment on an open scope | First reviews, research, code steps, model work |
 
@@ -860,7 +866,7 @@ The tools need Python 3.11 or later and Git, for a project in any language. The 
 |---|---|
 | 1 | Creates the Git repository with the branch `main` when the folder has none. |
 | 2 | Installs the Python packages of `tools/requirements.txt`. This includes Vale. |
-| 3 | Installs the Git pre-commit hook that runs `python -m tools.check`. |
+| 3 | Installs the Git pre-commit hook that runs `python -m tools.check`, and the post-checkout, post-merge and post-commit hooks that write the wiki bundle. |
 | 4 | Sets `PYTHONUTF8=1` for the user on Windows. |
 | 5 | Runs `git add --renormalize .` when `.gitattributes` changed. |
 | 6 | Runs `python -m tools.build_wiki_bundle` and `python -m tools.provider`. |
@@ -956,7 +962,7 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2912 | `dependency_source` is optional. It names the folder with the source of the installed dependencies. `python -m tools.project source` prints its absolute path in the main repository, also in a worktree. |
 | D2913 | `comments` is optional. It is a check command that refuses each comment without a tool reason. `python -m tools.check` runs it with `format` and `lint`. |
 | D2914 | `test_run_limit` is the time limit of one test run in seconds. The per-test timeout lives in the configuration of the test runner. |
-| D2915 | `test_binaries` is optional. It lists the globs of the test executables. Before a run, `python -m tools.test` ends each process of such an executable that still runs. |
+| D2915 | `test_binaries` is optional. It lists the globs of the test executables. Before a run, `python -m tools.test` ends each process of such an executable that still runs. A run holds a lock of its worktree. A second run beside a live run stops with a message and ends no process. |
 | D2916 | `[start_script]` is optional. It maps each platform to the file type of a start script of a manual check package, for example `windows = "bat"`. A start script passes its arguments to the program. |
 | D2917 | `toolchain_folders` is optional. It lists the folders of the tool chain outside the repository that a command of an agent names. |
 | D2919 | `[licenses]` holds the license answers of the user. `commercial` says whether the product is commercial. `paid` says whether paid libraries and assets are allowed. `held` lists what the project already holds a license for. |
@@ -971,28 +977,31 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2929 | `[check_package]` is optional. It binds `python -m tools.check_package`. `build` names the build command of `[commands]`. `files` maps a path in the package to a built file or folder. `programs` maps a part to its program in the package. `modes` maps a further mode to a part and its arguments, for example `gym = "client --gym"`. `settings` maps a settings file to its text, where `{agent_port}` stands for the agent port. `agent_port` is the port of a milestone package; a plan package adds the number of its plan. `test_arguments` holds the arguments of the test start of a part, for example `--agent`. `settle_seconds` is the time that a test start must run. |
 | D2930 | `[models]` is optional. It maps a provider of D2800, `claude`, `codex` or `kilo`, to a table that binds each tier of D2503 to one model name of that provider. `python -m tools.provider` writes these models into the provider files. A provider without a table runs each tier on the model of the session. |
 | D2931 | `[security]` is optional. Each `[[security.boundary]]` names a trust boundary with `name`, `instructions`, the globs `paths` and the regular expressions `patterns` for a changed line of a source file. `instructions` are the scan instructions of the security review. `manifests` lists the globs of the dependency list, with the lock file. `audit` is the dependency audit command, for example an advisory scan of the lock file. `include` names the excluded categories that the security review checks: `denial of service`, `rate limits` or `resource exhaustion`. |
+| D2932 | `on_demand` is optional. It lists the names of the checks that depend on host load, for example a measurement of the frame time. Such a check runs only when a caller names it to `python -m tools.test`, alone, and the tool refuses it beside a test process of any worktree. The suite, the step close, the plan review and the plan merge skip it and print one line per skipped check. A run with `--step` records its result in the problems file of the plan. The step close, the plan close and the milestone gate accept a recorded pass while no product file changed since its commit. `plan_close check` and `milestone_close check` run such an acceptance without a current pass and record its result. The review pass and the plan merge refuse an on-demand line of the plan verification without a current pass. `plan_close check` in the worktree runs each such line without a current pass and records its result. |
+| D2933 | `[build_cache]` is optional. It maps each environment variable of one shared build cache for all worktrees to its value, for example a compiler cache. `python -m tools.test` and `python -m tools.check` set them for each build, test and lint command. |
+| D2934 | `graphics_tests` is optional. It lists the globs of the test and command names that use the graphics card, and a glob with a leading `!` leaves names out. The suite uses the card when the list is not empty. `graphics_slots` is the number of such runs at the same time over all worktrees, 2 by default. A further run waits for a free slot and prints the wait. `python -m tools.progress status` prints the held slots in the main repository. |
 
 ## Tool reference
 Each tool runs as `python -m tools.<name>`. A tool without arguments prints its usage when it needs arguments.
 
 | Tool | Commands | Purpose |
 |---|---|---|
-| `setup` | | Bootstrap. |
+| `setup` | | Bootstrap. Installs the commit hook and the hooks that write the wiki bundle. |
 | `provider` | none, `check`, `selftest` | Generates the provider files with the model of each tier from `[models]`. Checks that they are current. `selftest` checks the models of the agents and of the skill copies per provider, an unbound provider and the binding check on sample data. |
-| `check` | none, `<files>`, `--format-only`, `--staged` | Runs lint, format, encoding, docs lint, rule id, memory lint, provider, wiki and progress checks. `--format-only` skips the lint. `--staged`, the commit hook, lints the staged documents only and refuses a tool file in a commit that no tool makes. A commit of Markdown files only runs the document checks of the staged files, without the lint and the format of the code. Each other commit runs the full check. An evidence commit of `tools.test` skips the hook. |
+| `check` | none, `<files>`, `--format-only`, `--staged` | Runs lint, format, encoding, docs lint, rule id, memory lint, provider, wiki and progress checks. `--format-only` skips the lint. `--staged`, the commit hook, lints the staged documents only and refuses a tool file in a commit that no tool makes. A commit of Markdown files only runs the document checks of the staged files, without the lint and the format of the code. Each other commit runs the full check. A passing full check stores the hash of its tree. `--staged` skips the lint and the format when the staged tree has that hash, and prints why. An evidence commit of `tools.test` skips the hook. |
 | `pre_write`, `post_write` | | Hook entries. Block a protected write. Run the generator and the checks for a changed file. Run the hook of the main repository or of the worktree that holds the path of a write of an agent. Refuse a write of an agent outside its first root. |
 | `timing` | `start`, `end`, `report [<log>]` | Hook entries that log the duration of each tool call of a session in `docs/milestones/tmp/logs/` of the main repository. The report prints the time per tool and the slowest calls. |
 | `agent_guard` | `<bash or edit>` | Hook entry. Reads the agent from `agent_type` of the hook input. Checks a call against `bash_allow` and `edit_allow` of the root of its path. A leading `cd <root> &&` names that root, and so does the `git -C <root>` of a git command. Refuses a command of an agent that names a path outside the repository. It reads an absolute path in quotes as one token, also with a space. Refuses a command with `--answer` and a second command, also of the main session. |
 | `project` | `init`, `update`, `check`, `source` | Validates the bindings and commits them. Prints the absolute path of the dependency sources. |
-| `progress` | none, `check`, `status`, `overview`, `selftest`, `add-feature`, `drop-feature <feature> --answer`, `set-feature <feature> "<text>" --answer`, `set-goal`, `out-of-scope <add or remove>`, `add-bug`, `fix-bug`, `drop-bug <bug> --answer` | Writes `PROGRESS.md` and the feature tables. Prints the next step in a worktree, and the active plans and the drafts in the main repository. `overview` prints the open milestone and one progress bar per plan. Writes features, bugs, the goal and the out of scope list in the main repository. `set-feature` changes the text of an open feature without an active plan. Refuses a text with a non-ASCII character and names the character, also in each cell of `add-bug`. `selftest` checks the feature commands, the text check and the cell check of `add-bug` on sample data. |
+| `progress` | none, `check`, `status`, `overview`, `selftest`, `add-feature`, `drop-feature <feature> --answer`, `set-feature <feature> "<text>" --answer`, `set-goal`, `out-of-scope <add or remove>`, `add-bug "<text>" "<feature>" "<source>" "<acceptance>" ["<cause>"] [--evidence <file or none>]`, `fix-bug`, `drop-bug <bug> --answer` | Writes `PROGRESS.md` and the feature tables. Prints the next step in a worktree, and the active plans and the drafts in the main repository. `overview` prints the open milestone, one line with one character per feature state and its legend, and one progress bar per plan. Writes features, bugs, the goal and the out of scope list in the main repository. `set-feature` changes the text of an open feature without an active plan. Refuses a text with a non-ASCII character and names the character, also in each cell of `add-bug`. `add-bug` writes the evidence of D411. `selftest` checks the feature commands, the text check, the cell check and the evidence of `add-bug` on sample data, and a bug table from before the `Evidence` column. |
 | `milestone_create` | `draft <name>`, `commit <id>`, `open <id>`, `remove <id>` | Writes a draft file. Validates and commits a draft. Opens a draft with its branch. Removes a draft. |
 | `plan_create` | `start <feature, fix or refactor> <name>`, `reviewed`, `commit`, `worktree <plan>` | Creates the draft folder. Records a document review. Validates and commits the plan, then creates its branch and its worktree. |
 | `review_yield` | none | Counts the reviews of the archived plans per kind and round, their problems, the plans per topic and the bugs fixed later. |
-| `step_close` | `selftest`, `start`, `review`, `close [--answer] [--by agent]`, `revert`, `block`, `add-fix`, `set-text <step> "<text>" --answer`, `unblock <step> --answer`, `set-dependencies <step> "<ids>" [--answer]`, `add-check "<check>" ["<check>" ...] --answer`, `remove-check "<check>" ["<check>" ...] --answer`, `add-problem <step or plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`, `rewrite-problem <problem> <cell> "<text>"`, `answer-problem <problem> "<answer>" [--replace]` with the answer `fixed <commit>`, `fixed <repository>:<commit>`, `closed <category> <reason>` or `bug <id>`, `check-problem <problem> "<check>"` | Makes each state change of a step, in the worktree of the plan. Writes the new text and the dependencies of a step. Adds and removes a list of check lines of the plan verification, with one approval and one commit for the list. Changes no line when one line breaks the form of a check line. Refuses the removal of a check that a step or a named dependency row needs. `selftest` checks the commands and the product file rule of D308 on sample data. Adds, rewrites, answers and checks the problems of the plan, also of the plan in close in the main repository. |
-| `plan_close` | In the worktree: `sync`, `reviewed`, `review-passed`, `block`, `unblock <accept, drop <id> or replan <id>> --answer`. In the main repository: `merge <plan>`, `tuning`, `check`, `verify-bug`, none | Makes each state change of the plan close. `reviewed` runs each `COMMAND` check of the plan verification in round 1 and prints each failure. `reviewed` and `merge` print the count of the tests that ran next to the count of the tests that exist, as D2924 names it. |
+| `step_close` | `selftest`, `start`, `review`, `close [--answer] [--by agent]`, `revert`, `block`, `add-fix`, `set-text <step> "<text>" --answer`, `unblock <step> --answer`, `set-dependencies <step> "<ids>" [--answer]`, `add-check "<check>" ["<check>" ...] --source <report, problem or step>`, `remove-check "<check>" ["<check>" ...] --answer`, `add-problem <step or plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"`, `rewrite-problem <problem> <cell> "<text>"`, `add-evidence <problem> <file>`, `answer-problem <problem> "<answer>" [--replace]` with the answer `fixed <commit>`, `fixed <repository>:<commit>`, `closed <category> <reason>` or `bug <id>`, `check-problem <problem> [<problem> ...] "<check>"` | Makes each state change of a step, in the worktree of the plan. `review` and `close` add a check line for each test that runs through the files that the step changed. The record of each line names the step as its source, and the tool prints the lines. Such a test names the module of a changed file in a qualified name or an import line. A changed file that more than ten tests name is a shared file of D1017: the tool prints it and adds no line for it. Writes the new text and the dependencies of a step. Adds a list of check lines of the plan verification without a question, with one record per added line that names its source. Removes a list of check lines after one approval. Each list gets one commit. Changes no line when one line breaks the form of a check line. Refuses the removal of a check that a step or a named dependency row needs. `selftest` checks the commands, the product file rule of D308, the evidence of D910 and a problems table from before the `Evidence` column on sample data. Adds, rewrites, answers and checks the problems of the plan and writes their evidence, also of the plan in close in the main repository. |
+| `plan_close` | In the worktree: `sync`, `reviewed`, `review-passed`, `check [<name>]`, `block`, `unblock <accept, drop <id> or replan <id>> --answer`. In the main repository: `merge <plan>`, `tuning`, `check`, `verify-bug`, none | Makes each state change of the plan close. `reviewed` runs each `COMMAND` check of the plan verification in round 1 and prints each failure. It also prints each check line that the plan added, with its source. `reviewed` and `merge` skip each on-demand check of D2932. `reviewed` and `merge` print the count of the tests that ran next to the count of the tests that exist, as D2924 names it. |
 | `milestone_close` | none, `reviewed`, `check`, `migrate <id>` | Closes, merges or migrates a milestone. `reviewed` records the milestone review. `migrate` opens the draft with the given id. |
 | `approve` | `<plan> <step or close>` | Writes an approval record of the user. |
-| `test` | none, `<name or check line> [...]`, `--contains`, `--fails`, `--mutation <patch>`, `--step <step>`, `--worktree <path>`, `--selftest` | Runs the suite, the named tests in one call of the runner, or the command of a check line. Names each test that ran and each failed test with its message and its log, and runs a failed test three more times alone. A suite run also prints the count of the tests that ran next to the count of the tests that exist. Writes the full output to the evidence or to a log. The log lies in `tmp/logs/` of the plan folder in a plan worktree, else in `docs/milestones/tmp/logs/`. Ends a run after `test_run_limit` with its process tree, and ends leftover test processes before a run. `--worktree <path>` runs the test tool of that plan worktree with the other arguments and first prints the path, the branch and the head commit. It takes no `--step` and no `--mutation`. The shell guard of the reviewer allows that form. `--selftest` checks the worktree option, that guard and the commands of `feature_tests`. |
+| `test` | none, `<name or check line> [...]`, `--contains`, `--fails`, `--mutation <patch>`, `--step <step>`, `--worktree <path>`, `--selftest` | Runs the suite, the named tests in one call of the runner, or the command of a check line. Names each test that ran and each failed test with its message and its log, and runs a failed test three more times alone. A suite run also prints the count of the tests that ran next to the count of the tests that exist. Writes the full output to the evidence or to a log. The log lies in `tmp/logs/` of the plan folder in a plan worktree, else in `docs/milestones/tmp/logs/`. A spike run writes its logs into the plan that owns the spike. Each run ends with a block `failed tests:` that names each failed test with its result of the runs alone and its logs. Ends a run after `test_run_limit` with its process tree, and ends leftover test processes before a run. `--worktree <path>` runs the test tool of that plan worktree with the other arguments and first prints the path, the branch and the head commit. It takes no `--step` and no `--mutation`. The shell guard of the reviewer allows that form. Runs an on-demand check of D2932 only when the caller names it, and refuses it beside a test process of any worktree. `--selftest` checks the worktree option, that guard and the commands of `feature_tests`. It also checks the skip of the on-demand checks, the process guard of each worktree and the recorded on-demand pass. |
 | `dependency` | `add "<trigger>" "<action>" "<validation>" "<source>"`, `change <id> "<trigger>" "<action>" "<validation>" "<source>"`, `remove <id> "<reason>"` | Adds a row with the next id to `docs/DEPENDENCIES.md`, changes the cells of a row and removes one in the close of a refactor plan. Commits the file. |
 | `memory_index`, `memory_lint` | none, `show`, `--strict` | Writes and checks the memory index and the entries. |
 | `licenses` | none | Checks the license of each dependency of the manifests against the free list. Lists each dependency outside the list without a row in `docs/LICENSES.md`. |
@@ -1001,7 +1010,7 @@ Each tool runs as `python -m tools.<name>`. A tool without arguments prints its 
 | `check_encoding`, `fix_encoding` | none, `<files>`, `selftest` for `check_encoding` | Checks and repairs the encoding under the encoding rules of `docs/CODE_CONVENTIONS.md`. Reads a text file by its extension, also when Git counts it as binary. `selftest` checks a control byte, an escape, an image and the fix of the line endings on sample data. |
 | `rule_ids` | none, `selftest` | Reads each table with the columns `ID` and `Rule` only in the conventions files and the design files, as D009 names it. Fails on an id that two rows use. Reads each range sentence of these files. Fails when the named file holds a rule of the prefix that the sentences leave out. Fails when it lacks a named rule. `selftest` checks both on sample files, and that a decision table passes. |
 | `docs_lint` | none, `<files>`, `selftest` | Runs Vale and the project content check. Warns on a number with a unit in a wiki page, as D2409 names it. `selftest` checks that the lint ignores the records with an old and a new text, also of a fix step, and still fails a long sentence. It checks the value warning on sample lines too. |
-| `build_wiki_bundle` | none, `check`, `selftest` | Writes and checks the offline wiki bundle. Checks the paths and the code names in backticks of the wiki pages, as D2414 names it. `selftest` checks a deleted file, a renamed name, the list of `wiki_names` and the names that pass on sample pages. |
+| `build_wiki_bundle` | none, `open`, `check`, `selftest` | Writes and checks the offline wiki bundle. Checks the paths and the code names in backticks of the wiki pages, as D2414 names it. `selftest` checks a deleted file, a renamed name, the list of `wiki_names` and the names that pass on sample pages. It also checks the code names that a staged diff removes. |
 | `check_package` | `<plan id or milestone> --readme "<text>" [--mode <name>] ...`, `selftest` | Builds the manual check package of a plan or of the milestone close with the build command of `[check_package]`. Copies the built files and writes the settings with the agent port of the plan. Writes `readme.txt` in plain text from the text of the agent, with the list of the scripts. Writes one start script per part and one per named mode, for example `start_gym`. A script calls its program by its full path, changes no folder and passes its arguments on. Stops the programs of an old package first. Starts each script once with the test arguments outside its folder, and fails when it ends within `settle_seconds`. Then it stops exactly the processes of that start. Prints the agent port and the absolute path of the package folder. `selftest` checks the binding, the scripts, the readme, the targets and the test start on sample data. |
 | `security` | `scope <commit>`, `audit`, `selftest` | `scope` prints the trust boundaries of `[security]` that the diff since the commit touches, with their scan instructions, or that the change needs no security review. `audit` runs the dependency audit. The plan gate runs it when the plan changed a manifest. `selftest` checks a peer message, a shader change, a lock file change, the audit and the binding check on sample data. |
 

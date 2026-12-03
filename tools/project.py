@@ -72,6 +72,16 @@ def errors():
     own = project.get("feature_tests", {})
     if not isinstance(own, dict) or not all(isinstance(value, str) and value.strip() for value in own.values()):
         found.append("tools/project.toml: feature_tests maps each test name to one command line")
+    if not is_text_list(project.get("on_demand", [])):
+        found.append("tools/project.toml: on_demand must be a list of check names")
+    cache = project.get("build_cache", {})
+    if not isinstance(cache, dict) or not all(isinstance(value, str) for value in cache.values()):
+        found.append("tools/project.toml: [build_cache] maps each environment variable of the shared build cache to its value")
+    if not is_text_list(project.get("graphics_tests", [])):
+        found.append("tools/project.toml: graphics_tests must be a list of globs of test and command names")
+    slots = project.get("graphics_slots", 1)
+    if not isinstance(slots, int) or isinstance(slots, bool) or slots < 1:
+        found.append("tools/project.toml: graphics_slots must be a count of at least 1")
     manual = project.get("manual_check_folders", [])
     if not is_text_list(manual):
         found.append("tools/project.toml: manual_check_folders must be a list of folders")

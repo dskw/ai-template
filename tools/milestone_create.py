@@ -40,8 +40,8 @@ closed:
 |---|---|---|---|---|---|
 
 ## Bugs
-| ID | Bug | Feature | Source | Acceptance | Cause |
-|---|---|---|---|---|---|
+| ID | Bug | Feature | Source | Acceptance | Cause | Evidence |
+|---|---|---|---|---|---|---|
 
 ## Out of scope
 """
