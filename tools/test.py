@@ -769,7 +769,7 @@ USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
     ' | <command name> or "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>]'
     ' | <name> --mutation <patch> [--step <step>] | --worktree <path> [<name or check line> ...] [--contains] [--fails]'
-    ' | --review [--worktree <path>] <name> [...] | wait | --selftest'
+    ' | --review [--worktree <path>] <test function or its path> [...] | [--review] [--worktree <path>] wait | --selftest'
 )
 
 # a call of a long tool waits this many seconds for its run, below the longest timeout of the shell tool of an agent
@@ -782,8 +782,25 @@ STILL_RUNNING = 3
 DETACHED = "SETUP_DETACHED_RUN"
 
 
-def wait_folder(tool):
-    return git_dir() / f"setup-{tool}-run"
+def wait_folder(tool, root=None):
+    """The folder of the detached run of a tool in the Git folder of the worktree `root` that the run works on, else
+    of this worktree. So each worktree holds one run of a tool, whichever worktree started it."""
+    if root is None or Path(root).resolve() == ROOT.resolve():
+        return git_dir() / f"setup-{tool}-run"
+    code, output = shell(["git", "-C", str(root), "rev-parse", "--absolute-git-dir"])
+    if code != 0:
+        fail(f"{root} has no Git folder:\n{output}")
+    return Path(output.strip()) / f"setup-{tool}-run"
+
+
+def command_line(tool, args):
+    return " ".join([f"python -m tools.{tool}", *(f'"{arg}"' if not arg or " " in arg else arg for arg in args)])
+
+
+def run_about(folder):
+    """The command line and the worktree of the detached run in `folder`, from its run file."""
+    lines = read(folder / "run.txt").split("\n") if (folder / "run.txt").exists() else []
+    return f"run: {lines[1] if len(lines) > 1 else 'unknown'}\nworktree: {lines[2] if len(lines) > 2 and lines[2] else 'unknown'}"
 
 
 def nested():
@@ -805,27 +822,32 @@ def nested():
     return False
 
 
-def detach(tool, args):
+def wait_hint(tool, prefix=()):
+    return command_line(tool, [*prefix, "wait"])
+
+
+def detach(tool, args, root=None, prefix=(), folder=None):
     """Starts `python -m tools.<tool> <args>` as a run that outlives the shell call, then waits for it as `wait`
-    does."""
-    folder = wait_folder(tool)
+    does. `root` is the worktree that the run works on, and `prefix` holds the options of its `wait` call."""
+    root = Path(root or ROOT).resolve()
+    folder = folder or wait_folder(tool, root)
     holder = lock_state(folder / "run.txt", set())
     if holder and not (folder / "exit.txt").exists():
-        fail(f"a run of python -m tools.{tool} in this worktree still runs, {holder}\ncall python -m tools.{tool} wait")
+        fail(f"a run of python -m tools.{tool} for this worktree still runs as {holder.partition(':')[0]}:\n{run_about(folder)}\ncall {wait_hint(tool, prefix)}")
     folder.mkdir(parents=True, exist_ok=True)
     for name in ("exit.txt", "output.txt", "run.txt"):
         (folder / name).unlink(missing_ok=True)
-    if subprocess.run([sys.executable, "-m", "tools.test", "--launch", tool, *args], cwd=ROOT).returncode != 0:
+    if subprocess.run([sys.executable, "-m", "tools.test", "--launch", tool, str(root), *args], cwd=ROOT).returncode != 0:
         fail(f"the run of python -m tools.{tool} did not start")
-    return wait_run(tool)
+    return wait_run(tool, folder=folder, prefix=prefix)
 
 
-def launch(tool, args):
+def launch(tool, root, args):
     """Starts the keeper of a detached run in its own process group and returns, so the keeper has no live parent that
     the end of the shell call ends."""
-    folder = wait_folder(tool)
+    folder = wait_folder(tool, root)
     env = {**os.environ, DETACHED: "1", "PYTHONIOENCODING": "utf-8"}
-    command = [sys.executable, "-m", "tools.test", "--keep", tool, *args]
+    command = [sys.executable, "-m", "tools.test", "--keep", tool, root, *args]
     with open(folder / "output.txt", "wb") as output:
         options = {"cwd": ROOT, "env": env, "stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
         if os.name != "nt":
@@ -836,76 +858,109 @@ def launch(tool, args):
                 process = subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
             except PermissionError:
                 process = subprocess.Popen(command, creationflags=flags, **options)
-    write(folder / "run.txt", f"{process_key(process.pid)}\npython -m tools.{tool} {' '.join(args)}\n")
+    write(folder / "run.txt", f"{process_key(process.pid)}\n{command_line(tool, args)}\n{Path(root).as_posix()}\n")
     return 0
 
 
-def keep(tool, args):
+def keep(tool, root, args):
     """Runs the tool of a detached run and writes its exit code for `wait`."""
     code = subprocess.run([sys.executable, "-m", f"tools.{tool}", *args], cwd=ROOT).returncode
-    write(wait_folder(tool) / "exit.txt", f"{code}\n")
+    write(wait_folder(tool, root) / "exit.txt", f"{code}\n")
     return code
 
 
-def wait_run(tool, limit=WAIT_LIMIT, poll=WAIT_POLL, folder=None):
-    """Waits max `limit` seconds for the detached run of the tool in this worktree. Prints its output and returns its
-    exit code, or prints `still running` and returns `STILL_RUNNING`."""
+def wait_run(tool, limit=WAIT_LIMIT, poll=WAIT_POLL, folder=None, prefix=()):
+    """Waits max `limit` seconds for the detached run of the tool in its folder, by default of this worktree. Prints
+    the command line and the worktree of the run, then its output, and returns its exit code. Prints `still running`
+    and returns `STILL_RUNNING` at the limit."""
     folder = folder or wait_folder(tool)
     start = time.monotonic()
     while True:
         if (folder / "exit.txt").exists():
+            print(run_about(folder))
             print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
             return int(read(folder / "exit.txt").strip())
         if not (folder / "run.txt").exists():
-            fail(f"no run of python -m tools.{tool} in this worktree")
+            fail(f"no run of python -m tools.{tool} for this worktree")
         holder = lock_state(folder / "run.txt", set())
         if holder is None:
+            print(run_about(folder))
             print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
             fail(f"the run of python -m tools.{tool} ended without an exit code")
         if time.monotonic() - start >= limit:
-            print(f"still running: {holder}\ncall python -m tools.{tool} wait")
+            print(f"still running as {holder.partition(':')[0]}:\n{run_about(folder)}\ncall {wait_hint(tool, prefix)}")
             return STILL_RUNNING
         time.sleep(poll)
 
 
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 NAME_PARTS = re.compile(r"[\s:./]+")
+# the definition of a function in a test file: its keyword, then its name
+DEFINITION = re.compile(r"\b(?:fn|def|func|function)\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def test_texts(project, root=None):
+    """The path relative to `root` and the text of each file in the test folders of each language."""
+    root = root or ROOT
+    for language in project.get("language", []):
+        extensions = tuple(language.get("extensions", []))
+        for folder in language.get("tests", []):
+            for path in (root / folder).rglob("*"):
+                if path.suffix in extensions and path.is_file():
+                    yield path.relative_to(root), path.read_text(encoding="utf-8", errors="replace")
 
 
 def test_words(project):
     """The words of the files in the test folders of each language and the parts of their paths, which name each test
     without a build. None when no language names a test folder."""
     words, found = set(project.get("feature_tests", {})), False
-    for language in project.get("language", []):
-        extensions = tuple(language.get("extensions", []))
-        for folder in language.get("tests", []):
-            for path in (ROOT / folder).rglob("*"):
-                if path.suffix in extensions and path.is_file():
-                    found = True
-                    words |= set(path.relative_to(ROOT).with_suffix("").parts)
-                    words |= set(WORD.findall(path.read_text(encoding="utf-8", errors="replace")))
+    for path, text in test_texts(project):
+        found = True
+        words |= set(path.with_suffix("").parts)
+        words |= set(WORD.findall(text))
     return words if found else None
 
 
+def test_functions(project, root=None):
+    """The names of the functions that the test files of `root` define, and the tests of `feature_tests`. None when
+    no test file exists."""
+    names, found = set(project.get("feature_tests", {})), False
+    for _, text in test_texts(project, root):
+        found = True
+        names |= set(DEFINITION.findall(text))
+    return names if found else None
+
+
+def name_parts(name):
+    return [part for part in NAME_PARTS.split(name) if part]
+
+
 def unknown_names(names, words, contains=False):
-    """The names that no test can have: a part of the name is no word of the test files, or no part of one with
-    `contains`."""
+    """The names that no test can have: an empty name, or a part of the name is no word of the test files, or no part
+    of one with `contains`."""
     if words is None:
-        return []
+        return [name for name in names if not name_parts(name)]
 
     def known(part):
         return any(part in word for word in words) if contains else part in words
 
-    return [name for name in names if not all(known(part) for part in NAME_PARTS.split(name) if part)]
+    return [name for name in names if not name_parts(name) or not all(known(part) for part in name_parts(name))]
 
 
-def review_refusal(kind, names, args):
-    """The refusal of a run of a reviewer: it runs only named tests, never the suite or a command, and writes no
-    evidence."""
+def review_refusal(kind, names, args, functions):
+    """The refusal of a run of a reviewer: it runs only the whole name of a test function of `functions` or its
+    qualified path, never the suite, a command, an empty name or a folder word, and writes no evidence. The runner
+    filters by a part of the name, so a folder word or a crate word runs nearly each test."""
     if "--step" in args or "--mutation" in args:
         return "a review run writes no evidence and applies no patch: drop --step and --mutation"
+    if "--contains" in args:
+        return "a review run takes whole test names: drop --contains"
     if kind != "TEST" or not names:
         return "a review run takes only named tests: the suite and a command run in the step or the plan close"
+    broad = [name for name in names if not name_parts(name) or functions is None or name_parts(name)[-1] not in functions]
+    if broad:
+        shown = ", ".join(f'"{name}"' for name in broad)
+        return f"a review run takes the name of a test function or its qualified path, not {shown}: an empty name, a folder or a crate runs nearly each test"
     return None
 
 
@@ -952,14 +1007,22 @@ def worktree_cases():
         (f"python -m tools.test --review --worktree {worktree} route_save", True),
         (f'python -m tools.test --review --worktree "{worktree}" "TEST route_save passes"', True),
         ("python -m tools.test --review wait", True),
+        (f"python -m tools.test --review --worktree {worktree} wait", True),
         (f"python -m tools.test --worktree {worktree} route_save", False),
         (f"python -m tools.test --review --worktree {agent_guard.main_root().parent.as_posix()}/other route_save", False),
         (f"python -m tools.test --review --worktree {worktree} route_save && git push", False),
+        ("python -m tools.check docs/plans/sample/plan.md", True),
+        (f'python -m tools.check "{worktree}/docs/plans/sample/plan.md" docs/REVIEW.md', True),
+        ("python -m tools.check", False),
+        ("python -m tools.check --lint-only", False),
+        ("python -m tools.check --format-only docs/REVIEW.md", False),
+        ("python -m tools.check src/main.rs", False),
+        ("python -m tools.check docs/REVIEW.md src/main.rs", False),
     ):
         refusal = agent_guard.bash_refusal("reviewer", command)
         if (refusal is None) != allowed:
             errors.append(f"guard of the reviewer on '{command}': {refusal}")
-    return errors, 10
+    return errors, 18
 
 
 def name_cases():
@@ -975,6 +1038,9 @@ def name_cases():
         ("an unknown name", unknown_names(["route_save", "agent::route_save", "rout_sav"], words), ["rout_sav"]),
         ("a part with --contains", unknown_names(["route_", "xyz"], words, contains=True), ["xyz"]),
         ("no test folder", unknown_names(["rout_sav"], None), []),
+        ("an empty name", unknown_names(["", " ", "::"], words), ["", " ", "::"]),
+        ("an empty name without a test folder", unknown_names(["", "route_save"], None), [""]),
+        ("the functions of a test file", sorted(DEFINITION.findall("#[test]\nfn route_save() {}\nasync fn load_all()\ndef helper(x):\nlet fname = 1;")), ["helper", "load_all", "route_save"]),
     ]
     errors += [f"{title}: {found}, expected {wanted}" for title, found, wanted in cases if found != wanted]
     try:
@@ -982,15 +1048,26 @@ def name_cases():
         errors.append("a command name beside a test name must fail")
     except Fail:
         pass
+    functions = {"route_save", "load_all"}
     review = [
         ("a named rerun", ("TEST", ["route_save"]), [], False),
+        ("a qualified path", ("TEST", ["agent::route_save", "crate sample::load_all"]), [], False),
         ("a full run", ("SUITE", []), [], True),
         ("a command", ("COMMAND", ["lint_selftest"]), [], True),
         ("a run with evidence", ("TEST", ["route_save"]), ["--step", "S01"], True),
+        ("an empty name", ("TEST", [""]), [], True),
+        ("a blank name", ("TEST", [" "]), [], True),
+        ("a separator only", ("TEST", ["::"]), [], True),
+        ("a crate or folder word", ("TEST", ["agent"]), [], True),
+        ("a folder path", ("TEST", ["tests/agent"]), [], True),
+        ("a part of a name", ("TEST", ["route_"]), [], True),
+        ("a run with --contains", ("TEST", ["route_save"]), ["--contains"], True),
+        ("a project without test files", ("TEST", ["route_save"]), [], True),
     ]
     for title, (kind, names), args, refused in review:
-        if (review_refusal(kind, names, args) is not None) != refused:
-            errors.append(f"the review run of {title}: {review_refusal(kind, names, args)}")
+        found = review_refusal(kind, names, args, None if title == "a project without test files" else functions)
+        if (found is not None) != refused:
+            errors.append(f"the review run of {title}: {found}")
     return errors, len(cases) + 1 + len(review)
 
 
@@ -1032,24 +1109,39 @@ def wait_cases():
     errors = []
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
+        about = "run: python -m tools.sample --review --worktree sample/a name_a\nworktree: sample/a"
+        prefix = ["--review", "--worktree", "sample/a"]
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         try:
-            write(folder / "run.txt", f"{process_key(other.pid)}\npython -m tools.sample build\n")
+            write(folder / "run.txt", f"{process_key(other.pid)}\npython -m tools.sample --review --worktree sample/a name_a\nsample/a\n")
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
-                code = wait_run("sample", limit=0.3, poll=0.1, folder=folder)
-            if code != STILL_RUNNING or "still running: process" not in printed.getvalue() or "python -m tools.sample wait" not in printed.getvalue():
-                errors.append(f"the wait for an active run: {code} {printed.getvalue()}")
+                code = wait_run("sample", limit=0.3, poll=0.1, folder=folder, prefix=prefix)
+            wanted = f"still running as process {other.pid}:\n{about}\ncall python -m tools.sample --review --worktree sample/a wait\n"
+            if code != STILL_RUNNING or printed.getvalue() != wanted:
+                errors.append(f"the wait for an active run: {code} {printed.getvalue()!r}")
+            try:
+                detach("sample", ["--review", "--worktree", "sample/a", "name_b"], folder=folder, prefix=prefix)
+                errors.append("a second run for the same worktree must be refused")
+            except Fail as error:
+                if about not in str(error) or "call python -m tools.sample --review --worktree sample/a wait" not in str(error):
+                    errors.append(f"the refusal of a second run must name the first run and its worktree: {error}")
             write(folder / "output.txt", "passed 2\nexit: 0\n")
             write(folder / "exit.txt", "0\n")
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 code = wait_run("sample", limit=0.3, poll=0.1, folder=folder)
-            if code != 0 or printed.getvalue() != "passed 2\nexit: 0\n":
+            if code != 0 or printed.getvalue() != f"{about}\npassed 2\nexit: 0\n":
                 errors.append(f"the wait for an ended run: {code} {printed.getvalue()!r}")
         finally:
             end_tree(other.pid)
-    return errors, 2
+        repository = folder / "other"
+        repository.mkdir()
+        shell(["git", "init", "-q", str(repository)])
+        found = wait_folder("sample", repository)
+        if found.resolve() != (repository / ".git" / "setup-sample-run").resolve() or wait_folder("sample") != git_dir() / "setup-sample-run":
+            errors.append(f"the run folder of another worktree lies in its own Git folder: {found}")
+    return errors, 4
 
 
 def failure_cases():
@@ -1271,21 +1363,24 @@ def run(args):
         selftest()
         return 0
     if args[:1] == ["--launch"]:
-        return launch(args[1], args[2:])
+        return launch(args[1], args[2], args[3:])
     if args[:1] == ["--keep"]:
-        return keep(args[1], args[2:])
+        return keep(args[1], args[2], args[3:])
     review = "--review" in args
     args = [arg for arg in args if arg != "--review"]
     rest = list(args)
     worktree = take_option(rest, "--worktree")
+    root = worktree_target(worktree)[0] if worktree is not None else ROOT.resolve()
+    prefix = [*(["--review"] if review else []), *(["--worktree", worktree] if worktree is not None else [])]
     if rest == ["wait"]:
-        return wait_run("test")
+        return wait_run("test", folder=wait_folder("test", root), prefix=prefix)
     if review:
-        refusal = review_refusal(*kind_and_names([arg for arg in rest if arg not in ("--fails", "--contains")]), rest)
+        kind, names = kind_and_names([arg for arg in rest if arg not in ("--fails", "--contains")])
+        refusal = review_refusal(kind, names, rest, test_functions(load_project(), root) if kind == "TEST" else None)
         if refusal:
             fail(refusal + "\n" + USAGE)
     if not nested():
-        return detach("test", [*(["--review"] if review else []), *args])
+        return detach("test", [*(["--review"] if review else []), *args], root, prefix)
     if worktree is not None:
         return run_in_worktree(worktree, [*(["--review"] if review else []), *rest])
     args = rest
@@ -1296,7 +1391,7 @@ def run(args):
     kind, names = kind_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
     unknown = unknown_names(names, test_words(load_project()), contains) if kind == "TEST" else []
     if unknown:
-        fail(f"no command and no test has the name {', '.join(unknown)}; this run built nothing\n" + USAGE)
+        fail(f"no command and no test has the name {', '.join(name if name.strip() else repr(name) for name in unknown)}; this run built nothing\n" + USAGE)
     if must_fail and (kind != "TEST" or len(names) != 1):
         fail("a run that must fail takes one test\n" + USAGE)
     if must_fail and not load_project().get("test_report"):

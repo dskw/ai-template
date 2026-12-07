@@ -72,6 +72,11 @@ def errors():
     busy = project.get("busy_programs", [])
     if not (isinstance(busy, list) and all(isinstance(rule, dict) and isinstance(rule.get("program"), str) and isinstance(rule.get("label"), str) and is_text_list(rule.get("flags", [])) and isinstance(rule.get("root_variable", ""), str) for rule in busy)):
         found.append("tools/project.toml: busy_programs must be a list of tables with program, label, optional flags and optional root_variable")
+    build_tools = project.get("build_tools", [])
+    if not is_text_list(build_tools):
+        found.append("tools/project.toml: build_tools must be a list of the names of setup tools that build")
+    else:
+        found += [f"tools/project.toml: build_tools names {name}, but tools/{name}.py does not exist" for name in build_tools if not re.fullmatch(r"\w+", name) or not (ROOT / "tools" / f"{name}.py").is_file()]
     own = project.get("feature_tests", {})
     if not isinstance(own, dict) or not all(isinstance(value, str) and value.strip() for value in own.values()):
         found.append("tools/project.toml: feature_tests maps each test name to one command line")

@@ -9,9 +9,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools._lib import ROOT, active_plan, dirty_files, fail, hook_input, load_project, main, main_root, read, run as shell, setup_root, take_option, write
+from tools._lib import ROOT, Fail, active_plan, dirty_files, fail, hook_input, load_project, main, main_root, read, read_meta, run as shell, setup_root, take_option, write
 
-USAGE = "usage: python -m tools.agent_report <file> [--keep <path> ...] | background | stop | selftest"
+USAGE = "usage: python -m tools.agent_report <file> [--keep <path> ...] [--agent <name>] [--worktree <path>] | background | stop | selftest"
 REPORTS = "reports"
 # the line that the tool prints after a save; the stop hook finds it in the transcript of the subagent
 SAVED = "agent report saved: "
@@ -22,6 +22,19 @@ KEPT = "uncommitted for the caller: "
 def agents():
     """The names of the agent definitions of the setup."""
     return {path.stem for path in (ROOT / ".agents" / "agents").glob("*.md")}
+
+
+def temporary_only(meta):
+    """Whether an agent definition lets its agent write only in the temporary folders, which git ignores. Such an
+    agent cannot clear an uncommitted change, so the gate skips that check for it."""
+    allowed = meta.get("edit_allow")
+    return isinstance(allowed, list) and bool(allowed) and all(glob.endswith("tmp/**") for glob in allowed)
+
+
+def temporary_agents():
+    """The names of the agent definitions that write only in the temporary folders."""
+    folder = ROOT / ".agents" / "agents"
+    return {path.stem for path in folder.glob("*.md") if temporary_only(read_meta(read(path), f".agents/agents/{path.name}"))}
 
 
 def active_runs(root, builds=None):
@@ -49,16 +62,16 @@ def active_runs(root, builds=None):
     return lines
 
 
-def refusals(root, keep=(), builds=None):
+def refusals(root, keep=(), builds=None, dirty=True):
     """The reasons why an agent of the worktree `root` cannot end its task yet. A kept path is a file or a folder that
-    the caller commits."""
+    the caller commits. Without `dirty`, uncommitted changes of the worktree do not count."""
 
     def kept(name):
         name = name.rstrip("/")
         return any(name == path or name.startswith(path + "/") for path in (item.rstrip("/") for item in keep))
 
     lines = active_runs(root, builds)
-    changed = [name for name in dirty_files(cwd=root) if not kept(name)]
+    changed = [name for name in dirty_files(cwd=root) if not kept(name)] if dirty else []
     if changed:
         lines.append("the worktree holds uncommitted changes, commit them: " + ", ".join(changed))
     return lines
@@ -85,14 +98,25 @@ def save(args):
     keep = []
     while "--keep" in args:
         keep.append(take_option(args, "--keep"))
+    agent = take_option(args, "--agent")
+    worktree = take_option(args, "--worktree")
     if len(args) != 1 or args[0].startswith("-"):
         fail(USAGE)
     source = Path(args[0]) if Path(args[0]).is_absolute() else Path.cwd() / args[0]
     if not source.is_file():
         fail(f"the report {args[0]} is no file")
+    if worktree is not None:
+        from tools import test
+
+        root, _ = test.worktree_target(worktree)
+        if root != ROOT.resolve():
+            options = [item for path in keep for item in ("--keep", path)] + (["--agent", agent] if agent else [])
+            return subprocess.run([sys.executable, "-m", "tools.agent_report", str(source.resolve()), *options], cwd=root).returncode
+    if agent is not None and agent not in agents():
+        fail(f"{agent} is no agent definition of .agents/agents/")
     keep = kept_names(ROOT, keep)
     own = kept_names(ROOT, [str(source)]) if setup_root(source) == ROOT.resolve() else []
-    found = refusals(ROOT, keep + own)
+    found = refusals(ROOT, keep + own, dirty=agent not in temporary_agents())
     if found:
         fail("the agent task cannot end yet:\n" + "\n".join(f"- {line}" for line in found))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -104,14 +128,15 @@ def save(args):
     return 0
 
 
-# the setup tools that build or run tests; `busy_programs` adds the build programs of a project
+# the setup tools that build or run tests; `build_tools` adds the build tools of a project, `busy_programs` its programs
 BUILD_TOOLS = ("test", "check", "check_package", "release", "perf")
 
 
 def build_or_test(command, project):
-    """Whether a shell command calls a setup tool of BUILD_TOOLS or a program of `busy_programs`. An agent runs the tests
-    through the test tool, so the runner of `test_command` needs no own match."""
-    if re.search(r"python3?(?:\.exe)?\s+-m\s+tools\.(?:" + "|".join(BUILD_TOOLS) + r")(?=\s|$|[;&|)])", command):
+    """Whether a shell command calls a setup tool of BUILD_TOOLS or of `build_tools`, or a program of `busy_programs`.
+    An agent runs the tests through the test tool, so the runner of `test_command` needs no own match."""
+    tools = [*BUILD_TOOLS, *(re.escape(name) for name in project.get("build_tools", []))]
+    if re.search(r"python3?(?:\.exe)?\s+-m\s+tools\.(?:" + "|".join(tools) + r")(?=\s|$|[;&|)])", command):
         return True
     programs = [rule.get("program", "") for rule in project.get("busy_programs", [])]
     return any(re.search(rf"(?:^|[\s;&|(/\\]){re.escape(name)}(?:\.exe)?(?=\s|$|[;&|)])", command) for name in programs if name)
@@ -160,9 +185,10 @@ def saved_report(transcript):
     return found
 
 
-def stop_refusal(data, names, builds=None, root_of=setup_root):
+def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
     """The refusal of the stop of a setup agent: it saved no report, or its worktree has an active run or an uncommitted
-    change. A stop that a stop hook already held once passes, so the hook never holds a subagent forever."""
+    change. An uncommitted change does not count for an agent of `temporary`, which writes only in the temporary
+    folders. A stop that a stop hook already held once passes, so the hook never holds a subagent forever."""
     if data.get("agent_type") not in names or data.get("stop_hook_active"):
         return None
     report = saved_report(data.get("agent_transcript_path"))
@@ -174,7 +200,8 @@ def stop_refusal(data, names, builds=None, root_of=setup_root):
         return f"The report {report} lies outside the repository. {ending}"
     first = read(report).split("\n", 1)[0]
     keep = first[len(KEPT) :].split() if first.startswith(KEPT) else []
-    found = refusals(root, keep, builds)
+    temporary = temporary_agents() if temporary is None else temporary
+    found = refusals(root, keep, builds, dirty=data["agent_type"] not in temporary)
     if found:
         return "The agent task cannot end yet:\n" + "\n".join(f"- {line}" for line in found) + f"\n{ending}"
     return None
@@ -213,6 +240,30 @@ def selftest():
         found = background_refusal(data, names, project)
         if (found is not None) != refused:
             errors.append(f"{title}: {found}")
+    wrapper = call("python -m tools.wrapper build")
+    checks += 2
+    if background_refusal(wrapper, names, {**project, "build_tools": ["wrapper"]}) is None:
+        errors.append("a background call of a build tool of build_tools must refuse")
+    if background_refusal(wrapper, names, project) is not None:
+        errors.append("a background call of a tool outside build_tools must pass")
+    checks += 3
+    if not temporary_only({"edit_allow": ["docs/plans/*/tmp/**", "docs/milestones/*tmp/**"]}):
+        errors.append("an agent that writes only in the temporary folders must skip the dirty check")
+    if temporary_only({}) or temporary_only({"edit_allow": ["docs/research/**", "docs/plans/*/tmp/research/**"]}):
+        errors.append("an agent that writes outside the temporary folders must keep the dirty check")
+    worktree = (main_root() / ".worktrees" / "sample").as_posix()
+    command = f"python -m tools.agent_report --worktree {worktree} {worktree}/docs/plans/sample/tmp/report.md --agent reviewer"
+    from tools import agent_guard
+
+    if agent_guard.bash_refusal("reviewer", command) is not None:
+        errors.append(f"the guard of the reviewer must allow the report with --worktree: {agent_guard.bash_refusal('reviewer', command)}")
+    for path in (str(ROOT / "docs"), str(main_root().parent)):
+        checks += 1
+        try:
+            save([str(Path(__file__)), "--worktree", path])
+            errors.append(f"--worktree {path} must fail")
+        except Fail:
+            pass
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve() / "work"
         root.mkdir()
@@ -232,6 +283,11 @@ def selftest():
             errors.append("a dirty worktree must refuse")
         if refusals(root, keep=["a.txt"], builds=[]):
             errors.append("a kept file must pass")
+        checks += 2
+        if refusals(root, builds=[], dirty=False):
+            errors.append("a dirty worktree must pass for an agent that writes only in the temporary folders")
+        if not refusals(root, builds=[build], dirty=False):
+            errors.append("an active build must refuse also for an agent that writes only in the temporary folders")
         write(root / "draft" / "b.txt", "b\n")
         checks += 1
         if refusals(root, keep=["a.txt", "draft/"], builds=[]):
@@ -275,9 +331,13 @@ def selftest():
         if found:
             errors.append(f"a stop after a saved report in a clean worktree must pass: {found}")
         write(root / "a.txt", "c\n")
-        found = stop_refusal(stop, names, builds=[], root_of=lambda path: root)
+        found = stop_refusal(stop, names, builds=[], root_of=lambda path: root, temporary=set())
         if found is None or "uncommitted" not in found:
             errors.append(f"a stop with an uncommitted change after the report must refuse: {found}")
+        checks += 1
+        found = stop_refusal({**stop, "agent_type": "reviewer"}, names, builds=[], root_of=lambda path: root, temporary={"reviewer"})
+        if found:
+            errors.append(f"the stop of an agent that writes only in the temporary folders must pass a dirty worktree: {found}")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")

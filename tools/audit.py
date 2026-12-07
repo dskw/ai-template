@@ -4,10 +4,11 @@ read each file whole in its current state.
 `start` lists the source files in the audit folder of the main repository. `next` hands out the next batch of files.
 `record` without a file is the hook entry after a read of an agent; `record <file>` records a whole read for a
 provider without that hook. `check` fails while a listed file has no whole read of its current state, or a batch has
-no problems file."""
+no problems file in the problem format."""
 
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -174,8 +175,36 @@ class Audit:
                 found.append(f"{name}: the file changed after its read")
             else:
                 found.append(f"{name}: only a part of the file is read")
-        found += [f"batch {batch}: the problems file is missing" for batch in self.batches() if not self.problems_file(batch).is_file()]
+        for batch in self.batches():
+            path = self.problems_file(batch)
+            if not path.is_file():
+                found.append(f"batch {batch}: the problems file is missing")
+            else:
+                found += [f"batch {batch}: {error}" for error in problems_errors(read(path))]
         return found
+
+
+SEVERITIES = ("Important", "Nit", "Pre-existing")
+
+
+def problems_errors(text):
+    """The errors of a problems file of a reviewer: its first line is the count `<count> problems`, and each problem
+    follows as one block in the problem format of docs/REVIEW.md. `0 problems` alone is the line of no problem."""
+    from tools import step_close
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    count = re.fullmatch(r"(\d+) problems?", lines[0]) if lines else None
+    if not count:
+        return ["the first line is not the count of the form '<count> problems'"]
+    blocks, errors = step_close.problem_blocks(text)
+    if int(count.group(1)) != len(blocks):
+        errors.append(f"the count line names {count.group(1)} problems, the file holds {len(blocks)} problem blocks")
+    for number, cells in enumerate(blocks, 1):
+        errors += [f"block {number}: the cell {name} is missing" for name in step_close.BLOCK_CELLS if not cells.get(name)]
+        errors += [f"block {number}: {error}" for name, value in cells.items() if (error := step_close.line_error(value, name))]
+        if cells.get("Severity") and cells["Severity"] not in SEVERITIES:
+            errors.append(f"block {number}: the severity {cells['Severity']} is not one of {', '.join(SEVERITIES)}")
+    return errors
 
 
 def patterns():
@@ -291,8 +320,16 @@ def selftest():
         name, first, last = read_range({"tool_name": "read", "tool_input": {"filePath": "src/b.rs", "offset": 5}})
         audit.record(audit.relative(name), first, last)
         expect("a batch without a problems file fails the check", audit.open_items() == ["batch 001: the problems file is missing", "batch 002: the problems file is missing"])
-        for batch in audit.batches():
-            write(audit.problems_file(batch), "0 problems\n")
+        write(audit.problems_file("001"), "The review found no problem.\n")
+        write(audit.problems_file("002"), "1 problems\n\nSeverity: Important\nRule: C003\nTopic: reuse\n")
+        found = audit.open_items()
+        expect("a problems file without the count line fails the check", any(item.startswith("batch 001: the first line") for item in found))
+        expect("a problem block without each cell fails the check", "batch 002: block 1: the cell Location is missing" in found)
+        block = "Severity: Nit\nRule: C003\nTopic: reuse\nLocation: src/a.rs:1\nTrigger: a copy of b\nClass: src/a.rs\nFix: call b\n"
+        write(audit.problems_file("002"), "2 problems\n\n" + block)
+        expect("a count line that differs from the blocks fails the check", any("names 2 problems" in item for item in audit.open_items()))
+        write(audit.problems_file("001"), "0 problems\n")
+        write(audit.problems_file("002"), "1 problems\n\n" + block)
         expect("a complete audit passes the check", audit.open_items() == [])
         write(root / "src" / "a.rs", "one\ntwo\nthree changed\n")
         expect("a changed file after its record fails the check", audit.open_items() == ["src/a.rs: the file changed after its read"])

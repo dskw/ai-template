@@ -47,8 +47,8 @@ Each rule has an id. A review problem names the id.
 | T308 | A test takes no fixed resource of the machine, for example a fixed port or a fixed file outside its own folder. It passes while other tests run. |
 | T309 | The configuration of the test runner ends a test after the per-test timeout. `python -m tools.test` ends a run after `test_run_limit` seconds and reports the hang. |
 | T310 | A failure of the whole suite at the milestone close is a bug. Run `bug-report` for it and fix it in a fix plan before the close. |
-| T311 | A call of `python -m tools.test` waits max nine minutes. Then it prints `still running` and the run goes on. Call `python -m tools.test wait` in the foreground until it prints the result. The last lines of each run are the line `summary:` and the failed tests. |
-| T312 | A reviewer reruns only named tests with `--review`. The tool refuses the suite and a command with that flag. |
+| T311 | A call of `python -m tools.test` waits max nine minutes. Then it prints `still running` and the run goes on. Call `python -m tools.test wait` in the foreground until it prints the result. A run for another worktree takes `--worktree <path>` before `wait`. The last lines of each run are the line `summary:` and the failed tests. |
+| T312 | A reviewer reruns only named tests with `--review`. Each name is a test function of the test files or its qualified path. The tool refuses the suite, a command, an empty name and a folder word with that flag. |
 
 ## Test selection
 ```mermaid

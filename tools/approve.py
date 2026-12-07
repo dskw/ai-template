@@ -26,10 +26,10 @@ def step_base(problems, step_id):
     return record["ids"][1]
 
 
-def created_commit(plan):
-    """The commit that created the plan."""
+def created_commit(plan, history=None):
+    """The commit that created the plan, in `history`, the pairs of commit and subject, or in the log."""
     created = f"Plan created: {plan['id']}"
-    for commit_hash, subject in subjects():
+    for commit_hash, subject in subjects() if history is None else history:
         if subject == created:
             return commit_hash
     fail(f"the commit '{created}' is missing")

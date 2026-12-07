@@ -112,7 +112,7 @@ Post max 3 `Nit` problems in one round.
 
 ## Protected paths
 A change to one of these paths needs an approval record of the user. A path of the `Compatible` table in `DEPLOYMENT.md` and the pipeline file of `tools/project.toml` need it too.
-The step gate counts only the changes of the plan itself. After a sync, it compares against the milestone tip of the last sync. A file that the sync brought in counts only when a later commit of the plan changes it. A resolved sync conflict counts, because the plan wrote the resolution.
+The step gate counts only the changes of the plan itself: its commits of the step before and after each sync. A file that the sync brought in counts only when a later commit of the plan changes it. This holds also for a clean merge of both sides. A resolved sync conflict counts, because the plan wrote the resolution.
 
 | Path |
 |---|

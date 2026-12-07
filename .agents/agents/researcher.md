@@ -31,7 +31,7 @@ The caller gives you:
 10. Write the scope into the line under the title. Write the body in the shape that fits the subject.
 11. End the file with the recommendation or the lessons for the project, then the section `Sources`.
 12. Run `python -m tools.research check <id>` and fix each item that it names. Do not commit: the caller commits.
-13. Write the report into the experiment folder of step 7. Run `python -m tools.agent_report <file> --keep <research file>` in the worktree of the task as your last action. When it refuses, wait for the run, or remove the experiment that it names.
+13. Write the report into the experiment folder of step 7. Run `python -m tools.agent_report <file> --keep <research file> --worktree <root>` as your last action. The root is the worktree of the task, or the main repository when the task names no worktree. When it refuses, wait for the run, or remove the experiment that it names.
 
 ## Sub agents
 When the environment lets you start agents, you can give searches to sub agents. When it does not, do each search yourself.

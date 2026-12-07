@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -1035,23 +1036,42 @@ def changed_since(base):
 
 
 def plan_changes(base, cwd=None):
-    """The files that the plan itself changed since `base`. After a sync of the milestone branch, a file counts only
-    when it differs from the milestone tip of the last sync: a later change of the plan or the resolution of a
-    conflict. A file that the sync brought in unchanged has its approval in the plan that made it."""
+    """The files that the plan itself changed since `base`: its changes before and after each sync of the milestone
+    branch, and each file of a sync that git could not merge alone. A file that a sync brought in, also one that git
+    merged cleanly from both sides, has its approval in the plan that made the other side."""
 
-    def names(*args):
+    def lines(*args):
         code, output = run(["git", *args], cwd=cwd)
         if code != 0:
             fail(f"git {' '.join(args)} failed:\n{output.strip()}")
-        return set(output.splitlines())
+        return output.splitlines()
 
-    changed = names("diff", "--name-only", base) | names("ls-files", "-o", "--exclude-standard")
-    merges = sorted(names("log", "--first-parent", "--merges", "-1", "--format=%P", f"{base}..HEAD"))
-    if not merges:
-        return sorted(changed)
-    tip = merges[0].split()[1]
-    own = names("diff", "--name-only", tip) | names("ls-files", "-o", "--exclude-standard")
-    return sorted(changed & own)
+    def content(revision, name):
+        result = subprocess.run(["git", "cat-file", "blob", f"{revision}:{name}"], cwd=cwd or ROOT, capture_output=True)
+        return result.stdout if result.returncode == 0 else None
+
+    def resolved(name, merge, ours, theirs):
+        """True when the sync result of `name` is not the side of the milestone branch nor the clean merge of git."""
+        result = content(merge, name)
+        if result == content(theirs, name):
+            return False
+        sides = [content(ours, name), content(lines("merge-base", ours, theirs)[0], name), content(theirs, name)]
+        if None in sides:
+            return True
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / side for side in ("ours", "base", "theirs")]
+            for path, side in zip(paths, sides):
+                path.write_bytes(side)
+            merged = subprocess.run(["git", "merge-file", "-p", *map(str, paths)], cwd=cwd or ROOT, capture_output=True)
+        return merged.returncode != 0 or merged.stdout != result
+
+    changed = set(lines("ls-files", "-o", "--exclude-standard"))
+    start = base
+    for merge, ours, theirs, *_ in (line.split() for line in lines("log", "--first-parent", "--merges", "--reverse", "--format=%H %P", f"{base}..HEAD")):
+        changed |= set(lines("diff", "--name-only", start, ours))
+        changed |= {name for name in lines("diff", "--name-only", ours, merge) if resolved(name, merge, ours, theirs)}
+        start = merge
+    return sorted(changed | set(lines("diff", "--name-only", start)))
 
 
 def protected_changes(target, base):

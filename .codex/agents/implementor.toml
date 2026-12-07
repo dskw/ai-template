@@ -32,7 +32,7 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 14. For a fix of a problem, run `python -m tools.step_close answer-problem <problem> --fixed-by HEAD` right after the commit of the fix. The tool writes `fixed <commit>` and commits the problems file. A fix in a repository of `[repositories]` in the project binding takes `\"fixed <repository>:<commit>\"`. The tool refuses a problem that has an answer and prints it. Check the id first. Add `--replace` only for a new answer to a re-raised problem. Never edit the problems file: the write hook refuses it. When the tool refuses a value, correct it as the tool names.
 15. A change that removes or renames a name in the code updates each wiki page that names it, in the same commit.
 16. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
-17. Write the report into the folder `tmp/` of the plan folder. Run `python -m tools.agent_report <file>` in the worktree as your last action. When it refuses, wait for the run or commit the change that it names, then run it again.
+17. Write the report into the folder `tmp/` of the plan folder. Run `python -m tools.agent_report <file> --worktree <worktree>` with the worktree of the task as your last action. When it refuses, wait for the run or commit the change that it names, then run it again.
 
 ## Solutions
 The best code is the code that the step never writes.

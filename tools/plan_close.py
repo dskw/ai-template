@@ -67,7 +67,7 @@ from tools._lib import (
 )
 from tools.approve import close_base, created_commit
 from tools.project import source_path
-from tools.step_close import code_folders, last_commit, review_lines, review_tier
+from tools.step_close import code_folders, review_lines, review_tier
 from tools.milestone_create import section
 
 PLAN_HINT = "add a fix step with python -m tools.step_close add-fix <problem> <step>"
@@ -400,15 +400,25 @@ def reviewed():
         if added:
             print("check lines added during the plan, each with its source; name them in the task of the plan review:")
             print("\n".join(added))
-    base = git("rev-parse", "--short=12", created_commit(plan))
-    subject = f"Plan reviewed: {plan['id']}"
-    tier = "deep" if count == 0 else review_tier(changed_since(last_commit(subject) or base), code_folders(), False)
+    inputs = review_inputs(plan, count, subjects(), changed_since, security.scope, source_path())
     problems.record("plan reviewed")
     problems.save()
-    commit(subject, [problems.path], verify=False)
+    commit(f"Plan reviewed: {plan['id']}", [problems.path], verify=False)
     print(f"plan review round {count + 1}")
-    scope = security.scope(base) if count == 0 else None
-    print("\n".join(review_lines(tier, base, rel(plan["dir"] / "evidence"), source_path(), scope)))
+    print("\n".join(inputs))
+
+
+def review_inputs(plan, count, history, changed, scope, sources, folders=None):
+    """The inputs of the reviewer for round `count + 1` of the plan review. `history` holds the pairs of commit and
+    subject from new to old. The start commit is the commit `Plan created:` of the plan. Round 1 runs on deep and adds
+    the security scope that `scope` gives for the start commit. A later round takes the tier of the files that
+    `changed` gives since the last round, against `folders` or the bound code folders."""
+    base = created_commit(plan, history)[:12]
+    evidence = rel(plan["dir"] / "evidence")
+    if count == 0:
+        return review_lines("deep", base, evidence, sources, scope(base))
+    last = next((commit_hash for commit_hash, subject in history if subject == f"Plan reviewed: {plan['id']}"), base)
+    return review_lines(review_tier(changed(last), code_folders() if folders is None else folders, False), base, evidence, sources)
 
 
 def review_passed():
@@ -774,12 +784,35 @@ def unblock(args, answer):
     print(f"plan {plan['id']} is in progress, record the review pass")
 
 
+def input_cases():
+    """A plan review start prints the tier, the commit `Plan created:`, the evidence folder and the dependency sources.
+    Round 1 runs on deep and adds the security scope of that commit. A later round takes the tier of the changes since
+    the last round."""
+    plan = {"id": "M001-P002", "dir": PLANS / "M001-P002"}
+    created, reviewed = "c" * 40, "e" * 40
+    history = [("d" * 40, "Step closed: M001-P002 S01"), (created, "Plan created: M001-P002"), ("b" * 40, "Plan created: M001-P001")]
+    changes = {reviewed: ["tools/sample.py"], created[:12]: ["docs/sample.md"]}
+    common = ["start commit: cccccccccccc", "evidence: docs/plans/M001-P002/evidence", "dependency sources: /sources"]
+    cases = [
+        ("round 1", 0, history, ["tier: deep", *common, "scope of cccccccccccc"]),
+        ("a later round after a change of code", 1, [(reviewed, "Plan reviewed: M001-P002"), *history], ["tier: standard", *common]),
+        ("a later round after a change of documents", 1, history, ["tier: light", *common]),
+    ]
+    errors = []
+    for title, count, commits, wanted in cases:
+        found = review_inputs(plan, count, commits, changes.get, lambda commit_hash: f"scope of {commit_hash}", "/sources", ["src", "tools"])
+        if found != wanted:
+            errors.append(f"the review inputs of {title}: {found}")
+    return errors, len(cases)
+
+
 def selftest():
     """A plan merge after a move of the milestone branch syncs the plan branch, and a sync with a conflict stops it.
-    The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree."""
+    The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree. A plan
+    review start prints each input of the reviewer."""
     config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
     sync = ["git", *config, "merge", "--no-ff", "--no-edit", "milestone"]
-    errors = []
+    errors, inputs = input_cases()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         repository, worktree = Path(folder) / "repository", Path(folder) / "worktree"
         repository.mkdir()
@@ -810,7 +843,7 @@ def selftest():
         shell(["git", "worktree", "remove", "--force", str(worktree)], cwd=repository)
     if errors:
         fail("plan_close selftest failed:\n" + "\n".join(errors))
-    print("plan_close selftest passed: 4 checks")
+    print(f"plan_close selftest passed: {4 + inputs} checks")
 
 
 def run(args):

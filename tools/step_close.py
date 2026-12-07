@@ -1320,8 +1320,9 @@ def fixed_cases():
 
 
 def sync_cases():
-    """The step gate counts a protected file that a sync brought in only after a later change of the plan, and counts
-    the resolution of a sync conflict."""
+    """The step gate counts a change of the plan before the sync and the resolution of a sync conflict. A protected file
+    that a sync brought in, also one that both sides changed and git merged cleanly, counts only after a later change
+    of the plan."""
     with tempfile.TemporaryDirectory() as folder:
 
         def run_git(*args):
@@ -1339,12 +1340,16 @@ def sync_cases():
 
         run_git("init", "-q", "-b", "milestone")
         put("tools/a.py", "a\n", "start")
+        put("tools/b.py", "1\n2\n3\n4\n5\n", "start b")
         put("tools/c.py", "c\n", "start c")
         run_git("checkout", "-q", "-b", "plan")
+        put("tools/b.py", "1 plan\n2\n3\n4\n5\n", "plan change of b in an earlier step")
+        put("tools/c.py", "c plan\n", "plan change of c in an earlier step")
         base = run_git("rev-parse", "HEAD")
-        put("tools/c.py", "c plan\n", "plan change of c")
+        put("tools/d.py", "d\n", "plan change of d before the sync")
         run_git("checkout", "-q", "milestone")
         put("tools/a.py", "a other plan\n", "other plan change of a")
+        put("tools/b.py", "1\n2\n3\n4\n5 other plan\n", "other plan change of b")
         put("tools/c.py", "c other plan\n", "other plan change of c")
         run_git("checkout", "-q", "plan")
         shell(["git", "merge", "-q", "--no-ff", "--no-commit", "milestone"], cwd=folder)
@@ -1353,15 +1358,19 @@ def sync_cases():
         run_git("commit", "-q", "-m", "sync")
         synced = plan_changes(base, folder)
         put("tools/a.py", "a other plan and plan\n", "plan change of a")
+        put("tools/b.py", "1 plan\n2\n3 plan\n4\n5 other plan\n", "plan change of b")
         later = plan_changes(base, folder)
     errors = []
     if "tools/a.py" in synced:
         errors.append(f"a protected file that the sync brought in counts: {synced}")
+    if "tools/b.py" in synced:
+        errors.append(f"a protected file that both sides changed and git merged cleanly counts: {synced}")
     if "tools/c.py" not in synced:
         errors.append(f"a resolved sync conflict does not count: {synced}")
-    if "tools/a.py" not in later:
-        errors.append(f"a later plan change of a synced file does not count: {later}")
-    return errors, 3
+    if "tools/d.py" not in synced:
+        errors.append(f"a plan change before the sync does not count: {synced}")
+    errors += [f"a later plan change of the synced file {name} does not count: {later}" for name in ("tools/a.py", "tools/b.py") if name not in later]
+    return errors, 6
 
 
 def confirmed_answer(args, answer, project=None):
