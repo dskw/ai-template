@@ -1,6 +1,7 @@
 from tools import progress
 from tools._lib import (
     BUG_ID,
+    DOCS_CHECK,
     EXTENSION_HEADER,
     FEATURE_ID,
     PLAN_DIR,
@@ -8,6 +9,9 @@ from tools._lib import (
     PLANS,
     PROBLEM_HEADER,
     RESEARCH_CHECK,
+    STEP_HEADER,
+    TEXT_LIMITS,
+    Fail,
     active_plans,
     commit,
     dependency_errors,
@@ -29,8 +33,12 @@ from tools._lib import (
     table_lines,
     words,
     write,
+    write_table,
 )
 from tools.milestone_create import section
+from tools.provider import TIERS
+
+MODEL_STEP = "Define the data model"
 
 TEMPLATE = """---
 id: {id}
@@ -44,8 +52,8 @@ closed:
 # {id} {title}
 
 ## Steps
-| Step | Feature | Text | Verification | Dependencies |
-|---|---|---|---|---|
+| Step | Feature | Text | Verification | Dependencies | Tier |
+|---|---|---|---|---|---|
 
 ## Fix steps
 | Step | Feature | Problem | Text | Verification |
@@ -131,13 +139,17 @@ def validate(plan, milestone):
             errors.append(f"{name}: step row {number} must have the id S{number:02d}")
         if step["Feature"] not in plan["ids"]:
             errors.append(f"{name}: {step['Step']}: {step['Feature']} is not in the field '{plan['field']}'")
-        if not 1 <= words(step["Text"]) <= 20:
-            errors.append(f"{name}: {step['Step']}: the step text must have 1 to 20 words")
+        low, high = TEXT_LIMITS["step"]
+        if not low <= words(step["Text"]) <= high:
+            errors.append(f"{name}: {step['Step']}: the step text must have {low} to {high} words")
         if not parse_check(step["Verification"]):
             errors.append(f"{name}: {step['Step']}: the verification must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
         elif plan["field"] == "bugs" and step["Verification"] not in (acceptance.get(step["Feature"]), RESEARCH_CHECK):
             errors.append(f"{name}: {step['Step']}: the verification must be the acceptance of {step['Feature']}, or the research check of a diagnosis")
         errors += dependency_errors(step["Dependencies"], f"{name}: {step['Step']}")
+        if step["Tier"] not in ("", *TIERS):
+            errors.append(f"{name}: {step['Step']}: the tier must be empty or one of {', '.join(TIERS)}")
+    errors += model_errors(plan, name)
     if plan["field"] == "features":
         refactors = {row["ID"] for row in milestone["features"] if row["Type"] == "refactor"}
         other = next((step["Step"] for step in plan["steps"] if step["Feature"] not in refactors), None)
@@ -164,6 +176,24 @@ def validate(plan, milestone):
     return errors
 
 
+def model_errors(plan, name):
+    """A plan of a tool with several outputs names them in the field `outputs`. Its first step that is no research
+    step defines the data model of these outputs."""
+    outputs = plan["meta"].get("outputs", [])
+    if not isinstance(outputs, list) or not all(words(item) == 1 for item in outputs):
+        return [f"{name}: the field 'outputs' must be a list of names of one word each"]
+    first = next((step for step in plan["steps"] if step["Verification"] != RESEARCH_CHECK), None)
+    if len(outputs) < 2 or not first or first["Text"].startswith(MODEL_STEP):
+        return []
+    return [f"{name}: {first['Step']}: the plan names {len(outputs)} outputs, so its first step must start with '{MODEL_STEP}'"]
+
+
+def default_tier(step, milestone):
+    """The tier of the implementor of a step without a tier: `standard` for a refactor step and a docs step."""
+    refactors = {row["ID"] for row in milestone["features"] if row["Type"] == "refactor"}
+    return "standard" if step["Feature"] in refactors or step["Verification"] == DOCS_CHECK else "deep"
+
+
 def reviewed():
     """Records a document review round of the draft, so the review yield counts it."""
     found = drafts()
@@ -185,6 +215,9 @@ def create():
     if errors:
         fail("\n".join(errors))
     skeleton(plan["dir"])
+    for step in plan["steps"]:
+        step["Tier"] = step["Tier"] or default_tier(step, milestone)
+    plan["text"] = write_table(plan["text"], "Steps", STEP_HEADER, plan["steps"], plan["rel"])
     plan["progress"] = [
         {"Step": step["Step"], "Feature": step["Feature"], "State": "open", "Evidence": "", "Round": ""}
         for step in plan["steps"]
@@ -207,7 +240,63 @@ def worktree(plan_id):
     print(f"worktree: {path}")
 
 
+def sample(texts, outputs, tier=""):
+    milestone = {
+        "id": "M999",
+        "features": [
+            {"ID": "F97", "Type": "new", "State": "open"},
+            {"ID": "F98", "Type": "refactor", "State": "open"},
+        ],
+        "bugs": [],
+    }
+    steps = [
+        {"Step": f"S{number:02d}", "Feature": "F97", "Text": text, "Verification": "TEST tool_outputs passes", "Dependencies": "none", "Tier": tier}
+        for number, text in enumerate(texts, 1)
+    ]
+    meta = {"milestone": "M999", "type": "feature", "outputs": outputs}
+    plan = {"id": "M999-P001", "rel": "sample", "meta": meta, "field": "features", "ids": ["F97"], "steps": steps, "fixes": []}
+    plan["text"] = "## Verification\n- TEST tool_outputs passes\n"
+    return plan, milestone
+
+
+def selftest():
+    errors = []
+    model = f"{MODEL_STEP} of the three outputs in the project bindings"
+    rows = ("Add the rows of the second output", "Add the rows of the third output")
+    for title, texts, outputs, wanted in (
+        ("three outputs with the data model step first", (model, *rows), ["alpha", "beta", "gamma"], None),
+        ("three outputs without the data model step", ("Add the first output", *rows), ["alpha", "beta", "gamma"], MODEL_STEP),
+        ("three outputs with the data model step last", (*rows, model), ["alpha", "beta", "gamma"], MODEL_STEP),
+        ("one output without the data model step", ("Add the first output",), ["alpha"], None),
+        ("no outputs field", ("Add the first output",), [], None),
+        ("an output of two words", (model,), ["alpha beta", "gamma"], "one word"),
+    ):
+        try:
+            found = validate(*sample(texts, outputs))
+        except Fail as error:
+            found = [str(error)]
+        if (wanted is None and found) or (wanted and not any(wanted in error for error in found)):
+            errors.append(f"the plan check of {title}: {found}")
+    milestone = sample((), [])[1]
+    for title, step, wanted in (
+        ("a step of a new feature", {"Feature": "F97", "Verification": "TEST tool_outputs passes"}, "deep"),
+        ("a refactor step", {"Feature": "F98", "Verification": "TEST tool_outputs passes"}, "standard"),
+        ("a docs step", {"Feature": "F97", "Verification": DOCS_CHECK}, "standard"),
+        ("a research step", {"Feature": "F97", "Verification": RESEARCH_CHECK}, "deep"),
+    ):
+        if default_tier(step, milestone) != wanted:
+            errors.append(f"the tier of {title}: {default_tier(step, milestone)}, expected {wanted}")
+    found = validate(*sample(("Add the first output",), [], "huge"))
+    if not any("tier" in error for error in found):
+        errors.append(f"the plan check of an unknown tier: {found}")
+    if errors:
+        fail("plan_create selftest failed:\n" + "\n".join(errors))
+    print("plan_create selftest passed: 11 checks")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     if args[:1] == ["start"] and len(args) == 3:
         start(args[1], args[2])
     elif args[:1] == ["worktree"] and len(args) == 2:
@@ -220,7 +309,7 @@ def run(args):
     elif args == ["commit"]:
         create()
     else:
-        fail("usage: python -m tools.plan_create <start <feature|fix|refactor> <name> | reviewed | commit | worktree <plan>>")
+        fail("usage: python -m tools.plan_create <start <feature|fix|refactor> <name> | reviewed | commit | worktree <plan> | selftest>")
 
 
 if __name__ == "__main__":

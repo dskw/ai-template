@@ -2,15 +2,13 @@ import re
 
 from tools._lib import (
     Problems,
-    any_match,
     ask,
-    changed_since,
     clean_tree,
     commit,
     fail,
     git,
     main,
-    protected_patterns,
+    protected_changes,
     require_branch,
     require_main,
     require_plan,
@@ -63,8 +61,7 @@ def run(args):
         require_worktree(plan["id"])
     problems = Problems(plan)
     base = close_base(plan) if target == "close" else step_base(problems, target)
-    patterns = protected_patterns()
-    touched = [name for name in changed_since(base) if any_match(name, patterns)]
+    touched = protected_changes(target, base)
     if not touched:
         print("no protected path changed, no approval is necessary")
         return

@@ -3,6 +3,7 @@ from tools._lib import (
     FEATURE_TYPES,
     MILESTONE_FILE,
     MILESTONES,
+    TEXT_LIMITS,
     commit,
     fail,
     git,
@@ -71,8 +72,9 @@ def validate(milestone, all_milestones):
     for number, row in enumerate(milestone["features"], 1):
         if row["ID"] != f"F{number:02d}":
             errors.append(f"{name}: feature row {number} must have the id F{number:02d}")
-        if not 1 <= words(row["Feature"]) <= 12:
-            errors.append(f"{name}: {row['ID']}: the feature text must have 1 to 12 words")
+        low, high = TEXT_LIMITS["feature"]
+        if not low <= words(row["Feature"]) <= high:
+            errors.append(f"{name}: {row['ID']}: the feature text must have {low} to {high} words")
         if row["Type"] not in FEATURE_TYPES:
             errors.append(f"{name}: {row['ID']}: Type must be new, update or refactor")
         if not parse_check(row["Acceptance"]):

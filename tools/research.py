@@ -7,6 +7,7 @@ from tools._lib import (
     DOCS,
     RESEARCH_ID,
     Fail,
+    Problems,
     active_plan,
     commit,
     fail,
@@ -19,6 +20,7 @@ from tools._lib import (
     open_milestone,
     read,
     rel,
+    require_plan,
     run as shell,
     today,
     write,
@@ -126,6 +128,28 @@ def save(item):
     print(f"committed {rel(path)}")
 
 
+def finish(step_id):
+    """Commits the research files of a research step and answers each open problem of the step with that commit."""
+    from tools import step_close
+    from tools.approve import step_base
+
+    plan = require_plan()
+    base = step_base(Problems(plan), step_id)
+    changed = set(git("diff", "--name-only", base, "--", rel(RESEARCH)).splitlines())
+    changed |= set(git("ls-files", "-o", "--exclude-standard", "--", rel(RESEARCH)).splitlines())
+    paths = [path for path in files().values() if rel(path) in changed]
+    if not paths:
+        fail(f"the step {step_id} changed no research file")
+    errors = [error for path in paths for error in frame_errors(path)]
+    if errors:
+        fail("\n".join(errors))
+    ids = " ".join(RESEARCH_FILE.match(path.name).group(1) for path in paths)
+    if not commit(f"Research added: {ids}", paths):
+        fail(f"the research files {ids} have no change since their last commit: answer each problem with python -m tools.step_close answer-problem")
+    print(f"committed {' '.join(rel(path) for path in paths)}")
+    step_close.answer_open(step_id, "HEAD")
+
+
 def spike_place(item):
     if not re.fullmatch(RESEARCH_ID, item):
         fail(f"{item} is no research id")
@@ -202,8 +226,10 @@ def run(args):
         check(args[1:])
     elif len(args) == 2 and args[0] == "commit":
         save(args[1])
+    elif len(args) == 2 and args[0] == "finish":
+        finish(args[1])
     else:
-        fail("usage: python -m tools.research start <name> | check [<id> ...] | commit <id> | spike <id> | spike-end <id> | selftest")
+        fail("usage: python -m tools.research start <name> | check [<id> ...] | commit <id> | finish <step> | spike <id> | spike-end <id> | selftest")
 
 
 if __name__ == "__main__":

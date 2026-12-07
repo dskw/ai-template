@@ -21,8 +21,15 @@ def entries():
     return [load(path) for path in sorted(ENTRIES.glob("*.md"))]
 
 
+def index_line(entry):
+    """The index line of an entry. A memory with an end of its validity names that end."""
+    end = entry["meta"].get("valid-until", "")
+    suffix = f" (valid until {end})" if end else ""
+    return f"- [{entry['meta'].get('type', '')}] {entry['name']}: {entry['title']}{suffix}\n"
+
+
 def index_text():
-    return "".join(f"- [{entry['meta'].get('type', '')}] {entry['name']}: {entry['title']}\n" for entry in entries())
+    return "".join(index_line(entry) for entry in entries())
 
 
 def run(args):

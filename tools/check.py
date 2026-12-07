@@ -34,7 +34,7 @@ def quote(targets):
     return " ".join(shlex.quote(target) for target in targets)
 
 
-def language_errors(files, format_only=False):
+def language_errors(files, format_only=False, keys=None):
     if not PROJECT_FILE.exists():
         return []
     errors = []
@@ -50,8 +50,8 @@ def language_errors(files, format_only=False):
             ]
         if not targets:
             continue
-        keys = ("format",) if format_only else ("format", "lint", "comments")
-        for key in (key for key in keys if key in entry):
+        chosen = keys or (("format",) if format_only else ("format", "lint", "comments"))
+        for key in (key for key in chosen if key in entry):
             code, output = shell(entry[key].replace("{files}", quote(targets)), env=build_env())
             if code != 0:
                 rule = ", the comment rule of docs/CODE_CONVENTIONS.md" if key == "comments" else ""
@@ -146,6 +146,12 @@ def markdown_only():
 
 
 def run(args):
+    if args == ["--lint-only"]:
+        errors = language_errors(None, keys=("lint",))
+        if errors:
+            raise Fail("\n\n".join(errors))
+        print("lint ok")
+        return
     format_only = "--format-only" in args
     # the commit hook lints the staged documents only, so a commit prints no warning of an unchanged document
     staged = "--staged" in args

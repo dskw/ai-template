@@ -31,9 +31,9 @@ FEATURE_HEADER = ["ID", "Feature", "Type", "Acceptance", "Plans", "State"]
 BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause", "Evidence"]
 # a milestone file from before the Cause or the Evidence column is read too; its next write adds the columns
 OLD_BUG_HEADERS = [["ID", "Bug", "Feature", "Source", "Acceptance"], ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause"]]
-STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies"]
-# a plan from before the Dependencies column keeps its table
-OLD_STEP_HEADER = ["Step", "Feature", "Text", "Verification"]
+STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"]
+# a plan from before the Dependencies or the Tier column keeps its table
+OLD_STEP_HEADER = [["Step", "Feature", "Text", "Verification"], ["Step", "Feature", "Text", "Verification", "Dependencies"]]
 FIX_HEADER = ["Step", "Feature", "Problem", "Text", "Verification"]
 PROGRESS_HEADER = ["Step", "Feature", "State", "Evidence", "Round"]
 PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Answer", "Check"]
@@ -48,11 +48,13 @@ DEPENDENCY_ID = re.compile(r"^DEP-\d{2}$")
 PLAN_TYPES = ("feature", "fix", "refactor")
 # a step with this verification is a research step: it adds a research file and changes no source or test file
 RESEARCH_CHECK = "COMMAND research_check passes"
+# a step with this verification is a docs step
+DOCS_CHECK = "COMMAND docs_lint passes"
 # the id of a research file names its milestone and plan and a running number, for example M012-P021-R01, or M012-R01
 # outside a plan; the ids R001 to R051 of the files before that form stay
 RESEARCH_ID = r"R\d{3}|M\d{3}(?:-P\d{3})?-R\d{2}"
 # the commands that each project has without a row in its bindings
-BUILTIN_COMMANDS = {"research_check": "python -m tools.research check"}
+BUILTIN_COMMANDS = {"research_check": "python -m tools.research check", "docs_lint": "python -m tools.docs_lint"}
 FEATURE_TYPES = ("new", "update", "refactor")
 
 # the files that a generator writes; an agent edits the source
@@ -216,6 +218,37 @@ def evidence_data(source):
 
 def words(text):
     return len(text.split())
+
+
+# the least and the most words of each kind of text that a tool writes; `python -m tools.docs_lint text` checks them
+TEXT_LIMITS = {
+    "step": (1, 20),
+    "feature": (1, 12),
+    "bug": (1, 12),
+    "problem-cell": (1, 20),
+    "topic": (1, 2),
+    "sentence": (1, 25),
+}
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def text_errors(text, kind):
+    """Each limit of its kind that a text breaks. A text of the kind `sentence` can hold several sentences, and each
+    of them keeps the limit."""
+    low, high = TEXT_LIMITS[kind]
+    errors = []
+    parts = [part for part in SENTENCE_END.split(text.strip()) if part] if kind == "sentence" else [text]
+    for part in parts or [""]:
+        count = words(part)
+        if not low <= count <= high:
+            label = f"the sentence '{part}'" if kind == "sentence" else f"the {kind} text"
+            errors.append(f"{label} has {count} words, the limit is {low} to {high}")
+    if "\n" in text.strip() or "|" in text:
+        errors.append(f"the {kind} text must be one line without '|'")
+    found = "".join(sorted({char for char in text if not char.isascii()}))
+    if found:
+        errors.append(f"the {kind} text holds the non-ASCII characters {found!r}")
+    return errors
 
 
 def run(command, stdin=None, env=None, cwd=None):
@@ -907,7 +940,7 @@ def row_errors(row, header=PROBLEM_HEADER):
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):
         if not row[cell]:
             errors.append(f"docs/REVIEW.md, Problem format: the cell {cell} is empty")
-    if "Topic" in header and not 1 <= words(row["Topic"]) <= 2:
+    if "Topic" in header and not TEXT_LIMITS["topic"][0] <= words(row["Topic"]) <= TEXT_LIMITS["topic"][1]:
         errors.append("D907: Topic must have one or two words")
     if row.get("Evidence") and not PROBLEM_EVIDENCE.match(row["Evidence"]):
         errors.append("D910: Evidence must be empty or 'evidence/<problem id>.<extension>'")
@@ -1001,9 +1034,36 @@ def changed_since(base):
     return sorted(names)
 
 
-def approval_errors(plan, problems, target, base):
+def plan_changes(base, cwd=None):
+    """The files that the plan itself changed since `base`. After a sync of the milestone branch, a file counts only
+    when it differs from the milestone tip of the last sync: a later change of the plan or the resolution of a
+    conflict. A file that the sync brought in unchanged has its approval in the plan that made it."""
+
+    def names(*args):
+        code, output = run(["git", *args], cwd=cwd)
+        if code != 0:
+            fail(f"git {' '.join(args)} failed:\n{output.strip()}")
+        return set(output.splitlines())
+
+    changed = names("diff", "--name-only", base) | names("ls-files", "-o", "--exclude-standard")
+    merges = sorted(names("log", "--first-parent", "--merges", "-1", "--format=%P", f"{base}..HEAD"))
+    if not merges:
+        return sorted(changed)
+    tip = merges[0].split()[1]
+    own = names("diff", "--name-only", tip) | names("ls-files", "-o", "--exclude-standard")
+    return sorted(changed & own)
+
+
+def protected_changes(target, base):
+    """The protected paths that a step or a plan close changed since `base`. A step counts the changes of its plan
+    only, a close each change since the merge."""
     patterns = protected_patterns()
-    touched = [name for name in changed_since(base) if any_match(name, patterns)]
+    names = changed_since(base) if target == "close" else plan_changes(base)
+    return [name for name in names if any_match(name, patterns)]
+
+
+def approval_errors(plan, problems, target, base):
+    touched = protected_changes(target, base)
     if not touched:
         return []
     record = problems.last(("approved", "rejected"), target)

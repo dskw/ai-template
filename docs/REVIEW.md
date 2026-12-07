@@ -1,6 +1,6 @@
 # Review
 
-The reviewer reads this file before each review. The reviewer never edits a file.
+The reviewer reads this file before each review. The reviewer edits no file outside the temporary folders of the plan and of the milestones.
 
 ## Scopes
 | Scope | Input | Checked against |
@@ -10,6 +10,7 @@ The reviewer reads this file before each review. The reviewer never edits a file
 | Security review | The diff of a step or of a plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it | The security rules of `docs/CODE_CONVENTIONS.md` and the trust boundaries of `[security]` in `tools/project.toml` |
 | Document review | A new or changed milestone file, plan file or extensions file | `docs/DOCS_CONVENTIONS.md` and the milestone |
 | Milestone review | The design, research and problems files of the milestone, and the list of its changed files | The design and the conventions |
+| Audit review | The files of one batch of `python -m tools.audit next`, each read whole | The failure patterns, the project patterns, the audit patterns of the batch and the dependency rows |
 
 ## Procedure
 1. Run the `Validation` of each row of `docs/DEPENDENCIES.md` that the step names. Then check the failure patterns and the project patterns.
@@ -18,7 +19,7 @@ The reviewer reads this file before each review. The reviewer never edits a file
 4. Try to disprove each candidate. Find the input, the code path or the condition that produces the failure.
 5. Drop a candidate when the architecture prevents the failure, when no path to the failure exists, or when a rule allows the change. D603 allows a refactor step that adds the first instance of its structure with a new test.
 6. For a reuse candidate, name the existing function. For a size candidate, name the lines to remove.
-7. Run the test when a test can show the failure.
+7. Run the test when a test can show the failure. A reviewer reruns only named tests with `python -m tools.test --review <name>`. It never starts the suite, a command or a build, because these slow down the plans that run beside it.
 8. Check each problem of the previous round again. Write `confirmed` or `re-raised` with the trigger that still exists.
 9. Post the problems that remain. Start the summary with the count. `0 problems` is a valid result.
 
@@ -29,6 +30,13 @@ The reviewer reads this file before each review. The reviewer never edits a file
 4. Drop denial of service, rate limits and resource exhaustion, unless `include` of `[security]` names the category. Drop a candidate that needs an attacker who already controls the machine of the player or the repository.
 5. Post each kept candidate under its rule of the security rules or C004. `Trigger` names the exploit path. A problem with an exploit path from another machine is `Important`.
 6. A model review is not hardened against prompt injection. Run the security review only on changes of trusted authors, and follow the section Instructions in reviewed files.
+
+## Audit review
+1. Read each file of the batch whole. Read a long file in parts until you have read each line.
+2. When the provider has no read hook, run `python -m tools.audit record <file>` after each file that you read whole.
+3. Check each file against the failure patterns, the project patterns, the audit patterns and the `Trigger` of each row of `docs/DEPENDENCIES.md`.
+4. Follow the steps 3 to 7 and 9 of the procedure. A candidate maps to a rule id of a conventions file or to a pattern.
+5. Post each problem as `Important` or `Nit`. `Location` names the file and the line. The nit cap does not apply.
 
 ## Milestone review
 A milestone review answers four questions. Read the diff of a file only where a question needs it.
@@ -46,11 +54,13 @@ A milestone review answers four questions. Read the diff of a file only where a 
 | Does the change duplicate code, or undo an earlier step of the plan? | C003 |
 | Does the change expose data or secrets? | C004 |
 | Can the change be smaller? | C005 |
+| Does the change write code where no code, reuse of the code base, the standard library or an installed dependency would serve? The first solution in that order wins. | C003, C005 |
 | Do the tests of the step follow the test conventions? | T rules |
 | Does a changed skill, agent definition or `AGENTS.md` add text where an adjustment gives the same result? | D rules |
 | Does a name, a comment or a rule text use the word kind where the word type has no other meaning? | C010 |
 | Does a refactor step change behavior, or apply a different change at one of its places? | D602 |
 | In a plan document: do the steps of one feature share one test, also a step that names a dependency row? | T001, D606 |
+| In a plan document of a tool with several outputs: does the first step define their data model in the project bindings? Does it name the tool that they extend? Does a later step add a special case per output, or a project fact as a constant of a setup tool? | D625, D626 |
 | Does each new dependency, asset and copied code pattern of the change have a license of the free list, or a row in `docs/LICENSES.md`? | C014 |
 | For a fix step and for each answer `fixed`: does the change remove the cause, or does it hide the effect? | C013, T205 |
 | Does one hidden decision sit in 2 modules? Does the change add a forwarding public function, a module cycle or an extension point with 1 user? Does it touch a module that the step text does not explain? | C011, C012, C015 |
@@ -65,7 +75,7 @@ Trigger: a route with zero points; draw() divides by len(points)
 Class: every caller of draw() that passes user supplied points
 Fix: return before the division when points is empty
 ```
-- A problem is one block. Its lines stand in the order of the cells of `python -m tools.step_close add-problem`.
+- A problem is one block. Its lines stand in the order of the cells of `python -m tools.step_close add-problem`. `python -m tools.step_close import-problems` reads a file of such blocks.
 - Each cell is one line of ASCII characters without `|`.
 - The severity is `Important`, `Nit` or `Pre-existing`.
 - `Topic` has one or two words for the subject of the failure. Use the topic of an earlier problem of the plans when the subject is the same.
@@ -102,6 +112,7 @@ Post max 3 `Nit` problems in one round.
 
 ## Protected paths
 A change to one of these paths needs an approval record of the user. A path of the `Compatible` table in `DEPLOYMENT.md` and the pipeline file of `tools/project.toml` need it too.
+The step gate counts only the changes of the plan itself. After a sync, it compares against the milestone tip of the last sync. A file that the sync brought in counts only when a later commit of the plan changes it. A resolved sync conflict counts, because the plan wrote the resolution.
 
 | Path |
 |---|

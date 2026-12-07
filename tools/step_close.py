@@ -2,9 +2,12 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import docs_lint, progress, test
+from tools import docs_lint, progress, security, test
 from tools._lib import (
     AGENT_ANSWER,
+    changed_since,
+    plan_changes,
+    subjects,
     BUG_ID,
     CHECK_CELL,
     TOOL_ANSWERS,
@@ -13,6 +16,7 @@ from tools._lib import (
     RESEARCH_CHECK,
     STEP_HEADER,
     ROOT,
+    TEXT_LIMITS,
     Fail,
     Problems,
     active_plans,
@@ -66,6 +70,8 @@ from tools._lib import (
     table_lines,
 )
 from tools.approve import step_base
+from tools.plan_create import default_tier
+from tools.project import source_path
 
 STEP_HINT = "revert the step with python -m tools.step_close revert, or block it after the second attempt"
 
@@ -105,13 +111,14 @@ def start(step_id):
     plan, milestone, problems, row = context(step_id)
     if plan["meta"]["status"] != "in progress":
         fail(f"plan {plan['id']} is blocked")
+    step = find_step(plan, step_id)
+    started = f"step {step_id} is in progress, implementor tier {step.get('Tier') or default_tier(step, milestone)}"
     if row["State"] == "in progress":
-        print(f"step {step_id} is in progress")
+        print(started)
         return
     expected = progress.next_step(plan, milestone)
     if row["State"] != "open" or step_id != expected:
         fail(f"the next step is {expected}")
-    step = find_step(plan, step_id)
     errors = dependency_errors(step["Dependencies"], f"step {step_id}") if "Dependencies" in step else []
     if errors:
         fail("\n".join(errors))
@@ -120,7 +127,7 @@ def start(step_id):
     problems.record("step started", step_id, git("rev-parse", "--short=12", "HEAD"))
     problems.save()
     commit(f"Step started: {plan['id']} {step_id}", [plan["dir"]])
-    print(f"step {step_id} is in progress")
+    print(started)
 
 
 def review(step_id):
@@ -132,11 +139,55 @@ def review(step_id):
         fail(f"the round cap is {MAX_ROUNDS}: answer the problems, then close the step, or {STEP_HINT}")
     if count and not further_round(step_rows(problems, step_id), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then close the step")
+    base = step_base(problems, step_id)
+    subject = f"Step reviewed: {plan['id']} {step_id}"
+    tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
     add_covered(plan, problems, step_id)
     problems.record("step reviewed", step_id)
     problems.save()
-    commit(f"Step reviewed: {plan['id']} {step_id}", [problems.path, plan["path"]])
+    commit(subject, [problems.path, plan["path"]])
     print(f"review round {count + 1} of step {step_id}")
+    scope = security.scope(base) if count == 0 else None
+    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope)))
+
+
+def code_folders(project=None):
+    """The folders of source code and tools: `code_folders` of the bindings, else the source and test folders of each
+    language and the tools folder."""
+    project = load_project() if project is None else project
+    if "code_folders" in project:
+        return project["code_folders"]
+    return [folder for entry in project.get("language", []) for folder in entry["source"] + entry["tests"]] + ["tools"]
+
+
+def review_tier(names, folders, first_round):
+    """The tier of a review round. A first step review runs on deep when its diff changes source code or a tool, else
+    on standard. A later round and a short check run on standard after a fix of code, else on light."""
+    roots = tuple(folder.rstrip("/") + "/" for folder in folders)
+    code = any(name.startswith(roots) for name in names)
+    if first_round:
+        return "deep" if code else "standard"
+    return "standard" if code else "light"
+
+
+def last_commit(subject):
+    return next((commit_hash for commit_hash, found in subjects() if found == subject), None)
+
+
+def review_lines(tier, start_commit, evidence, sources, scope=None):
+    """The inputs of the reviewer that a review start prints. Round 1 adds the security scope of the start commit."""
+    lines = [f"tier: {tier}", f"start commit: {start_commit}", f"evidence: {evidence}", f"dependency sources: {sources}"]
+    return lines + ([scope] if scope else [])
+
+
+def short_check(subject_id):
+    """Prints the tier of the short check after the last review round of a step or of the plan review."""
+    plan, problems = problem_context()
+    subject = f"Plan reviewed: {plan['id']}" if subject_id == "plan" else f"Step reviewed: {plan['id']} {subject_id}"
+    since = last_commit(subject)
+    if not since:
+        fail(f"{subject_id} has no review round")
+    print(f"tier: {review_tier(changed_since(since), code_folders(), False)}")
 
 
 def outside_step(path, plan_rel):
@@ -215,8 +266,9 @@ def last_record(problems, step_id):
 
 def step_text(text):
     text = " ".join(text.split())
-    if not 1 <= words(text) <= 20 or "|" in text:
-        fail("the step text must have 1 to 20 words and no '|'")
+    low, high = TEXT_LIMITS["step"]
+    if not low <= words(text) <= high or "|" in text:
+        fail(f"the step text must have {low} to {high} words and no '|'")
     return text
 
 
@@ -268,7 +320,7 @@ def insert_refactor(feature_id, text, verification, answer):
     step_id = next_id("S", [step["Step"] for step in all_steps(plan)])
     before = plan["progress"][position]["Step"]
     index = next(index for index, step in enumerate(plan["steps"]) if step["Step"] == before)
-    plan["steps"].insert(index, {"Step": step_id, "Feature": feature_id, "Text": text, "Verification": verification, "Dependencies": "none"})
+    plan["steps"].insert(index, {"Step": step_id, "Feature": feature_id, "Text": text, "Verification": verification, "Dependencies": "none", "Tier": "standard"})
     plan["progress"].insert(position, {"Step": step_id, "Feature": feature_id, "State": "open", "Evidence": "", "Round": ""})
     if feature_id not in plan["ids"]:
         plan["ids"].append(feature_id)
@@ -635,8 +687,9 @@ def add_fix(problem_id, step_id):
     problem = rows[0]
     if any(row["Rule"] == problem["Rule"] and row["Answer"].startswith("fix ") for row in problems.rows):
         fail(f"the rule {problem['Rule']} has a fix step in this plan close: run python -m tools.plan_close block")
-    if not 1 <= words(problem["Fix"]) <= 20:
-        fail(f"the Fix cell of {problem_id} must have 1 to 20 words")
+    low, high = TEXT_LIMITS["problem-cell"]
+    if not low <= words(problem["Fix"]) <= high:
+        fail(f"the Fix cell of {problem_id} must have {low} to {high} words")
     fix_id = next_id("S", [step["Step"] for step in all_steps(plan)]) + "-fix"
     plan["fixes"].append(
         {"Step": fix_id, "Feature": origin["Feature"], "Problem": problem_id, "Text": problem["Fix"], "Verification": origin["Verification"]}
@@ -665,14 +718,18 @@ def find_problem(problems, problem_id):
     return rows[0]
 
 
-def save_problems(plan, problems, problem_id, subject, extra=()):
+def save_problems(plan, problems, problem_id, subject, extra=(), labels=None):
     """Writes the problems file and commits it with the files of `extra`. A row that fails the writing rules or the
-    commit hook leaves the file as it was."""
+    commit hook leaves the file as it was. `labels` names the source of a row in an error, for example its block."""
     ids = problem_id.split()
     before = read(problems.path)
     problems.save()
-    numbers = {index for index, line in enumerate(problems.text.split("\n"), 1) if line.startswith(tuple(f"| {item} |" for item in ids))}
-    errors = [error for error in docs_lint.lint([problems.rel])[0] if (match := re.match(r"^.+:(\d+): ", error)) and int(match.group(1)) in numbers]
+    numbers = {index: item for index, line in enumerate(problems.text.split("\n"), 1) for item in ids if line.startswith(f"| {item} |")}
+    errors = [
+        f"{(labels or {}).get(numbers[number], numbers[number])}: {error}"
+        for error in docs_lint.lint([problems.rel])[0]
+        if (match := re.match(r"^.+:(\d+): ", error)) and (number := int(match.group(1))) in numbers
+    ]
     if errors:
         write(problems.path, before)
         fail("the writing rules of docs/DOCS_CONVENTIONS.md:\n" + "\n".join(errors))
@@ -684,12 +741,19 @@ def save_problems(plan, problems, problem_id, subject, extra=()):
         raise
 
 
-def one_line(value, name):
+def line_error(value, name):
     if "|" in value or "\n" in value:
-        fail(f"{name} must be one line without '|'")
+        return f"{name} must be one line without '|'"
     if not value.isascii():
         found = "".join(sorted({char for char in value if not char.isascii()}))
-        fail(f"{name} must be ASCII: '{found}' breaks the encoding check of the problems file, write for example +- or x")
+        return f"{name} must be ASCII: '{found}' breaks the encoding check of the problems file, write for example +- or x"
+    return None
+
+
+def one_line(value, name):
+    error = line_error(value, name)
+    if error:
+        fail(error)
     return " ".join(value.split())
 
 
@@ -700,8 +764,8 @@ def problem_row_errors(plan, problems, row):
     errors = row_errors(row, problems.header)
     if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
         errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
-    if words(row["Fix"]) > 20:
-        errors.append("docs/REVIEW.md, Problem format: Fix is max 20 words")
+    if words(row["Fix"]) > TEXT_LIMITS["problem-cell"][1]:
+        errors.append(f"docs/REVIEW.md, Problem format: Fix is max {TEXT_LIMITS['problem-cell'][1]} words")
     return errors
 
 
@@ -717,6 +781,104 @@ def add_problem(cells):
     problems.rows.append(row)
     save_problems(plan, problems, row["ID"], "Problem added")
     print(f"problem {row['ID']} added")
+
+
+BLOCK_CELLS = ("Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix")
+COUNT_LINE = re.compile(r"^\d+ problems?$")
+SENTENCE_WORDS = TEXT_LIMITS["sentence"][1]
+
+
+def problem_blocks(text):
+    """The problem blocks of a file of a reviewer as dictionaries of cells, and the errors of the lines that belong to
+    no cell. A block starts with its Severity line; a count line and empty lines stay out."""
+    blocks, errors = [], []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or COUNT_LINE.match(line):
+            continue
+        name, colon, value = line.partition(":")
+        if name == "Severity":
+            blocks.append({})
+        if not colon or name not in BLOCK_CELLS + ("Evidence",) or not blocks or name in blocks[-1]:
+            errors.append(f"line {number}: '{line[:40]}' is no new cell of a problem block")
+            continue
+        blocks[-1][name] = value.strip()
+    return blocks, errors
+
+
+def block_errors(plan, problems, cells, row):
+    """The errors of one problem block against the limits of the problem format of docs/REVIEW.md."""
+    errors = [f"the cell {name} is missing" for name in BLOCK_CELLS if name not in cells]
+    errors += [error for name, value in cells.items() if (error := line_error(value, name))]
+    if errors:
+        return errors
+    errors = problem_row_errors(plan, problems, row)
+    for name in ("Trigger", "Class"):
+        if any(words(sentence) > SENTENCE_WORDS for sentence in re.split(r"(?<=[.!?])\s+", row[name])):
+            errors.append(f"docs/REVIEW.md, Problem format: a sentence of {name} has more than {SENTENCE_WORDS} words")
+    return errors
+
+
+def evidence_of(value):
+    """The suffix and the bytes of the evidence of a block: a named file of the repository, or the steps of a
+    reproduction with the observed result as text."""
+    if len(value.split()) == 1:
+        source = evidence_source(value)
+        return source.suffix or ".txt", evidence_data(source)
+    return ".txt", (value + "\n").encode("ascii")
+
+
+def imported_rows(plan, problems, step_id, round_number, text):
+    """The rows of the problem blocks of a reviewer file with their evidence, and the errors of each block."""
+    blocks, errors = problem_blocks(text)
+    rows, evidence, ids = [], [], [item["ID"] for item in problems.rows]
+    for number, cells in enumerate(blocks, 1):
+        row = {name: " ".join(cells.get(name, "").split()) for name in BLOCK_CELLS}
+        row.update({"ID": next_id("N", ids), "Step": step_id, "Round": round_number, "Evidence": "", "Answer": "", "Check": ""})
+        ids.append(row["ID"])
+        found = block_errors(plan, problems, cells, row)
+        if cells.get("Evidence") and not found:
+            message = refused(evidence_of, cells["Evidence"])
+            found = [f"Evidence: {message}"] if message else []
+            if not message:
+                evidence.append((row, *evidence_of(cells["Evidence"])))
+        errors += [f"block {number}: {error}" for error in found]
+        rows.append(row)
+    return rows, evidence, errors
+
+
+def import_problems(step_id, round_number, path):
+    """Adds each problem block of a reviewer file as one row, in one commit. One broken cell refuses the whole file."""
+    plan, problems = problem_context()
+    source = Path(path) if Path(path).is_absolute() else ROOT / path
+    if not source.is_file():
+        fail(f"the problems file {path} of the reviewer is no file")
+    rows, evidence, errors = imported_rows(plan, problems, step_id, round_number, read(source))
+    if errors:
+        fail("no problem is imported:\n" + "\n".join(errors))
+    if not rows:
+        print("0 problems imported")
+        return
+    targets = []
+    for row, suffix, data in evidence:
+        target = plan["dir"] / "evidence" / f"{row['ID']}{suffix}"
+        if target.exists():
+            fail(f"D910: {rel(target)} exists already")
+        targets.append((target, data))
+        row["Evidence"] = f"evidence/{target.name}"
+    for target, data in targets:
+        write_bytes(target, data)
+    problems.rows += rows
+    ids = " ".join(row["ID"] for row in rows)
+    labels = {row["ID"]: f"block {number}" for number, row in enumerate(rows, 1)}
+    try:
+        save_problems(plan, problems, ids, "Problems added", [target for target, _ in targets], labels)
+    except Fail:
+        for target, _ in targets:
+            target.unlink(missing_ok=True)
+            git("add", "-A", "--", rel(target), check=False)
+        raise
+    print(f"problems {ids} added")
 
 
 def rewrite_problem(problem_id, cell, text):
@@ -782,11 +944,40 @@ def replace_error(row, replace):
     return None
 
 
-def answer_problem(problem_id, answer, replace=False):
-    """Writes the answer of the implementor into one problem. A state tool writes each other answer."""
+def fixed_answer(reference):
+    """The answer `fixed <commit>` of a revision of this repository, for example HEAD after the commit of a fix."""
+    code, output = shell(["git", "rev-parse", "--verify", "--quiet", "--short=12", reference + "^{commit}"])
+    if code != 0:
+        fail(f"D902: --fixed-by {reference} names no commit")
+    return f"fixed {output.strip()}"
+
+
+def open_rows(problems, step_id):
+    """The problems of a step that wait for an answer of the implementor."""
+    return [row for row in step_rows(problems, step_id) if not row["Answer"] and row["Severity"] != "Pre-existing"]
+
+
+def answer_open(step_id, reference):
+    """Answers each open problem of a step with the commit of `reference`, in one commit of the problems file."""
+    plan, problems = problem_context()
+    answer = fixed_answer(reference)
+    rows = open_rows(problems, step_id)
+    if not rows:
+        print(f"step {step_id} has no open problem")
+        return
+    for row in rows:
+        row["Answer"] = answer
+    ids = " ".join(row["ID"] for row in rows)
+    save_problems(plan, problems, ids, "Problems answered")
+    print(f"problems {ids} answered: {answer}")
+
+
+def answer_problem(problem_id, answer, replace=False, fixed_by=None):
+    """Writes the answer of the implementor into one problem. A state tool writes each other answer. `fixed_by` names
+    the revision of the fix, for example HEAD, in place of the answer."""
     plan, problems = problem_context()
     row = find_problem(problems, problem_id)
-    answer = one_line(answer, "the answer")
+    answer = fixed_answer(fixed_by) if fixed_by else one_line(answer, "the answer")
     error = replace_error(row, replace)
     if error:
         fail(error)
@@ -1047,9 +1238,184 @@ def evidence_cases():
     return errors, 7
 
 
+SAMPLE_BLOCK = """Severity: {severity}
+Rule: C002
+Topic: empty input
+Location: src/route/draw.py:88
+Trigger: a route with zero points; draw() divides by len(points)
+Class: every caller of draw() that passes user supplied points
+Fix: {fix}
+"""
+
+
+def import_cases():
+    """A reviewer file with two blocks gives two rows with the next ids; one over-long cell refuses the whole file and
+    names its block and its cell."""
+    plan = {"id": "P", "steps": [{"Step": "S01"}], "fixes": []}
+    sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
+    sample.rows = [{"ID": "N01"}]
+    good = "2 problems\n\n" + SAMPLE_BLOCK.format(severity="Important", fix="return early") + "\n" + SAMPLE_BLOCK.format(severity="Nit", fix="name it")
+    rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good)
+    found = [] if not errors and [(row["ID"], row["Severity"], row["Round"]) for row in rows] == [("N02", "Important", "1"), ("N03", "Nit", "1")] else [f"a file with two blocks: {rows} {errors}"]
+    long = good.replace("Fix: name it", "Fix: " + " ".join(["word"] * 21))
+    rows, evidence, errors = imported_rows(plan, sample, "S01", "1", long)
+    if len(errors) != 1 or not errors[0].startswith("block 2:") or "Fix" not in errors[0]:
+        found.append(f"a file with one over-long cell: {errors}")
+    rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good.replace("Rule: C002\n", "", 1) + "Note: free text\n")
+    if len(errors) != 2 or not any("Rule is missing" in error for error in errors):
+        found.append(f"a file with a missing cell and a free line: {errors}")
+    return found, 3
+
+
+def tier_cases():
+    """A first step review runs on deep after a change of code, else on standard; a later round on standard after a fix
+    of code, else on light."""
+    folders = ["src", "tools"]
+    cases = [
+        ("a first round after a code change", ["src/app/main.c", "docs/a.md"], True, "deep"),
+        ("a first round after a tool change", ["tools/step_close.py"], True, "deep"),
+        ("a first round after docs only", ["docs/design/a.md", "docs/plans/p/plan.md"], True, "standard"),
+        ("a later round after a docs fix", ["docs/plans/p/problems.md"], False, "light"),
+        ("a later round after a code fix", ["src/app/main.c"], False, "standard"),
+    ]
+    errors = [f"{title}: {found}, expected {wanted}" for title, names, first, wanted in cases if (found := review_tier(names, folders, first)) != wanted]
+    project = {"language": [{"source": ["src"], "tests": ["tests"]}]}
+    if code_folders(project) != ["src", "tests", "tools"] or code_folders({**project, "code_folders": ["app"]}) != ["app"]:
+        errors.append(f"the code folders of a binding: {code_folders(project)}")
+    return errors, len(cases) + 1
+
+
+def input_cases():
+    """A review start prints the tier, the start commit, the evidence path and the dependency sources; round 1 adds the
+    security scope."""
+    first = review_lines("deep", "abc123", "docs/plans/p/evidence/S01-test.txt", "none", "security review: no")
+    wanted = ["tier: deep", "start commit: abc123", "evidence: docs/plans/p/evidence/S01-test.txt", "dependency sources: none", "security review: no"]
+    errors = [] if first == wanted else [f"the inputs of round 1: {first}"]
+    later = review_lines("light", "abc123", "docs/plans/p/evidence", "/deps")
+    if later != ["tier: light", "start commit: abc123", "evidence: docs/plans/p/evidence", "dependency sources: /deps"]:
+        errors.append(f"the inputs of a later round: {later}")
+    return errors, 2
+
+
+def fixed_cases():
+    """The answer of --fixed-by names the resolved commit; an unknown revision is refused; the research finish answers
+    only the open problems of its step; the usage names each answer form."""
+    errors = []
+    if fixed_answer("HEAD") != f"fixed {git('rev-parse', '--short=12', 'HEAD')}":
+        errors.append(f"--fixed-by HEAD: {fixed_answer('HEAD')}")
+    if not refused(fixed_answer, "no-such-revision"):
+        errors.append("--fixed-by of an unknown revision passes")
+    sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
+    sample.rows = [
+        {"ID": "N01", "Step": "S01", "Severity": "Important", "Answer": ""},
+        {"ID": "N02", "Step": "S01", "Severity": "Nit", "Answer": "fixed abc1234"},
+        {"ID": "N03", "Step": "S01", "Severity": "Pre-existing", "Answer": ""},
+        {"ID": "N04", "Step": "S02", "Severity": "Nit", "Answer": ""},
+    ]
+    if [row["ID"] for row in open_rows(sample, "S01")] != ["N01"]:
+        errors.append(f"the open problems of a research step: {open_rows(sample, 'S01')}")
+    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "--fixed-by", "import-problems", "short-check")
+    errors += [f"the usage does not name {form}" for form in forms if form not in USAGE]
+    return errors, 3 + len(forms)
+
+
+def sync_cases():
+    """The step gate counts a protected file that a sync brought in only after a later change of the plan, and counts
+    the resolution of a sync conflict."""
+    with tempfile.TemporaryDirectory() as folder:
+
+        def run_git(*args):
+            code, output = shell(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=folder)
+            if code != 0:
+                fail(f"git {' '.join(args)} failed in the sample repository:\n{output}")
+            return output.strip()
+
+        def put(name, text, message):
+            path = Path(folder) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            run_git("add", "--", name)
+            run_git("commit", "-q", "-m", message)
+
+        run_git("init", "-q", "-b", "milestone")
+        put("tools/a.py", "a\n", "start")
+        put("tools/c.py", "c\n", "start c")
+        run_git("checkout", "-q", "-b", "plan")
+        base = run_git("rev-parse", "HEAD")
+        put("tools/c.py", "c plan\n", "plan change of c")
+        run_git("checkout", "-q", "milestone")
+        put("tools/a.py", "a other plan\n", "other plan change of a")
+        put("tools/c.py", "c other plan\n", "other plan change of c")
+        run_git("checkout", "-q", "plan")
+        shell(["git", "merge", "-q", "--no-ff", "--no-commit", "milestone"], cwd=folder)
+        (Path(folder) / "tools" / "c.py").write_text("c plan and other plan\n", encoding="utf-8", newline="\n")
+        run_git("add", "--", "tools/c.py")
+        run_git("commit", "-q", "-m", "sync")
+        synced = plan_changes(base, folder)
+        put("tools/a.py", "a other plan and plan\n", "plan change of a")
+        later = plan_changes(base, folder)
+    errors = []
+    if "tools/a.py" in synced:
+        errors.append(f"a protected file that the sync brought in counts: {synced}")
+    if "tools/c.py" not in synced:
+        errors.append(f"a resolved sync conflict does not count: {synced}")
+    if "tools/a.py" not in later:
+        errors.append(f"a later plan change of a synced file does not count: {later}")
+    return errors, 3
+
+
+def confirmed_answer(args, answer, project=None):
+    """The answer of a step close with `--confirmed`, which passes the yes of the user from the chat. No permission rule
+    asks for it, so the tool takes it only with `confirm_step_close = "agent"`. Removes the flag from `args`."""
+    if "--confirmed" not in args:
+        return answer
+    args.remove("--confirmed")
+    project = load_project() if project is None else project
+    if project.get("confirm_step_close", "prompt") != "agent" or answer is not None or args[:1] != ["close"]:
+        fail('D2937: --confirmed passes the yes of the user from the chat to a step close, only with confirm_step_close = "agent"')
+    return "yes"
+
+
+def confirmed_cases():
+    errors = []
+    agent, prompt = {"confirm_step_close": "agent"}, {}
+    cases = [
+        ("a step close with agent", ["close", "S01", "--confirmed"], None, agent, "yes"),
+        ("a step close with prompt", ["close", "S01", "--confirmed"], None, prompt, Fail),
+        ("an approval-like command with agent", ["set-text", "S01", "x", "--confirmed"], None, agent, Fail),
+        ("a flag beside --answer", ["close", "S01", "--confirmed"], "no", agent, Fail),
+        ("a close without the flag", ["close", "S01"], None, prompt, None),
+    ]
+    for title, args, answer, project, wanted in cases:
+        try:
+            found = confirmed_answer(list(args), answer, project)
+        except Fail:
+            found = Fail
+        if found != wanted:
+            errors.append(f"--confirmed, {title}: {found}, expected {wanted}")
+    return errors, len(cases)
+
+
 def selftest():
     errors, count = [], 0
-    for cases in (check_cases, answer_cases, round_cases, replace_cases, manual_cases, demand_cases, source_cases, check_many_cases, covered_cases, evidence_cases):
+    for cases in (
+        check_cases,
+        answer_cases,
+        round_cases,
+        replace_cases,
+        manual_cases,
+        demand_cases,
+        source_cases,
+        check_many_cases,
+        covered_cases,
+        evidence_cases,
+        import_cases,
+        tier_cases,
+        input_cases,
+        fixed_cases,
+        sync_cases,
+        confirmed_cases,
+    ):
         found, number = cases()
         errors += found
         count += number
@@ -1058,15 +1424,38 @@ def selftest():
     print(f"step_close selftest passed: {count} checks")
 
 
+USAGE = (
+    "usage: python -m tools.step_close <start|review|revert|block> <step>"
+    " | close <step> [--answer yes|no | --confirmed] [--by agent]"
+    ' | unblock <step> --answer "<answer of the user>"'
+    " | add-fix <problem> <step>"
+    ' | set-text <step> "<text>" --answer yes|no'
+    ' | set-dependencies <step> "<ids or none>" [--answer yes|no]'
+    ' | insert-refactor <feature> "<text>" "<verification>" [--answer yes|no]'
+    ' | add-check "<check>" ["<check>" ...] --source <report|problem|step>'
+    ' | remove-check "<check>" ["<check>" ...] [--answer yes|no]'
+    ' | add-problem <step|plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"'
+    " | import-problems <step|plan> <round> <file>"
+    ' | rewrite-problem <problem> <Topic|Location|Trigger|Class|Fix> "<text>"'
+    " | add-evidence <problem> <file>"
+    ' | answer-problem <problem> "<answer>" [--replace] | answer-problem <problem> --fixed-by <revision> [--replace]'
+    ' | check-problem <problem> [<problem> ...] "<check>"'
+    " | short-check <step|plan>"
+    "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id>"
+)
+
+
 def run(args):
     answer = take_option(args, "--answer")
     replace = "--replace" in args
     if replace:
         args.remove("--replace")
     source = take_option(args, "--source")
+    fixed_by = take_option(args, "--fixed-by")
     by = take_option(args, "--by")
     if by not in (None, "agent"):
         fail("--by takes the value agent")
+    answer = confirmed_answer(args, answer)
     command, rest = (args[0], args[1:]) if args else ("", [])
     if args == ["selftest"]:
         return selftest()
@@ -1094,26 +1483,18 @@ def run(args):
         rewrite_problem(*rest)
     elif command == "add-evidence" and len(rest) == 2:
         add_evidence(*rest)
-    elif command == "answer-problem" and len(rest) == 2:
+    elif command == "import-problems" and len(rest) == 3:
+        import_problems(*rest)
+    elif command == "answer-problem" and len(rest) == 1 and fixed_by:
+        answer_problem(rest[0], None, replace, fixed_by)
+    elif command == "answer-problem" and len(rest) == 2 and not fixed_by:
         answer_problem(*rest, replace)
     elif command == "check-problem" and len(rest) >= 2:
         check_problem(rest[:-1], rest[-1])
+    elif command == "short-check" and len(rest) == 1:
+        short_check(rest[0])
     else:
-        fail(
-            "usage: python -m tools.step_close <start|review|revert|block> <step>"
-            " | close <step> [--answer yes|no] [--by agent]"
-            ' | unblock <step> --answer "<answer of the user>"'
-            " | add-fix <problem> <step>"
-            ' | set-text <step> "<text>" --answer yes|no'
-            ' | set-dependencies <step> "<ids or none>" [--answer yes|no]'
-            ' | insert-refactor <feature> "<text>" "<verification>" [--answer yes|no]'
-            ' | add-check "<check>" ["<check>" ...] --source <report|problem|step>'
-            ' | remove-check "<check>" ["<check>" ...] [--answer yes|no]'
-            ' | add-problem <step|plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"'
-            ' | rewrite-problem <problem> <Topic|Location|Trigger|Class|Fix> "<text>"'
-            " | add-evidence <problem> <file>"
-            ' | answer-problem <problem> "<answer>" [--replace] | check-problem <problem> [<problem> ...] "<check>"'
-        )
+        fail(USAGE)
 
 
 if __name__ == "__main__":

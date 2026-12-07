@@ -14,8 +14,10 @@ SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
-EVENTS = ("session_start", "pre_tool_use", "post_tool_use")
+EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
 PROVIDERS = ("claude", "codex", "kilo")
+# the providers that have the hook event of a sub agent stop
+SUBAGENT_STOP = ("claude",)
 OUTPUT_ROOTS = (".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc")
 
 
@@ -73,10 +75,12 @@ def load_source():
         if not isinstance(hook.get("timeout"), int):
             fail(f"{name}: timeout must be a number of seconds")
         matcher = hook.get("matcher")
-        if isinstance(matcher, dict) and set(matcher) != set(PROVIDERS):
-            fail(f"{name}: a matcher per provider needs the keys {', '.join(PROVIDERS)}")
+        if isinstance(matcher, dict) and not (matcher and set(matcher) <= set(PROVIDERS)):
+            fail(f"{name}: a matcher per provider takes keys of {', '.join(PROVIDERS)}")
         if hook["event"] != "session_start" and not isinstance(matcher, (str, dict)):
             fail(f"{name}: matcher is necessary")
+        if hook["event"] == "subagent_stop" and not (isinstance(matcher, dict) and set(matcher) <= set(SUBAGENT_STOP)):
+            fail(f"{name}: subagent_stop takes a matcher per provider with keys of {', '.join(SUBAGENT_STOP)}")
     servers = load_list(SOURCE / "mcp.yaml")
     for number, server in enumerate(servers, 1):
         name = f".agents/mcp.yaml: entry {number}"
@@ -129,7 +133,13 @@ def binding_errors(project):
 
 def matcher(hook, provider):
     value = hook.get("matcher")
-    return value[provider] if isinstance(value, dict) else value
+    return value.get(provider) if isinstance(value, dict) else value
+
+
+def provider_source(source, provider):
+    """The source of one provider: a hook with a matcher per provider and no key for this provider is left out."""
+    hooks = [hook for hook in source["hooks"] if hook["event"] == "session_start" or matcher(hook, provider) is not None]
+    return {**source, "hooks": hooks}
 
 
 def source_hash(bound=None):
@@ -151,8 +161,8 @@ def generate():
     if (ROOT / ".kilo" / "kilo.jsonc").exists():
         fail(".kilo/kilo.jsonc exists and wins over the generated kilo.jsonc, remove it")
     files = {}
-    for module in (claude, codex, kilo):
-        files.update(module.generate(source, matcher))
+    for name, module in zip(PROVIDERS, (claude, codex, kilo)):
+        files.update(module.generate(provider_source(source, name), matcher))
     hooks_file = ROOT / ".codex" / "hooks.json"
     hooks_before = hooks_file.read_bytes() if hooks_file.exists() else None
     for name in manifest()["files"]:
@@ -256,6 +266,17 @@ def selftest():
         expect("an unbound codex agent names no model", not any(line.startswith("model =") for line in unbound[".codex/agents/reviewer.toml"].split("\n")))
         expect("an unbound kilo agent names no model", not any(line.startswith("model:") for line in head(unbound[".kilo/agents/reviewer.md"])))
     expect("a change of [models] makes the provider files stale", source_hash(bound) != source_hash(changed))
+    read_hook = {"hooks": [{"event": "post_tool_use", "matcher": {"claude": "Read", "kilo": "read"}, "command": "python -m tools.audit record", "timeout": 10}]}
+    expect("a hook without a key of a provider is left out for it", provider_source(read_hook, "codex")["hooks"] == [] and len(provider_source(read_hook, "claude")["hooks"]) == 1)
+    with tempfile.TemporaryDirectory() as folder:
+        stop_hook = {"event": "subagent_stop", "matcher": {"claude": ".*"}, "command": "python -m tools.agent_report stop", "timeout": 60}
+        stop_source = {**sample_source(folder, {}), "hooks": [stop_hook]}
+        stop_files = {}
+        for name, module in zip(PROVIDERS, (claude, codex, kilo)):
+            stop_files.update(module.generate(provider_source(stop_source, name), matcher))
+        stop_settings = json.loads(stop_files[".claude/settings.json"])["hooks"]
+        expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
+        expect("codex and kilo leave the hook of a sub agent stop out", "agent_report" not in stop_files[".codex/hooks.json"] + stop_files[".kilo/plugin/setup-hooks.ts"])
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)

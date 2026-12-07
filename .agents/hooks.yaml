@@ -46,3 +46,19 @@
     kilo: edit|write|multiedit|apply_patch
   command: python -m tools.post_write
   timeout: 300
+- event: post_tool_use
+  matcher:
+    claude: Read
+    kilo: read
+  command: python -m tools.audit record
+  timeout: 10
+- event: pre_tool_use
+  matcher:
+    claude: Bash
+  command: python -m tools.agent_report background
+  timeout: 10
+- event: subagent_stop
+  matcher:
+    claude: .*
+  command: python -m tools.agent_report stop
+  timeout: 60

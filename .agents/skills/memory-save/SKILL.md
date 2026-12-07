@@ -14,10 +14,11 @@ The entry format and the limits are in `docs/DOCS_CONVENTIONS.md`, section Local
 5. Search `docs/MEMORY.md` for an entry on the same subject. Update that entry. Do not add a duplicate.
 6. Write the entry file in `docs/memories/` with the name pattern `MEM-[NAME].md`.
 7. Set `source` to the id of the plan that gave the fact, or to `user`.
-8. Set `modified` to the date of today.
-9. Write the title as the index summary. Write one fact in the body.
-10. Run `python -m tools.memory_index`.
-11. Run `python -m tools.memory_lint`. Fix each item that it names.
+8. Set `modified` to the date and the time of now, in the form `YYYY-MM-DD HH:MM`.
+9. When the fact holds only for a time, a plan or a milestone, set `valid-until` to one of the forms of the section Local memory. Leave it out when the fact has no end.
+10. Write the title as the index summary. Write one fact in the body.
+11. Run `python -m tools.memory_index`.
+12. Run `python -m tools.memory_lint`. Fix each item that it names.
 
 ## Confirm an entry
-To confirm an entry without a change of its text, set `modified` to the date of today and run steps 10 and 11.
+To confirm an entry without a change of its text, set `modified` to the date and the time of now and run steps 11 and 12.

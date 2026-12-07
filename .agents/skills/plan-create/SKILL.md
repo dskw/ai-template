@@ -6,7 +6,7 @@ tier: standard
 # plan-create
 
 The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, sections Plan file, Bugs and Dependencies file.
-An agent task holds the goal and its sources, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
+An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
 1. Run `python -m tools.progress status` in the main repository. Stop when no milestone is open, or when each open feature and each bug has an active plan.
@@ -17,8 +17,8 @@ An agent task holds the goal and its sources, with no implementation step and no
 6. Read the milestone file, `docs/design/`, `docs/DEPENDENCIES.md` and the code that the ids touch.
 7. Check each id against the section Research. Run `research-run` first when the cut of the steps depends on the answer.
 8. Write the ids into the field `features` or `bugs` of `plan.md`.
-9. Read `docs/TEST_CONVENTIONS.md`. Write the step rows. Each step names its id, a text and one verification check. The steps of one feature share the test of that feature.
-10. Cut each step as one increment that the user can see. The verification must pass after that step alone.
+9. Read `docs/TEST_CONVENTIONS.md`. Write the step rows. Each step names its id, a text and one verification check. Check each step text with `python -m tools.docs_lint text "<text>" --kind step`. The steps of one feature share the test of that feature. Leave the `Tier` cell empty: `plan_create commit` writes the tier of D624. Write a tier only when a step needs a different one.
+10. Cut each step as one increment that the user can see. The verification must pass after that step alone. A plan of a tool with several outputs names them in the field `outputs`. Its first step defines their data model under D625 and D626.
 11. Compare each step with the `Trigger` column of the dependencies file. Write the id of each row that the step meets into its `Dependencies` cell, or `none`. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature.
 12. When a step adds one more instance of a type, check it against the row `DEP-01`. When the instance would repeat knowledge of the type in another place, stop and tell the user that a refactor comes first.
 13. Write the checks of the plan into the `Verification` section, one check per list line. List the checks of the steps and the validation of each named dependency that is a check. Add each test that covers the code that the plan changes.

@@ -135,16 +135,40 @@ def work_root(command):
     return None, command
 
 
-def answer_chain(command):
-    """Whether a command holds `--answer` and a second command. A leading change into a folder is no second command."""
+ANSWER = re.compile(r"(?:^|\s)--answer(?:\s|=|$)")
+# the step close that the binding `confirm_step_close = "agent"` lets the session chain with other commands
+AGENT_STEP_CLOSE = re.compile(r"^python\s+-m\s+tools\.step_close\s+close\s+[\w-]+\s+--answer\s+yes$")
+CONFIRM_STEP_CLOSE = ("prompt", "agent")
+
+
+def confirm_step_close():
+    """The binding `confirm_step_close`: `prompt` keeps the permission prompt of each step close, `agent` lets the
+    session pass the answer that the user gave in the chat."""
+    if not PROJECT_FILE.exists():
+        return "prompt"
+    try:
+        value = tomllib.loads(read(PROJECT_FILE)).get("confirm_step_close", "prompt")
+    except tomllib.TOMLDecodeError:
+        return "prompt"
+    return value if value in CONFIRM_STEP_CLOSE else "prompt"
+
+
+def answer_chain(command, confirm="prompt"):
+    """Whether a command holds `--answer` and a second command. A leading change into a folder is no second command.
+    With `confirm` `agent`, a step close with the answer yes may stand in a chain of simple commands."""
     plain = re.sub(r""""(?:\\.|[^"\\])*"|'[^']*'""", '""', command.strip())
-    if not re.search(r"(?:^|\s)--answer(?:\s|=|$)", plain):
+    if not ANSWER.search(plain):
         return False
     plain = re.sub(r"\d*>&\d+", " ", plain)
     if plain.startswith("(") and plain.endswith(")"):
         plain = plain[1:-1].strip()
     plain = re.sub(r"""^cd\s+[^\s;&|]+\s*&&\s*""", "", plain)
-    return any(operator in plain for operator in (";", "&", "|", "\n", "`", "$("))
+    if not any(operator in plain for operator in (";", "&", "|", "\n", "`", "$(")):
+        return False
+    if confirm != "agent" or "`" in plain or "$(" in plain:
+        return True
+    parts = [part.strip() for part in re.split(r"&&|\|\||[;&|\n]", plain)]
+    return any(ANSWER.search(part) and not AGENT_STEP_CLOSE.match(part) for part in parts)
 
 
 def delegate(root, args, data):
@@ -185,14 +209,41 @@ def bash_refusal(agent, command):
     return allowed_refusal(agent, read_meta(read(path), f".agents/agents/{agent}.md"), command)
 
 
+ANSWER_CASES = [
+    ("a step close alone", "python -m tools.step_close close S01 --answer yes", {"prompt": False, "agent": False}),
+    ("a step close after a change of the folder", "cd .worktrees/sample && python -m tools.step_close close S01 --answer yes", {"prompt": False, "agent": False}),
+    ("a step close with a second command", "python -m tools.step_close close S01 --answer yes && git status", {"prompt": True, "agent": False}),
+    ("a step close after a second command", "git status; python -m tools.step_close close S01-fix --answer yes", {"prompt": True, "agent": False}),
+    ("a step close with the answer no", "python -m tools.step_close close S01 --answer no && git status", {"prompt": True, "agent": True}),
+    ("an approval with a second command", "python -m tools.approve sample S01 --answer yes && git status", {"prompt": True, "agent": True}),
+    ("a step text with a second command", 'git status && python -m tools.step_close set-text S01 "new text" --answer yes', {"prompt": True, "agent": True}),
+    ("a step close and an approval", "python -m tools.step_close close S01 --answer yes && python -m tools.approve sample S01 --answer yes", {"prompt": True, "agent": True}),
+    ("a step close in a substitution", "echo $(python -m tools.step_close close S01 --answer yes)", {"prompt": True, "agent": True}),
+    ("a command without an answer", "git status && git log", {"prompt": False, "agent": False}),
+]
+
+
+def selftest():
+    errors = []
+    for title, command, wanted in ANSWER_CASES:
+        for confirm, refused in wanted.items():
+            if answer_chain(command, confirm) != refused:
+                errors.append(f"{title}, confirm_step_close = {confirm}: refused {not refused}, expected {refused}")
+    if errors:
+        fail("agent_guard selftest failed:\n" + "\n".join(errors))
+    print(f"agent_guard selftest passed: {len(ANSWER_CASES)} commands with both values of confirm_step_close")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     if len(args) not in (1, 2) or args[-1] not in ("bash", "edit"):
-        fail("usage: python -m tools.agent_guard [<agent>] <bash|edit>")
+        fail("usage: python -m tools.agent_guard [<agent>] <bash|edit> | selftest")
     data = hook_input()
     tool_type = args[-1]
     agent = args[0] if len(args) == 2 else data.get("agent_type")
     command = str((data.get("tool_input") or data.get("args") or {}).get("command", "")).strip()
-    if tool_type == "bash" and answer_chain(command):
+    if tool_type == "bash" and answer_chain(command, confirm_step_close()):
         print(
             "A command with --answer runs alone, so the question of the user key stands alone in the prompt."
             " Run each other command in its own call",

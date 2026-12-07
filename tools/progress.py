@@ -15,6 +15,7 @@ from tools._lib import (
     PROGRESS_HEADER,
     RESEARCH_ID,
     STEP_HEADER,
+    TEXT_LIMITS,
     Fail,
     FEATURE_TYPES,
     MILESTONE_RECORD_TYPES,
@@ -401,7 +402,7 @@ def add_feature(milestone_id, kind, text, acceptance):
         fail(f"milestone {milestone_id} is closed")
     if kind not in FEATURE_TYPES:
         fail("the type must be new, update or refactor")
-    check_text(text, 12, "the feature text")
+    check_text(text, TEXT_LIMITS["feature"][1], "the feature text")
     if not parse_check(acceptance):
         fail("the acceptance must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
     feature_id = next_id("F", [row["ID"] for row in milestone["features"]])
@@ -484,7 +485,7 @@ def drop_feature(feature_id, reason):
 
 def changeable_feature(milestone, feature_id, text, held):
     """The row of an open feature that takes the new text. `held` maps each feature id of an active plan to the plan."""
-    check_text(text, 12, "the feature text")
+    check_text(text, TEXT_LIMITS["feature"][1], "the feature text")
     row = next((row for row in milestone["features"] if row["ID"] == feature_id), None)
     if not row:
         fail(f"{feature_id} is not in the feature table of {milestone['id']}")
@@ -528,8 +529,9 @@ def bug_errors(milestone, row, all_milestones, new_evidence=None):
         errors.append(f"{row['ID']}: the evidence must be empty, 'none' or 'evidence/<milestone>-<bug>.<extension>'")
     elif evidence.startswith("evidence/") and not (new_evidence or (MILESTONES / evidence).is_file()):
         errors.append(f"{row['ID']}: the evidence file docs/milestones/{evidence} does not exist")
-    if not 1 <= words(row["Bug"]) <= 12:
-        errors.append(f"{row['ID']}: the bug text must have 1 to 12 words")
+    low, high = TEXT_LIMITS["bug"]
+    if not low <= words(row["Bug"]) <= high:
+        errors.append(f"{row['ID']}: the bug text must have {low} to {high} words")
     feature = row["Feature"]
     if feature:
         match = re.fullmatch(r"(?:(M\d{3})-)?(F\d{2})", feature)

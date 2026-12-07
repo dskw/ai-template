@@ -27,6 +27,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
 - `plan-close`: closes a plan when no step is open, first in its worktree, then in the main repository.
 - `review-plan`: reviews the whole plan. `plan-close` calls it.
+- `audit`: reviews each source file and ends in a milestone draft. Use it in the main repository on user request.
 - `bug-report`: adds a bug to the open milestone.
 - `bug-fix`: verifies the fixed bugs of a fix plan. `plan-close` calls it.
 - `milestone-close`: closes the open milestone, or closes it early on user request.

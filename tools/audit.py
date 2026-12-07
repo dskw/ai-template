@@ -1,0 +1,322 @@
+"""Audit of the whole code: lists each source file, hands out batches to reviewer agents and proves that a reviewer
+read each file whole in its current state.
+
+`start` lists the source files in the audit folder of the main repository. `next` hands out the next batch of files.
+`record` without a file is the hook entry after a read of an agent; `record <file>` records a whole read for a
+provider without that hook. `check` fails while a listed file has no whole read of its current state, or a batch has
+no problems file."""
+
+import hashlib
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+from tools._lib import ROOT, any_match, fail, hook_input, load_project, main, main_root, read, require_main, tree_files, write
+
+FOLDER = Path("docs") / "milestones" / "tmp" / "audit"
+# a batch of this many bytes of source leaves room in the context of one agent for the rules and its findings
+BATCH_BYTES = 150_000
+# the lines that a read tool returns without a limit
+READ_LINES = 2000
+KEYS = {"source": "a list of folders", "exclude": "a list of folders or globs", "patterns": "a list of review patterns"}
+
+
+def binding_errors(project):
+    table = project.get("audit", {})
+    if not isinstance(table, dict):
+        return ["tools/project.toml: [audit] holds source, exclude and patterns"]
+    found = [f"tools/project.toml: [audit] has the unknown key {key}" for key in sorted(set(table) - set(KEYS))]
+    for key, meaning in KEYS.items():
+        value = table.get(key, [])
+        if not (isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value)):
+            found.append(f"tools/project.toml: [audit] {key} must be {meaning}")
+        elif key == "source":
+            found += [f"tools/project.toml: [audit] the source folder {folder} does not exist" for folder in value if not (ROOT / folder).is_dir()]
+    return found
+
+
+def inside(name, folder):
+    return name.startswith(folder.rstrip("/") + "/") or any_match(name, [folder])
+
+
+def source_files(project, names):
+    """The files of `names` with an extension of a language binding, in a source folder of [audit] or of the languages,
+    and outside each excluded folder."""
+    table = project.get("audit", {})
+    languages = project.get("language", [])
+    folders = table.get("source") or [folder for entry in languages for folder in entry.get("source", [])]
+    extensions = tuple(extension for entry in languages for extension in entry.get("extensions", []))
+    exclude = table.get("exclude", [])
+    return [
+        name
+        for name in names
+        if extensions and name.endswith(extensions) and any(inside(name, folder) for folder in folders) and not any(inside(name, folder) for folder in exclude)
+    ]
+
+
+def merge(ranges):
+    result = []
+    for first, last in sorted(ranges):
+        if result and first <= result[-1][1] + 1:
+            result[-1][1] = max(result[-1][1], last)
+        else:
+            result.append([first, last])
+    return result
+
+
+def read_range(data):
+    """The path and the first and last line of a read tool call. An offset is the first line, counted from 1."""
+    values = data.get("tool_input") or data.get("args") or {}
+    name = next((values[key] for key in ("file_path", "filePath", "path") if isinstance(values.get(key), str)), None)
+    offset, limit = values.get("offset"), values.get("limit")
+    first = max(offset, 1) if isinstance(offset, int) else 1
+    count = limit if isinstance(limit, int) and limit > 0 else READ_LINES
+    return name, first, first + count - 1
+
+
+class Audit:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.folder = self.root / FOLDER
+        self.list_file = self.folder / "files.txt"
+
+    def started(self):
+        return self.list_file.is_file()
+
+    def listed(self):
+        return read(self.list_file).split("\n")[:-1] if self.started() else []
+
+    def batches(self):
+        return {path.stem: read(path).split("\n")[:-1] for path in sorted((self.folder / "batches").glob("*.txt"))}
+
+    def handed(self):
+        return {name for names in self.batches().values() for name in names}
+
+    def problems_file(self, batch):
+        return self.folder / "problems" / f"{batch}.md"
+
+    def record_file(self, name):
+        return self.folder / "records" / f"{name}.json"
+
+    def begin(self, names):
+        write(self.list_file, "".join(f"{name}\n" for name in names))
+
+    def relative(self, name):
+        path = Path(name) if Path(name).is_absolute() else self.root / name
+        try:
+            return path.resolve().relative_to(self.root.resolve()).as_posix()
+        except ValueError:
+            return None
+
+    def state(self, name):
+        data = (self.root / name).read_bytes()
+        return {"size": len(data), "hash": hashlib.sha256(data).hexdigest(), "lines": len(data.splitlines())}
+
+    def stored(self, name):
+        path = self.record_file(name)
+        return json.loads(read(path)) if path.is_file() else None
+
+    def whole(self, name, state):
+        record = self.stored(name)
+        if not record or (record["size"], record["hash"]) != (state["size"], state["hash"]):
+            return False
+        return state["lines"] == 0 or record["ranges"] == [[1, state["lines"]]]
+
+    def hand_out(self, missing=False, budget=BATCH_BYTES):
+        """The id and the files of a new batch: files that no batch holds, or with `missing` the files without a whole
+        read of their current state. None when no such file is left."""
+        handed = self.handed()
+        if missing:
+            waiting = [name for name in self.listed() if (self.root / name).is_file() and not self.whole(name, self.state(name))]
+        else:
+            waiting = [name for name in self.listed() if name not in handed and (self.root / name).is_file()]
+        names, total = [], 0
+        for name in waiting:
+            size = (self.root / name).stat().st_size
+            if names and total + size > budget:
+                break
+            names.append(name)
+            total += size
+        if not names:
+            return None
+        batch = f"{len(self.batches()) + 1:03d}"
+        write(self.folder / "batches" / f"{batch}.txt", "".join(f"{name}\n" for name in names))
+        return batch, names, total
+
+    def record(self, name, first=1, last=None):
+        """Adds the lines from `first` to `last` of a handed out file to its record. A record of an older state of the
+        file starts again. False for a file that no batch holds."""
+        if name not in self.handed() or not (self.root / name).is_file():
+            return False
+        state = self.state(name)
+        record = self.stored(name) or {}
+        ranges = record.get("ranges", []) if record.get("hash") == state["hash"] else []
+        last = state["lines"] if last is None else min(last, state["lines"])
+        if first <= last:
+            ranges = merge(ranges + [[first, last]])
+        write(self.record_file(name), json.dumps({**state, "ranges": ranges}) + "\n")
+        return True
+
+    def open_items(self):
+        found = []
+        for name in self.listed():
+            if not (self.root / name).is_file():
+                found.append(f"{name}: the file is gone, run python -m tools.audit start --new")
+                continue
+            state = self.state(name)
+            record = self.stored(name)
+            if self.whole(name, state):
+                continue
+            if record is None:
+                found.append(f"{name}: no read is recorded")
+            elif (record["size"], record["hash"]) != (state["size"], state["hash"]):
+                found.append(f"{name}: the file changed after its read")
+            else:
+                found.append(f"{name}: only a part of the file is read")
+        found += [f"batch {batch}: the problems file is missing" for batch in self.batches() if not self.problems_file(batch).is_file()]
+        return found
+
+
+def patterns():
+    return load_project().get("audit", {}).get("patterns", [])
+
+
+def start(args):
+    require_main()
+    audit = Audit(ROOT)
+    if args == ["--new"] and audit.folder.exists():
+        shutil.rmtree(audit.folder)
+    elif args:
+        fail("usage: python -m tools.audit start [--new]")
+    if audit.started():
+        print(f"audit in progress: {len(audit.listed())} files, {len(audit.batches())} batches handed out. Continue with next, or start again with start --new")
+        return
+    names = source_files(load_project(), tree_files())
+    if not names:
+        fail("no source file found: check [[language]] and [audit] in tools/project.toml")
+    audit.begin(names)
+    total = sum((ROOT / name).stat().st_size for name in names)
+    print(f"listed {len(names)} source files with {total} bytes in {audit.list_file.relative_to(ROOT).as_posix()}")
+
+
+def hand_out(args):
+    require_main()
+    if args not in ([], ["--missing"]):
+        fail("usage: python -m tools.audit next [--missing]")
+    audit = Audit(ROOT)
+    if not audit.started():
+        fail("no audit is in progress, run python -m tools.audit start")
+    batch = audit.hand_out(missing=bool(args))
+    if batch is None:
+        print("no file is left to hand out, run python -m tools.audit check")
+        return
+    batch, names, total = batch
+    print(f"batch {batch}: {len(names)} files with {total} bytes")
+    print(f"problems file: {audit.problems_file(batch).relative_to(ROOT).as_posix()}")
+    print("files:")
+    for name in names:
+        print(f"- {name}")
+    print("audit patterns:")
+    for pattern in patterns() or ["none"]:
+        print(f"- {pattern}")
+
+
+def record(args):
+    if not args:
+        return record_hook()
+    audit = Audit(main_root())
+    for name in args:
+        relative = audit.relative(name)
+        if relative is None or not audit.record(relative):
+            fail(f"{name}: no batch of the audit holds this file")
+        state = audit.state(relative)
+        print(f"recorded {relative}: {state['size']} bytes, hash {state['hash'][:12]}")
+
+
+def record_hook():
+    data = hook_input()
+    audit = Audit(main_root())
+    if not audit.started():
+        return 0
+    name, first, last = read_range(data)
+    relative = audit.relative(name) if name else None
+    if relative:
+        audit.record(relative, first, last)
+    return 0
+
+
+def check(args):
+    if args:
+        fail("usage: python -m tools.audit check")
+    audit = Audit(main_root())
+    if not audit.started():
+        fail("no audit is in progress, run python -m tools.audit start")
+    found = audit.open_items()
+    if found:
+        shown = found[:50] + ([f"and {len(found) - 50} more"] if len(found) > 50 else [])
+        fail("audit incomplete:\n" + "\n".join(shown))
+    print(f"audit complete: {len(audit.listed())} files read whole in their current state, {len(audit.batches())} batches with a problems file")
+
+
+def selftest():
+    failures, checks = [], []
+
+    def expect(title, condition):
+        checks.append(title)
+        if not condition:
+            failures.append(title)
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        project = {"language": [{"extensions": [".rs"], "source": ["src"]}], "audit": {"exclude": ["src/gen"]}}
+        files = {"src/a.rs": "one\ntwo\nthree\n", "src/b.rs": "".join(f"line {number}\n" for number in range(1, 11)), "src/gen/c.rs": "x\n", "src/d.md": "x\n", "other/e.rs": "x\n"}
+        for name, text in files.items():
+            write(root / name, text)
+        names = source_files(project, sorted(files))
+        expect("the list holds the source files outside the excluded folders", names == ["src/a.rs", "src/b.rs"])
+        audit = Audit(root)
+        audit.begin(names)
+        expect("a file of no batch gets no record", not audit.record("src/a.rs"))
+        batch, handed, _ = audit.hand_out(budget=10)
+        expect("a file over the budget gets a batch alone", (batch, handed) == ("001", ["src/a.rs"]))
+        expect("the next batch takes the next file", audit.hand_out()[1] == ["src/b.rs"])
+        expect("no file is left after each batch", audit.hand_out() is None)
+        found = audit.open_items()
+        expect("a missing record fails the check", "src/a.rs: no read is recorded" in found and "src/b.rs: no read is recorded" in found)
+        name, first, last = read_range({"tool_name": "Read", "tool_input": {"file_path": str(root / "src" / "b.rs"), "offset": 1, "limit": 4}})
+        audit.record(audit.relative(name), first, last)
+        audit.record("src/a.rs")
+        expect("a read of a part fails the check", "src/b.rs: only a part of the file is read" in audit.open_items())
+        name, first, last = read_range({"tool_name": "read", "tool_input": {"filePath": "src/b.rs", "offset": 5}})
+        audit.record(audit.relative(name), first, last)
+        expect("a batch without a problems file fails the check", audit.open_items() == ["batch 001: the problems file is missing", "batch 002: the problems file is missing"])
+        for batch in audit.batches():
+            write(audit.problems_file(batch), "0 problems\n")
+        expect("a complete audit passes the check", audit.open_items() == [])
+        write(root / "src" / "a.rs", "one\ntwo\nthree changed\n")
+        expect("a changed file after its record fails the check", audit.open_items() == ["src/a.rs: the file changed after its read"])
+        expect("the missing hand out takes the changed file", audit.hand_out(missing=True)[1] == ["src/a.rs"])
+        audit.record("src/a.rs", 1, 2)
+        expect("a read of the old state does not count for the new state", audit.open_items() == ["src/a.rs: only a part of the file is read", "batch 003: the problems file is missing"])
+        expect("a path outside the root has no relative name", audit.relative(str(Path(folder).parent / "x.rs")) is None)
+    expect("a complete binding passes", binding_errors({"audit": {"exclude": ["a/b"], "patterns": ["A pattern."]}}) == [])
+    expect("an unknown key fails", len(binding_errors({"audit": {"folders": []}})) == 1)
+    expect("a pattern that is no text fails", len(binding_errors({"audit": {"patterns": [1]}})) == 1)
+    if failures:
+        fail("audit selftest failed:\n" + "\n".join(failures))
+    print(f"audit selftest passed: {len(checks)} checks")
+
+
+def run(args):
+    command, rest = (args[0], args[1:]) if args else ("", [])
+    commands = {"start": start, "next": hand_out, "record": record, "check": check}
+    if command == "selftest" and not rest:
+        return selftest()
+    if command not in commands:
+        fail("usage: python -m tools.audit <start [--new]|next [--missing]|record [<file> ...]|check|selftest>")
+    return commands[command](rest)
+
+
+if __name__ == "__main__":
+    main(run)

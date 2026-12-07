@@ -2,6 +2,9 @@ import collections
 import os
 import re
 import shutil
+import sys
+import tempfile
+from pathlib import Path
 
 from tools import licenses, memory_lint, progress, security, test
 from tools._lib import (
@@ -15,6 +18,7 @@ from tools._lib import (
     approval_errors,
     ask,
     branch,
+    changed_since,
     clean_tree,
     commit,
     dirty_files,
@@ -61,12 +65,15 @@ from tools._lib import (
     worktree_path,
     write,
 )
-from tools.approve import close_base
+from tools.approve import close_base, created_commit
+from tools.project import source_path
+from tools.step_close import code_folders, last_commit, review_lines, review_tier
 from tools.milestone_create import section
 
 PLAN_HINT = "add a fix step with python -m tools.step_close add-fix <problem> <step>"
 BOUNDARIES = ("fix added", "plan unblocked", "review passed")
 FEATURE_EXTENSIONS = ("feature", "refactor")
+SYNC = [sys.executable, "-m", "tools.plan_close", "sync"]
 
 
 def worktree_context(branch_check=True):
@@ -393,10 +400,15 @@ def reviewed():
         if added:
             print("check lines added during the plan, each with its source; name them in the task of the plan review:")
             print("\n".join(added))
+    base = git("rev-parse", "--short=12", created_commit(plan))
+    subject = f"Plan reviewed: {plan['id']}"
+    tier = "deep" if count == 0 else review_tier(changed_since(last_commit(subject) or base), code_folders(), False)
     problems.record("plan reviewed")
     problems.save()
-    commit(f"Plan reviewed: {plan['id']}", [problems.path], verify=False)
+    commit(subject, [problems.path], verify=False)
     print(f"plan review round {count + 1}")
+    scope = security.scope(base) if count == 0 else None
+    print("\n".join(review_lines(tier, base, rel(plan["dir"] / "evidence"), source_path(), scope)))
 
 
 def review_passed():
@@ -475,8 +487,10 @@ def merge(plan_id):
     errors = []
     if path.exists() and shell(["git", "status", "--porcelain"], cwd=path)[1].strip():
         errors.append(unclean(f"the worktree {path}", path))
-    if not git_ok("merge-base", "--is-ancestor", "HEAD", name):
-        errors.append(f"the plan branch does not hold the tip of {branch()}: run python -m tools.plan_close sync in {path}")
+    if not errors:
+        output, errors = catch_up(path, name, branch())
+        if output:
+            print(output)
     if errors:
         fail("plan merge:\n" + "\n".join(errors))
     # the plan branch holds the tip of the milestone branch, so this diff holds the own changes of the plan only
@@ -510,6 +524,19 @@ def merge(plan_id):
             progress.drop_feature(item, reason)
         elif plan["field"] == "bugs" and target:
             progress.drop_bug(item, reason)
+
+
+def catch_up(path, name, target, cwd=None, command=SYNC):
+    """Runs the sync in the worktree of the plan when the plan branch lacks the tip of the milestone branch. Returns
+    the output of the sync, or None without a sync, and the errors. A sync with a conflict stops the merge."""
+    if shell(["git", "merge-base", "--is-ancestor", target, name], cwd=cwd)[0] == 0:
+        return None, []
+    if not path.exists():
+        return None, [f"the plan branch does not hold the tip of {target}, and its worktree {path} is missing"]
+    code, output = shell(command, cwd=path)
+    if code != 0:
+        return None, [f"the sync of the plan branch with {target} stopped in {path}:\n{output.strip()}"]
+    return output.strip(), []
 
 
 def merged_tree_errors(plan):
@@ -747,7 +774,48 @@ def unblock(args, answer):
     print(f"plan {plan['id']} is in progress, record the review pass")
 
 
+def selftest():
+    """A plan merge after a move of the milestone branch syncs the plan branch, and a sync with a conflict stops it.
+    The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree."""
+    config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
+    sync = ["git", *config, "merge", "--no-ff", "--no-edit", "milestone"]
+    errors = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        repository, worktree = Path(folder) / "repository", Path(folder) / "worktree"
+        repository.mkdir()
+        for name in ("a.txt", "c.txt"):
+            (repository / name).write_text("start\n", encoding="utf-8")
+        for args in (["init", "-q", "-b", "milestone"], ["add", "."], ["commit", "-q", "-m", "start"], ["worktree", "add", "-q", "-b", "plan", str(worktree)]):
+            shell(["git", *config, *args], cwd=repository)
+        (worktree / "c.txt").write_text("plan\n", encoding="utf-8")
+        shell(["git", *config, "commit", "-q", "-am", "plan change"], cwd=worktree)
+        output, found = catch_up(worktree, "plan", "milestone", repository, ["git", "unknown-command"])
+        if output is not None or found:
+            errors.append(f"a plan branch that holds the tip of the milestone branch: {output} {found}")
+        (repository / "a.txt").write_text("moved\n", encoding="utf-8")
+        shell(["git", *config, "commit", "-q", "-am", "milestone moved"], cwd=repository)
+        output, found = catch_up(worktree, "plan", "milestone", repository, sync)
+        held = shell(["git", "merge-base", "--is-ancestor", "milestone", "plan"], cwd=repository)[0] == 0
+        if found or output is None or not held:
+            errors.append(f"a moved milestone branch without a conflict: {output} {found}")
+        (repository / "c.txt").write_text("milestone\n", encoding="utf-8")
+        shell(["git", *config, "commit", "-q", "-am", "milestone conflict"], cwd=repository)
+        output, found = catch_up(worktree, "plan", "milestone", repository, sync)
+        if output is not None or len(found) != 1 or "c.txt" not in found[0]:
+            errors.append(f"a moved milestone branch with a conflict: {output} {found}")
+        output, found = catch_up(Path(folder) / "missing", "plan", "milestone", repository, sync)
+        if len(found) != 1 or "missing" not in found[0]:
+            errors.append(f"a moved milestone branch without a worktree: {found}")
+        shell(["git", "merge", "--abort"], cwd=worktree)
+        shell(["git", "worktree", "remove", "--force", str(worktree)], cwd=repository)
+    if errors:
+        fail("plan_close selftest failed:\n" + "\n".join(errors))
+    print("plan_close selftest passed: 4 checks")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     answer = take_option(args, "--answer")
     by = take_option(args, "--by")
     command, rest = (args[0], args[1:]) if args else ("close", [])

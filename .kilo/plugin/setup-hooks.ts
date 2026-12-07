@@ -36,6 +36,12 @@ const hooks = [
     "matcher": "edit|write|multiedit|apply_patch",
     "command": "python -m tools.post_write",
     "timeout": 300
+  },
+  {
+    "event": "tool.execute.after",
+    "matcher": "read",
+    "command": "python -m tools.audit record",
+    "timeout": 10
   }
 ]
 

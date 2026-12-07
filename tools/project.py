@@ -1,7 +1,7 @@
 import re
 import tomllib
 
-from tools import check_package, licenses, provider, security
+from tools import agent_guard, audit, check_package, licenses, provider, security
 from tools._lib import (
     DOCS,
     MILESTONES,
@@ -69,9 +69,16 @@ def errors():
         found.append("tools/project.toml: test_run_limit must be a number of seconds")
     if not is_text_list(project.get("test_binaries", [])):
         found.append("tools/project.toml: test_binaries must be a list of globs")
+    busy = project.get("busy_programs", [])
+    if not (isinstance(busy, list) and all(isinstance(rule, dict) and isinstance(rule.get("program"), str) and isinstance(rule.get("label"), str) and is_text_list(rule.get("flags", [])) and isinstance(rule.get("root_variable", ""), str) for rule in busy)):
+        found.append("tools/project.toml: busy_programs must be a list of tables with program, label, optional flags and optional root_variable")
     own = project.get("feature_tests", {})
     if not isinstance(own, dict) or not all(isinstance(value, str) and value.strip() for value in own.values()):
         found.append("tools/project.toml: feature_tests maps each test name to one command line")
+    if not is_text_list(project.get("code_folders", [])):
+        found.append("tools/project.toml: code_folders must be a list of the folders of source code and tools")
+    if project.get("confirm_step_close", "prompt") not in agent_guard.CONFIRM_STEP_CLOSE:
+        found.append("tools/project.toml: confirm_step_close must be 'prompt' or 'agent'")
     if not is_text_list(project.get("on_demand", [])):
         found.append("tools/project.toml: on_demand must be a list of check names")
     cache = project.get("build_cache", {})
@@ -98,6 +105,7 @@ def errors():
     found += check_package.binding_errors(project)
     found += provider.binding_errors(project)
     found += security.binding_errors(project)
+    found += audit.binding_errors(project)
     if not licenses.LICENSES.is_file():
         found.append(f"{licenses.LICENSES_NAME} is missing")
     if not (DOCS / "design" / "PROJECT.md").is_file():
@@ -183,17 +191,17 @@ def bind(kind):
     print(message)
 
 
-def source():
-    """The absolute path of the dependency sources, resolved from the main repository. A worktree of a plan holds no
-    copy of them."""
+def source_path():
+    """The absolute path of the dependency sources, resolved from the main repository, or `none`. A worktree of a
+    plan holds no copy of them."""
     folder = load_project().get("dependency_source")
-    print((main_root() / folder).resolve().as_posix() if folder else "none")
+    return (main_root() / folder).resolve().as_posix() if folder else "none"
 
 
 def run(args):
     command = args[0] if args else ""
     if command == "source":
-        source()
+        print(source_path())
     elif command == "check":
         found = errors()
         if found:

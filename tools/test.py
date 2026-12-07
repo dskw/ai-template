@@ -279,13 +279,58 @@ def busy_lines(processes, roots, patterns, own):
     return lines
 
 
-def busy_test_processes(extra=()):
+def busy_rule(name, cmdline, rules):
+    """The rule of `busy_programs` that matches a process: its program stem and, when the rule names flags, one of them."""
+    stem = Path(name or "").stem.lower()
+    for rule in rules:
+        flags = set(rule.get("flags", []))
+        if stem == rule["program"].lower() and (not flags or flags & set(cmdline or [])):
+            return rule
+    return None
+
+
+def build_lines(processes, roots, own, rules):
+    lines, seen = [], set()
+    for pid, name, cwd, cmdline, environ in processes:
+        rule = busy_rule(name, cmdline, rules)
+        if not rule or pid in own:
+            continue
+        label = rule["label"]
+        folder = (environ or {}).get(rule.get("root_variable", "")) or cwd
+        if not folder:
+            continue
+        path = Path(folder).resolve()
+        holders = [root for root in roots if path == root or root in path.parents]
+        place = "in " + max(holders, key=lambda root: len(root.parts)).as_posix() if holders else "outside the worktrees"
+        if (label, place) in seen:
+            continue
+        seen.add((label, place))
+        command = " ".join([Path(cmdline[0]).stem, *cmdline[1:]]) if cmdline else name
+        lines.append(f"{pid} {label} {place} ({command[:160]})")
+    return lines
+
+
+def busy_processes(extra=()):
     import psutil
 
     me = psutil.Process()
     own = {me.pid} | {process.pid for process in me.parents() + me.children(recursive=True)}
-    processes = [(process.pid, process.info.get("exe")) for process in psutil.process_iter(["pid", "exe"])]
-    return busy_lines(processes, worktree_roots(), [*load_project().get("test_binaries", []), *extra], own)
+    project = load_project()
+    rules = project.get("busy_programs", [])
+    tests, builds = [], []
+    for process in psutil.process_iter(["pid", "exe", "name", "cwd", "cmdline"]):
+        info = process.info
+        tests.append((process.pid, info.get("exe")))
+        environ = None
+        rule = busy_rule(info.get("name"), info.get("cmdline"), rules)
+        if rule and rule.get("root_variable"):
+            try:
+                environ = process.environ()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        builds.append((process.pid, info.get("name"), info.get("cwd"), info.get("cmdline"), environ))
+    roots = worktree_roots()
+    return busy_lines(tests, roots, [*project.get("test_binaries", []), *extra], own) + build_lines(builds, roots, own, rules)
 
 
 def on_demand(project=None):
@@ -535,11 +580,18 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
 
 
 FAILED_HEADING = "failed tests:"
+SUMMARY_PREFIX = "summary: "
 
 
 def failure_block(entries):
     """The end block of a run: each failed test with its result of the runs alone and its logs."""
     return "\n".join([FAILED_HEADING, *entries])
+
+
+def end_lines(text, block):
+    """The last lines of a run: the summary line of `summary` again, then the block of the failed tests, so a caller
+    reads both without a search in the log."""
+    return "\n".join([SUMMARY_PREFIX + text.split("\n", 1)[0], *([failure_block(block)] if block else [])])
 
 
 RAN_LINE = re.compile(r"^ran \d+: (.*)$")
@@ -624,9 +676,9 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
         if len(names) > 1:
             fail(f"the on-demand check {wanted_on_demand[0]} runs alone, without further names")
         end_leftovers(project.get("test_binaries", []))
-        busy = busy_test_processes()
+        busy = busy_processes()
         if busy:
-            fail(f"the on-demand check {names[0]} runs alone; these test processes still run:\n" + "\n".join(busy))
+            fail(f"the on-demand check {names[0]} runs alone; these tests, builds and bakes still run:\n" + "\n".join(busy))
         head = git("rev-parse", "--short=12", "HEAD")
     if kind == "SUITE":
         commands, label = suite_commands(project), "suite"
@@ -657,8 +709,7 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
         evidence_code = code
         if kind == "SUITE":
             text += "\n" + count_line([text], plan)
-        if block:
-            text += "\n" + failure_block(block)
+        text += "\n" + end_lines(text, block)
     if step_id:
         append_evidence(plan, step_id, label, command, evidence_code, output, extra)
     if step_id and wanted_on_demand and not must_fail:
@@ -716,9 +767,146 @@ def changed_tests(base):
 
 USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
-    ' | "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>] | <name> --mutation <patch> [--step <step>]'
-    ' | --worktree <path> [<name or check line> ...] [--contains] [--fails] | --selftest'
+    ' | <command name> or "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>]'
+    ' | <name> --mutation <patch> [--step <step>] | --worktree <path> [<name or check line> ...] [--contains] [--fails]'
+    ' | --review [--worktree <path>] <name> [...] | wait | --selftest'
 )
+
+# a call of a long tool waits this many seconds for its run, below the longest timeout of the shell tool of an agent
+WAIT_LIMIT = 540
+# the seconds between two looks at a detached run
+WAIT_POLL = 2
+# the exit code of a call that returns while its run still runs
+STILL_RUNNING = 3
+# the environment variable that marks each process of a detached run
+DETACHED = "SETUP_DETACHED_RUN"
+
+
+def wait_folder(tool):
+    return git_dir() / f"setup-{tool}-run"
+
+
+def nested():
+    """Whether this call runs in the foreground: inside a detached run, in a pipeline, or below another tool of the
+    setup that waits for it itself."""
+    import psutil
+
+    if os.environ.get(DETACHED) or os.environ.get("CI"):
+        return True
+    me = psutil.Process()
+    own = me.cmdline()[1:]
+    for process in me.parents():
+        try:
+            line = process.cmdline()
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        if line[1:] != own and any(flag == "-m" and module.startswith("tools.") for flag, module in zip(line, line[1:])):
+            return True
+    return False
+
+
+def detach(tool, args):
+    """Starts `python -m tools.<tool> <args>` as a run that outlives the shell call, then waits for it as `wait`
+    does."""
+    folder = wait_folder(tool)
+    holder = lock_state(folder / "run.txt", set())
+    if holder and not (folder / "exit.txt").exists():
+        fail(f"a run of python -m tools.{tool} in this worktree still runs, {holder}\ncall python -m tools.{tool} wait")
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("exit.txt", "output.txt", "run.txt"):
+        (folder / name).unlink(missing_ok=True)
+    if subprocess.run([sys.executable, "-m", "tools.test", "--launch", tool, *args], cwd=ROOT).returncode != 0:
+        fail(f"the run of python -m tools.{tool} did not start")
+    return wait_run(tool)
+
+
+def launch(tool, args):
+    """Starts the keeper of a detached run in its own process group and returns, so the keeper has no live parent that
+    the end of the shell call ends."""
+    folder = wait_folder(tool)
+    env = {**os.environ, DETACHED: "1", "PYTHONIOENCODING": "utf-8"}
+    command = [sys.executable, "-m", "tools.test", "--keep", tool, *args]
+    with open(folder / "output.txt", "wb") as output:
+        options = {"cwd": ROOT, "env": env, "stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
+        if os.name != "nt":
+            process = subprocess.Popen(command, start_new_session=True, **options)
+        else:
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+            try:
+                process = subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+            except PermissionError:
+                process = subprocess.Popen(command, creationflags=flags, **options)
+    write(folder / "run.txt", f"{process_key(process.pid)}\npython -m tools.{tool} {' '.join(args)}\n")
+    return 0
+
+
+def keep(tool, args):
+    """Runs the tool of a detached run and writes its exit code for `wait`."""
+    code = subprocess.run([sys.executable, "-m", f"tools.{tool}", *args], cwd=ROOT).returncode
+    write(wait_folder(tool) / "exit.txt", f"{code}\n")
+    return code
+
+
+def wait_run(tool, limit=WAIT_LIMIT, poll=WAIT_POLL, folder=None):
+    """Waits max `limit` seconds for the detached run of the tool in this worktree. Prints its output and returns its
+    exit code, or prints `still running` and returns `STILL_RUNNING`."""
+    folder = folder or wait_folder(tool)
+    start = time.monotonic()
+    while True:
+        if (folder / "exit.txt").exists():
+            print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
+            return int(read(folder / "exit.txt").strip())
+        if not (folder / "run.txt").exists():
+            fail(f"no run of python -m tools.{tool} in this worktree")
+        holder = lock_state(folder / "run.txt", set())
+        if holder is None:
+            print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
+            fail(f"the run of python -m tools.{tool} ended without an exit code")
+        if time.monotonic() - start >= limit:
+            print(f"still running: {holder}\ncall python -m tools.{tool} wait")
+            return STILL_RUNNING
+        time.sleep(poll)
+
+
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+NAME_PARTS = re.compile(r"[\s:./]+")
+
+
+def test_words(project):
+    """The words of the files in the test folders of each language and the parts of their paths, which name each test
+    without a build. None when no language names a test folder."""
+    words, found = set(project.get("feature_tests", {})), False
+    for language in project.get("language", []):
+        extensions = tuple(language.get("extensions", []))
+        for folder in language.get("tests", []):
+            for path in (ROOT / folder).rglob("*"):
+                if path.suffix in extensions and path.is_file():
+                    found = True
+                    words |= set(path.relative_to(ROOT).with_suffix("").parts)
+                    words |= set(WORD.findall(path.read_text(encoding="utf-8", errors="replace")))
+    return words if found else None
+
+
+def unknown_names(names, words, contains=False):
+    """The names that no test can have: a part of the name is no word of the test files, or no part of one with
+    `contains`."""
+    if words is None:
+        return []
+
+    def known(part):
+        return any(part in word for word in words) if contains else part in words
+
+    return [name for name in names if not all(known(part) for part in NAME_PARTS.split(name) if part)]
+
+
+def review_refusal(kind, names, args):
+    """The refusal of a run of a reviewer: it runs only named tests, never the suite or a command, and writes no
+    evidence."""
+    if "--step" in args or "--mutation" in args:
+        return "a review run writes no evidence and applies no patch: drop --step and --mutation"
+    if kind != "TEST" or not names:
+        return "a review run takes only named tests: the suite and a command run in the step or the plan close"
+    return None
 
 
 def worktree_target(path):
@@ -761,15 +949,107 @@ def worktree_cases():
             pass
     worktree = (agent_guard.main_root() / ".worktrees" / "M012-P021-sample").as_posix()
     for command, allowed in (
-        (f"python -m tools.test --worktree {worktree} route_save", True),
-        (f'python -m tools.test --worktree "{worktree}" "TEST route_save passes"', True),
-        (f"python -m tools.test --worktree {agent_guard.main_root().parent.as_posix()}/other route_save", False),
-        (f"python -m tools.test --worktree {worktree} route_save && git push", False),
+        (f"python -m tools.test --review --worktree {worktree} route_save", True),
+        (f'python -m tools.test --review --worktree "{worktree}" "TEST route_save passes"', True),
+        ("python -m tools.test --review wait", True),
+        (f"python -m tools.test --worktree {worktree} route_save", False),
+        (f"python -m tools.test --review --worktree {agent_guard.main_root().parent.as_posix()}/other route_save", False),
+        (f"python -m tools.test --review --worktree {worktree} route_save && git push", False),
     ):
         refusal = agent_guard.bash_refusal("reviewer", command)
         if (refusal is None) != allowed:
             errors.append(f"guard of the reviewer on '{command}': {refusal}")
-    return errors, 8
+    return errors, 10
+
+
+def name_cases():
+    """A bare name runs a command of the table, else a test, and a name of neither fails before any build. A review
+    run takes only named tests."""
+    errors = []
+    table = {"lint_selftest": "python -m tools.lint selftest"}
+    words = {"src", "app", "tests", "route_save", "agent"}
+    cases = [
+        ("a command name", kind_and_names(["lint_selftest"], table), ("COMMAND", ["lint_selftest"])),
+        ("a test name", kind_and_names(["route_save"], table), ("TEST", ["route_save"])),
+        ("a check line", kind_and_names(["TEST lint_selftest passes"], table), ("TEST", ["lint_selftest"])),
+        ("an unknown name", unknown_names(["route_save", "agent::route_save", "rout_sav"], words), ["rout_sav"]),
+        ("a part with --contains", unknown_names(["route_", "xyz"], words, contains=True), ["xyz"]),
+        ("no test folder", unknown_names(["rout_sav"], None), []),
+    ]
+    errors += [f"{title}: {found}, expected {wanted}" for title, found, wanted in cases if found != wanted]
+    try:
+        kind_and_names(["lint_selftest", "route_save"], table)
+        errors.append("a command name beside a test name must fail")
+    except Fail:
+        pass
+    review = [
+        ("a named rerun", ("TEST", ["route_save"]), [], False),
+        ("a full run", ("SUITE", []), [], True),
+        ("a command", ("COMMAND", ["lint_selftest"]), [], True),
+        ("a run with evidence", ("TEST", ["route_save"]), ["--step", "S01"], True),
+    ]
+    for title, (kind, names), args, refused in review:
+        if (review_refusal(kind, names, args) is not None) != refused:
+            errors.append(f"the review run of {title}: {review_refusal(kind, names, args)}")
+    return errors, len(cases) + 1 + len(review)
+
+
+def summary_cases():
+    """A run with one failure ends with its summary line and the failed test, read from a sample report."""
+    import tempfile
+
+    global rerun
+    errors = []
+    report = (
+        '<testsuites><testsuite name="crate"><testcase classname="crate" name="sample::one"/>'
+        '<testcase classname="crate" name="sample::two"><failure message="panicked at two">left: 1</failure></testcase>'
+        "</testsuite></testsuites>"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "junit.xml"
+        write(path, report)
+        cases = report_cases(path)
+    own, rerun = rerun, lambda case, project, plan: (RUNS - 1, ["two-again.log"])
+    try:
+        code, text, block = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
+    finally:
+        rerun = own
+    lines = (text + "\n" + end_lines(text, block)).split("\n")
+    wanted = ["summary: passed 1, failed 1, full output: sample.log", FAILED_HEADING, "- crate sample::two: fails each time, logs: sample.log two-again.log"]
+    if code != 1 or lines[-3:] != wanted:
+        errors.append(f"the end of a run with one failure: {lines[-3:]}, expected {wanted}")
+    if end_lines("passed 2\nran 2: a, b", []) != "summary: passed 2":
+        errors.append(f"the end of a passed run: {end_lines('passed 2', [])}")
+    return errors, 2
+
+
+def wait_cases():
+    """`wait` prints `still running` for an active run and the output and the exit code of an ended run."""
+    import contextlib
+    import io
+    import tempfile
+
+    errors = []
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            write(folder / "run.txt", f"{process_key(other.pid)}\npython -m tools.sample build\n")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = wait_run("sample", limit=0.3, poll=0.1, folder=folder)
+            if code != STILL_RUNNING or "still running: process" not in printed.getvalue() or "python -m tools.sample wait" not in printed.getvalue():
+                errors.append(f"the wait for an active run: {code} {printed.getvalue()}")
+            write(folder / "output.txt", "passed 2\nexit: 0\n")
+            write(folder / "exit.txt", "0\n")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = wait_run("sample", limit=0.3, poll=0.1, folder=folder)
+            if code != 0 or printed.getvalue() != "passed 2\nexit: 0\n":
+                errors.append(f"the wait for an ended run: {code} {printed.getvalue()!r}")
+        finally:
+            end_tree(other.pid)
+    return errors, 2
 
 
 def failure_cases():
@@ -840,6 +1120,28 @@ def demand_cases():
     wanted = [f"11 {(worktree / 'target/debug/deps/fight-0a1b.exe').as_posix()}", f"12 {(home / 'target/debug/deps/agent-2c3d.exe').as_posix()}", f"15 {(worktree / 'target/release/app.exe').as_posix()}"]
     if found != wanted:
         errors.append(f"the test processes of each worktree: {found}, expected {wanted}")
+    rules = [{"program": "make", "label": "build"}, {"program": "modeler", "label": "bake", "flags": ["--background", "-b"], "root_variable": "BAKE_ROOT"}]
+    make, modeler = ["C:/tools/make.exe", "app"], ["C:/Modeler/modeler.exe", "--background", "--python", "bake.py"]
+    builds = [
+        (21, "make.exe", str(worktree), make, None),
+        (22, "make.exe", str(worktree), make, None),
+        (23, "make.exe", str(home / "lib"), ["make", "check"], None),
+        (24, "make.exe", str(home), make, None),
+        (25, "modeler.exe", str(home), modeler, {"BAKE_ROOT": str(worktree)}),
+        (26, "modeler.exe", str(other), ["C:/Modeler/modeler.exe"], None),
+        (27, "python.exe", str(worktree), ["python", "-m", "tools.timing"], None),
+        (28, "modeler.exe", str(other), modeler, None),
+        (29, "cc.exe", str(worktree), ["cc", "main.c"], None),
+    ]
+    found = build_lines(builds, [home, worktree], {24}, rules)
+    wanted = [
+        f"21 build in {worktree.as_posix()} (make app)",
+        f"23 build in {home.as_posix()} (make check)",
+        f"25 bake in {worktree.as_posix()} (modeler --background --python bake.py)",
+        "28 bake outside the worktrees (modeler --background --python bake.py)",
+    ]
+    if found != wanted:
+        errors.append(f"the builds and bakes of each worktree: {found}, expected {wanted}")
     head = git("rev-parse", "--short=12", "HEAD")
     sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
     for line in (f"- manual passed S01 perf_scene {head} 2026-12-02", f"- on demand passed S02 perf_scene {head} 2026-12-02"):
@@ -857,7 +1159,7 @@ def demand_cases():
     ]
     if found != wanted:
         errors.append(f"the gate of the on-demand lines without a current pass: {found}, expected {wanted}")
-    return errors, 7
+    return errors, 8
 
 
 def spike_cases():
@@ -939,7 +1241,7 @@ def slot_cases():
 
 def selftest():
     errors, count = [], 0
-    for cases in (worktree_cases, failure_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases):
+    for cases in (worktree_cases, name_cases, failure_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases):
         found, number = cases()
         errors += found
         count += number
@@ -948,11 +1250,13 @@ def selftest():
     print(f"test selftest passed: {count} checks")
 
 
-def kind_and_names(args):
-    """The kind of a run and its names. A check line of a plan gives its kind; a bare name is a test."""
+def kind_and_names(args, table=None):
+    """The kind of a run and its names. A check line of a plan gives its kind; a bare name is a command of the
+    command table, else a test."""
     if not args:
         return "SUITE", []
-    checks = [parse_check(arg) or ("TEST", arg) for arg in args]
+    table = command_table() if table is None else table
+    checks = [parse_check(arg) or ("COMMAND" if arg in table else "TEST", arg) for arg in args]
     if any(kind == "MANUAL" for kind, _ in checks):
         fail("a MANUAL check runs through the step gate or the plan close, not through the test tool")
     if any(kind == "COMMAND" for kind, _ in checks):
@@ -966,14 +1270,33 @@ def run(args):
     if args == ["--selftest"]:
         selftest()
         return 0
-    worktree = take_option(args, "--worktree")
+    if args[:1] == ["--launch"]:
+        return launch(args[1], args[2:])
+    if args[:1] == ["--keep"]:
+        return keep(args[1], args[2:])
+    review = "--review" in args
+    args = [arg for arg in args if arg != "--review"]
+    rest = list(args)
+    worktree = take_option(rest, "--worktree")
+    if rest == ["wait"]:
+        return wait_run("test")
+    if review:
+        refusal = review_refusal(*kind_and_names([arg for arg in rest if arg not in ("--fails", "--contains")]), rest)
+        if refusal:
+            fail(refusal + "\n" + USAGE)
+    if not nested():
+        return detach("test", [*(["--review"] if review else []), *args])
     if worktree is not None:
-        return run_in_worktree(worktree, args)
+        return run_in_worktree(worktree, [*(["--review"] if review else []), *rest])
+    args = rest
     step_id = take_option(args, "--step")
     patch = take_option(args, "--mutation")
     must_fail = "--fails" in args or patch is not None
     contains = "--contains" in args
     kind, names = kind_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
+    unknown = unknown_names(names, test_words(load_project()), contains) if kind == "TEST" else []
+    if unknown:
+        fail(f"no command and no test has the name {', '.join(unknown)}; this run built nothing\n" + USAGE)
     if must_fail and (kind != "TEST" or len(names) != 1):
         fail("a run that must fail takes one test\n" + USAGE)
     if must_fail and not load_project().get("test_report"):

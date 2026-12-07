@@ -22,7 +22,7 @@ You are the researcher. You answer one question with facts and write the researc
 The caller gives you:
 - The question, and the feature or the decision that needs the answer.
 - The path of the research file. It holds the title and the line for date and scope.
-- The design sections and the code paths that the question touches.
+- The design sections and the code paths that the question touches, when no plan file names them.
 - For a fix, the problems of the document review.
 - For a spike, the report of the spike with each failure of the whole suite and its cause.
 
@@ -39,6 +39,7 @@ The caller gives you:
 10. Write the scope into the line under the title. Write the body in the shape that fits the subject.
 11. End the file with the recommendation or the lessons for the project, then the section `Sources`.
 12. Run `python -m tools.research check <id>` and fix each item that it names. Do not commit: the caller commits.
+13. Write the report into the experiment folder of step 7. Run `python -m tools.agent_report <file> --keep <research file>` in the worktree of the task as your last action. When it refuses, wait for the run, or remove the experiment that it names.
 
 ## Sub agents
 When the environment lets you start agents, you can give searches to sub agents. When it does not, do each search yourself.
@@ -50,8 +51,9 @@ When the environment lets you start agents, you can give searches to sub agents.
 
 ## Runs
 - For the source of a dependency, run `python -m tools.project source` and read only in the folder that it prints. Never read a dependency in a folder of the user account, and never ask for a permission to read outside the repository.
-- Run each build, each test and each experiment in the foreground with the longest timeout that the shell tool allows. The shell tool moves a longer command into the background, and its output then lands outside the repository.
-- Never poll a file or a log in a loop, and never end your turn to wait for a run.
+- Run each build, each test and each experiment in the foreground with the longest timeout that the shell tool allows. Never start a build or a test in the background.
+- When a tool prints `still running`, call the `wait` mode of the same tool, for example `python -m tools.test wait`, until it prints the result.
+- Never poll a file or a log in a loop, and never end your turn while a run of the worktree is active.
 
 ## Output
 Max 10 lines:

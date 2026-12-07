@@ -8,7 +8,7 @@ The rules of a bug row are in `docs/DOCS_CONVENTIONS.md`, section Bugs.
 
 ## Procedure
 1. Work in the main repository. Run `python -m tools.progress status`. When no milestone is open, run `milestone-create` for a milestone with bugs only.
-2. Write the bug text. It names what the user sees. Never write a fix into the bug text.
+2. Write the bug text. It names what the user sees. Never write a fix into the bug text. Check it with `python -m tools.docs_lint text "<text>" --kind bug`.
 3. Find the feature that the bug belongs to in the milestone files. Leave the feature empty when no feature matches.
 4. Set the source: `user`, or the plan id and the problem id of the review.
 5. Set the cause with its source: `user <cause>` when the user names it, `<research id> <cause>` when a research file names it. Leave it empty when nobody knows the cause.

@@ -30,7 +30,12 @@ ASK_RULES = [
     "Bash(*from tools.*)",
     "Bash(*from tools import*)",
 ]
-EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse"}
+EVENTS = {
+    "session_start": "SessionStart",
+    "pre_tool_use": "PreToolUse",
+    "post_tool_use": "PostToolUse",
+    "subagent_stop": "SubagentStop",
+}
 
 
 def command_hook(command, timeout=None):

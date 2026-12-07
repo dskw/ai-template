@@ -5,7 +5,23 @@ import tempfile
 from pathlib import Path
 
 from tools import build_wiki_bundle, rule_ids
-from tools._lib import DOCS, PROJECT_FILE, ROOT, any_match, fail, load_project, main, read, read_table, run as shell, tree_files, write
+from tools._lib import (
+    DOCS,
+    PROJECT_FILE,
+    ROOT,
+    TEXT_LIMITS,
+    any_match,
+    fail,
+    load_project,
+    main,
+    read,
+    read_table,
+    run as shell,
+    take_option,
+    text_errors,
+    tree_files,
+    write,
+)
 
 SCOPE = ["docs/**/*.md", "AGENTS.md", ".agents/**/*.md", "CHANGELOG.md"]
 AGNOSTIC = [".agents/skills/**", ".agents/agents/**"]
@@ -126,8 +142,44 @@ VALUE_CASES = [
 ]
 
 
+TEXT_USAGE = f'usage: python -m tools.docs_lint text "<text>" --kind <{"|".join(TEXT_LIMITS)}>'
+
+
+def sample_text(count):
+    return " ".join(f"word{number}" for number in range(count))
+
+
+def text_cases():
+    """Per kind a text at its upper limit, which passes, and one with one word more, which fails. A text of several
+    sentences passes as a sentence when each sentence keeps the limit."""
+    cases = []
+    for kind, (_, high) in TEXT_LIMITS.items():
+        cases.append((f"{kind} at the limit", kind, sample_text(high), 0))
+        cases.append((f"{kind} over the limit", kind, sample_text(high + 1), 1))
+    high = TEXT_LIMITS["sentence"][1]
+    cases.append(("two sentences at the limit", "sentence", f"{sample_text(high)}. {sample_text(high)}.", 0))
+    cases.append(("an empty step text", "step", "", 1))
+    cases.append(("a step text with a pipe", "step", "Save the route | load it", 1))
+    return cases
+
+
+def check_text(args):
+    kind = take_option(args, "--kind")
+    if kind not in TEXT_LIMITS or len(args) != 1:
+        fail(TEXT_USAGE)
+    found = text_errors(args[0], kind)
+    if found:
+        fail("\n".join(found))
+    print("ok")
+
+
 def selftest():
     errors = []
+    cases = text_cases()
+    for title, kind, text, wanted in cases:
+        found = text_errors(text, kind)
+        if len(found) != wanted:
+            errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
     with tempfile.TemporaryDirectory() as folder:
         for index, (title, line, wanted) in enumerate(RECORD_CASES):
             path = Path(folder) / f"case{index}.md"
@@ -141,12 +193,14 @@ def selftest():
             errors.append(f"{title}: {len(found)} warnings, expected {wanted}: {found}")
     if errors:
         fail("docs_lint selftest failed:\n" + "\n".join(errors))
-    print(f"docs_lint selftest passed: {len(RECORD_CASES)} record checks, {len(VALUE_CASES)} wiki value checks")
+    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES)} record checks, {len(VALUE_CASES)} wiki value checks")
 
 
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    if args[:1] == ["text"]:
+        return check_text(args[1:])
     errors, warnings = lint(args or None)
     for line in warnings:
         print(f"warning: {line}")

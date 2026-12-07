@@ -5,7 +5,7 @@ description: Writes a milestone file with goal, features, acceptance checks and 
 # milestone-create
 
 The format and the rules of a milestone file are in `docs/DOCS_CONVENTIONS.md`, section Milestone file.
-An agent task holds the goal and its sources, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
+An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when the project is not initialized.
@@ -14,7 +14,7 @@ An agent task holds the goal and its sources, with no implementation step and no
 4. A draft can stand beside the open milestone and beside other drafts. A feature of the draft can build on a feature of the open milestone or of an earlier draft. Its text names that feature with the milestone id.
 5. Read `docs/design/`, `docs/DEPENDENCIES.md` and the user request.
 6. Write the `Goal`, the feature rows and the `Out of scope` list into the draft file.
-7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`.
+7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`. Check each feature text with `python -m tools.docs_lint text "<text>" --kind feature`.
    A feature that another feature needs stands above it in the table. The text of the dependent feature names it.
 8. Ask the user for each acceptance that `docs/design/` does not give. A feature without acceptance does not pass.
 9. Tell the user each feature that meets a trigger of the section Research of `plan-create`, as `needs research`.

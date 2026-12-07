@@ -115,6 +115,14 @@ def project_binding():
     return binding(project)
 
 
+def scope(commit):
+    """The scope text of the diff since the commit: the touched trust boundaries, or that no security review runs."""
+    table = project_binding()
+    extensions = [extension for entry in load_project().get("language", []) for extension in entry.get("extensions", [])]
+    files = git("diff", "--name-only", commit).splitlines()
+    return scope_text(table, files, changed_lines(git("diff", "-U0", commit), extensions))
+
+
 SAMPLE = {
     "audit": "python -c \"pass\"",
     "manifests": ["deps.lock", "**/deps.toml"],
@@ -160,10 +168,7 @@ def run(args):
     if args == ["selftest"]:
         return selftest()
     if len(args) == 2 and args[0] == "scope":
-        table = project_binding()
-        extensions = [extension for entry in load_project().get("language", []) for extension in entry.get("extensions", [])]
-        files = git("diff", "--name-only", args[1]).splitlines()
-        print(scope_text(table, files, changed_lines(git("diff", "-U0", args[1]), extensions)))
+        print(scope(args[1]))
     elif args == ["audit"]:
         table = project_binding()
         if "audit" not in table:

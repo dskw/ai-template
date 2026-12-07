@@ -79,6 +79,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m tools.agent_report background",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -99,6 +109,28 @@
             "type": "command",
             "command": "python -m tools.post_write",
             "timeout": 300
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m tools.audit record",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m tools.agent_report stop",
+            "timeout": 60
           }
         ]
       }

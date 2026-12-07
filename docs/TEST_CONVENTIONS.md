@@ -36,7 +36,7 @@ Each rule has an id. A review problem names the id.
 
 | ID | Rule |
 |---|---|
-| T300 | Run tests with `python -m tools.test <name> [<name> ...]`, in one call for all names. Run a check line of the plan as it stands, for example `python -m tools.test "COMMAND <name> passes"`. Run the suite with `python -m tools.test`. |
+| T300 | Run tests with `python -m tools.test <name> [<name> ...]`, in one call for all names. Run a check line of the plan as it stands, for example `python -m tools.test "COMMAND <name> passes"`. Run the suite with `python -m tools.test`. A bare name of a command of `tools/project.toml` runs that command. A name that is neither a command nor a test fails before any build. |
 | T301 | A test name matches one whole part of the name of a test. `--contains` runs each test whose name contains it. The output names each test that ran. |
 | T302 | The tool runs a failed test three more times alone. `fails each time` names a steady defect, `fails in n of 4 runs` a test without a fixed result. Both fail the gate. A run with more than five failed tests runs none again, because so many failures share a cause. Never run a failed test again by hand to make a gate pass. |
 | T303 | Run the test of a step with `--step <step>`. The tool writes the evidence file. |
@@ -47,6 +47,8 @@ Each rule has an id. A review problem names the id.
 | T308 | A test takes no fixed resource of the machine, for example a fixed port or a fixed file outside its own folder. It passes while other tests run. |
 | T309 | The configuration of the test runner ends a test after the per-test timeout. `python -m tools.test` ends a run after `test_run_limit` seconds and reports the hang. |
 | T310 | A failure of the whole suite at the milestone close is a bug. Run `bug-report` for it and fix it in a fix plan before the close. |
+| T311 | A call of `python -m tools.test` waits max nine minutes. Then it prints `still running` and the run goes on. Call `python -m tools.test wait` in the foreground until it prints the result. The last lines of each run are the line `summary:` and the failed tests. |
+| T312 | A reviewer reruns only named tests with `--review`. The tool refuses the suite and a command with that flag. |
 
 ## Test selection
 ```mermaid
