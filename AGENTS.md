@@ -8,6 +8,7 @@ Not initialized. Run the `project-init` skill. The design documents are in `docs
 - `docs/TEST_CONVENTIONS.md`: read it before you write, change or review a test.
 - `docs/DOCS_CONVENTIONS.md`: read it before you write a document, run a skill or change the setup.
 - `docs/REVIEW.md`: read it before you review a change or change a protected path.
+- `docs/PROJECT_RULES.md`: read it with the conventions. It holds the rules and the review patterns of this project.
 - `docs/DEPENDENCIES.md`: read it before you write a plan or implement a step.
 - `docs/ai-setup-adjustments.md`: add a finding when the AI setup causes a problem. Keep it independent of the project.
 

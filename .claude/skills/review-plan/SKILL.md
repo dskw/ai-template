@@ -4,7 +4,7 @@ description: Runs the reviewer agent on the whole plan in its worktree, adds fix
 ---
 # review-plan
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, section Plan close. The problem format is in `docs/REVIEW.md`.
+The rules are in `docs/DOCS_CONVENTIONS.md`, section Plan close. The problem format is in `docs/REVIEW.md`, the project rules in `docs/PROJECT_RULES.md`.
 
 ## Procedure
 1. Run `python -m tools.plan_close reviewed` in the worktree of the plan. It prints the review round. When each fix since the last round changes only documents, it opens no round. Then read the changed lines yourself and write `confirmed` or `re-raised <trigger>` with `check-problem`. In round 1 it first runs the whole suite and each `COMMAND` check of the plan verification, and prints each failing test. It prints the tier of the round, the `Plan created:` commit as the start commit, the evidence folder and the dependency sources. In round 1 it also prints the security scope of that commit. Take these values from that output.

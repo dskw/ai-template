@@ -137,3 +137,4 @@ Prepare these writes. Do not write a file before the confirmation.
     The page map has one row per page of the default groups and one row per planned page of each group of question 12.
 13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
 14. One page per row of the page map with its headings, and `docs/wiki/_sidebar.md` with each page under its group.
+15. `docs/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table.

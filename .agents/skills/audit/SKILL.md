@@ -4,7 +4,7 @@ description: Reviews each source file of the project with reviewer agents in bat
 ---
 # audit
 
-The problem format and the audit review are in `docs/REVIEW.md`. The bindings of the audit are in `[audit]` of `tools/project.toml`.
+The problem format and the audit review are in `docs/REVIEW.md`, the project patterns in `docs/PROJECT_RULES.md`. The bindings of the audit are in `[audit]` of `tools/project.toml`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop in the worktree of a plan.

@@ -18,6 +18,7 @@ from tools._lib import (
     active_plans,
     all_steps,
     approval_errors,
+    close_setup_errors,
     ask,
     branch,
     changed_since,
@@ -314,16 +315,21 @@ def tuning():
     plan, milestone, problems = context()
     active = [other for other in plans() if other["meta"]["status"] != "draft"]
     rows = {other["id"]: Problems(other).rows for other in active if other["meta"]["milestone"] == milestone["id"]}
-    for topic, ids in sorted(repeated_topics(rows).items()):
-        print(f"tune topic {topic}: Important in {' '.join(sorted(ids))}. First weigh a change of a present rule, then a row of docs/REVIEW.md, a dependency or a research on the cause")
+    lines = [
+        f"tune topic {topic}: Important in {' '.join(sorted(ids))}. First weigh a change of a present rule, then a review pattern, a dependency or a research on the cause"
+        for topic, ids in sorted(repeated_topics(rows).items())
+    ]
     for rule in closed_rules([row for other in active for row in Problems(other).rows]):
-        print(f"tune {rule}: closed as wrong or intentional twice and confirmed. Remove the failure pattern from docs/REVIEW.md, or add the intent to a conventions file")
+        lines.append(f"tune {rule}: closed as wrong or intentional twice and confirmed. Remove the pattern, or add the intent to a rule")
     if plan["field"] == "bugs":
         states = {f"{m['id']}-{row['ID']}": row["State"] for m in milestones() for row in m["features"]}
         for row in milestone["bugs"]:
             feature = row["Feature"] if "-" in row["Feature"] else f"{milestone['id']}-{row['Feature']}"
             if row["ID"] in plan["ids"] and row["Source"] == "user" and states.get(feature) == "done":
-                print(f"tune {row['ID']}: add one line to docs/REVIEW.md that describes the failure '{row['Bug']}'")
+                lines.append(f"tune {row['ID']}: add one review pattern that describes the failure '{row['Bug']}'")
+    if lines:
+        lines.append("A project topic gets a line in docs/PROJECT_RULES.md with the approval of the user. A general topic becomes a finding in docs/ai-setup-adjustments.md")
+    print("\n".join(lines))
     problems.record("tuning done")
     problems.save()
     commit(f"Tuning done: {plan['id']}", [problems.path], verify=False)
@@ -637,6 +643,7 @@ def gate(plan, milestone, problems):
     if not problems.last(("tuning done",)):
         errors.append("problems.md is not processed, run python -m tools.plan_close tuning")
     errors += extension_errors(plan)
+    errors += close_setup_errors(base)
     errors += approval_errors(plan, problems, "close", base)
     errors += [f"memory lint: {error}" for error in memory_lint.errors(strict=True)]
     errors += progress.check_errors()
@@ -911,6 +918,28 @@ def stop_cases():
     return errors, 2
 
 
+def setup_cases():
+    """The plan gate after the merge refuses a changed setup path, committed or not, and passes an approval path."""
+    config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        root = Path(folder)
+        for name in ("tools/a.py", "docs/PROJECT_RULES.md"):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("start\n", encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "Plan merged: M001-P001"]):
+            shell(["git", *config, *args], cwd=root)
+        base = shell(["git", "rev-parse", "HEAD"], cwd=root)[1].strip()
+        (root / "docs" / "PROJECT_RULES.md").write_text("tuning\n", encoding="utf-8")
+        passed = close_setup_errors(base, root)
+        (root / "tools" / "a.py").write_text("change\n", encoding="utf-8")
+        (root / "AGENTS.md").write_text("new\n", encoding="utf-8")
+        refused = close_setup_errors(base, root)
+    errors = [] if not passed else [f"an approval path after the merge is no setup change: {passed}"]
+    if len(refused) != 1 or "tools/a.py" not in refused[0] or "AGENTS.md" not in refused[0] or "PROJECT_RULES" in refused[0]:
+        errors.append(f"a setup path after the merge must refuse the plan gate: {refused}")
+    return errors, 2
+
+
 def selftest():
     """A plan merge after a move of the milestone branch syncs the plan branch, and a sync with a conflict stops it.
     The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree. A plan
@@ -928,6 +957,9 @@ def selftest():
     errors += found
     inputs += count
     found, count = bug_cases()
+    errors += found
+    inputs += count
+    found, count = setup_cases()
     errors += found
     inputs += count
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

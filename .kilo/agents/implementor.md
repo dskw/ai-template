@@ -29,7 +29,7 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Read `docs/CODE_CONVENTIONS.md`, `docs/TEST_CONVENTIONS.md` and the step row in `plan.md` of the plan folder. Read the rows of `docs/DEPENDENCIES.md` that the step names.
+3. Read `docs/CODE_CONVENTIONS.md`, `docs/TEST_CONVENTIONS.md`, `docs/PROJECT_RULES.md` and the step row in `plan.md` of the plan folder. Read the rows of `docs/DEPENDENCIES.md` that the step names.
 4. Read the design sections that the plan names for the step, and the code that the step touches. Before the first write, find each place that the change reaches: callers, tests, fixtures, bindings and data files.
 5. Do the `Action` of each dependency row of the step. The step can meet the trigger of a row that it does not name. Then do the action of that row too and name the row in your notes.
 6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Do not implement a need that the step text does not cover: add a row to `extensions.md` of the plan instead.

@@ -4,7 +4,7 @@ description: Runs the reviewer agent on the step in progress and writes the post
 ---
 # review-step
 
-The problem format is in `docs/REVIEW.md`. The file format is in `docs/DOCS_CONVENTIONS.md`, section Problems file.
+The problem format is in `docs/REVIEW.md`, the project rules in `docs/PROJECT_RULES.md`. The file format is in `docs/DOCS_CONVENTIONS.md`, section Problems file.
 
 ## Procedure
 1. Run `python -m tools.step_close review <step>`. It prints the review round. It opens a further round after a round that posted an `Important` problem or re-raised a problem. When each fix since the last round changes only documents, it opens no round. Then read the changed lines yourself and write `confirmed` or `re-raised <trigger>` with `check-problem`. It prints the tier of the round, the start commit, the evidence file and the dependency sources. In round 1 it also prints the security scope of the start commit.

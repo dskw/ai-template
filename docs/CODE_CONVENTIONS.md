@@ -88,7 +88,4 @@ flowchart TD
 |---|---|---|---|---|---|
 
 ## Project rules
-The rules of the project start at C300.
-
-| ID | Rule |
-|---|---|
+The code rules of the project are in `docs/PROJECT_RULES.md`.

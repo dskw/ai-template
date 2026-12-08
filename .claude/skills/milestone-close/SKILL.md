@@ -4,7 +4,7 @@ description: Runs the acceptance checks of the open milestone and closes it, or 
 ---
 # milestone-close
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, sections Milestone close and Gates.
+The rules are in `docs/DOCS_CONVENTIONS.md`, sections Milestone close and Gates, the project rules in `docs/PROJECT_RULES.md`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.

@@ -1177,6 +1177,20 @@ def setup_errors(base, cwd=None):
     return [f"a plan never changes a setup path ({' '.join(touched)}): undo the change and add a row with the prefix Setup: to extensions.md"]
 
 
+def close_setup_errors(base, cwd=None):
+    """The refusal of the setup paths that changed since the `Plan merged:` commit `base`, committed or not."""
+    names = set()
+    for args in (["diff", "--name-only", base], ["ls-files", "-o", "--exclude-standard"]):
+        code, output = run(["git", *args], cwd=cwd)
+        if code != 0:
+            fail(f"git {' '.join(args)} failed:\n{output.strip()}")
+        names |= set(output.splitlines())
+    touched = setup_changes(sorted(names))
+    if not touched:
+        return []
+    return [f"a setup path changed after the merge of the plan ({' '.join(touched)}): revert it, a setup change goes through a finding in docs/ai-setup-adjustments.md"]
+
+
 def approval_errors(plan, problems, target, base):
     touched = protected_changes(target, base)
     if not touched:

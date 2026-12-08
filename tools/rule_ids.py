@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 
 from tools._lib import ROOT, any_match, fail, main, split_row, tree_files
 
-RULE_FILES = ["docs/*_CONVENTIONS.md", "docs/design/**/*.md"]
+RULE_FILES = ["docs/*_CONVENTIONS.md", "docs/PROJECT_RULES.md", "docs/design/**/*.md"]
 RULE_ID = r"[A-Z]+-?\d+[a-z]?"
 ID_PARTS = re.compile(r"^([A-Z]+)-?(\d+)([a-z]?)$")
 ID_LIST = rf"{RULE_ID}(?:(?:, and |, | and | to ){RULE_ID})*"

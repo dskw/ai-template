@@ -15,7 +15,7 @@ The writing rules follow ASD-STE100, Simplified Technical English.
 | D006 | Use the technical names of the project: class names, tool names and protocol names. |
 | D007 | A code identifier follows the naming rules of its language, not these rules. |
 | D008 | A document shows a procedure with a Mermaid diagram. A diagram shows one procedure with its decision points. |
-| D009 | A conventions file states rules only. Each rule has an id. An id is unique in the rule tables of the conventions files and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
+| D009 | A conventions file states rules only. Each rule has an id. An id is unique in the rule tables of the conventions files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 
 `python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/` and checks the Mermaid blocks. Passive voice is a warning. `python -m tools.docs_lint text` checks a record text against its word limit before a tool writes it. The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips the adjustments document, each extensions file and each problems file.
@@ -53,6 +53,7 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/TEST_CONVENTIONS.md                      (how to test)
 /docs/DOCS_CONVENTIONS.md                      (how to plan, record and write, and the AI setup)
 /docs/REVIEW.md                                (reviewer instructions)
+/docs/PROJECT_RULES.md                         (rules and review patterns of the project)
 /docs/ai-setup-adjustments.md                  (findings about the AI setup and the instructions to apply them)
 /docs/DEPENDENCIES.md                          (structural dependencies of the project, written by tools.dependency)
 /docs/setup-sizes.md                           (size records of the setup, written by tools.check sizes --record)
@@ -511,12 +512,12 @@ flowchart TD
 | ID | Rule |
 |---|---|
 | D1200 | The implementor owns the tuning. Run `python -m tools.plan_close tuning` in the main repository after the merge. |
-| D1201 | The tuning prints a topic only when three plans or more of the open milestone hold it as an `Important` problem. For such a topic, first weigh a change of a present rule. Then weigh a row of the failure patterns of `REVIEW.md`, a dependency or a research on the cause. A refactor feature is a possible result of that research. |
-| D1202 | A rule id closed as `wrong` or `intentional` twice and confirmed: remove the pattern from `REVIEW.md`, or add the intent to a conventions file. |
-| D1204 | A bug with the source `user` in a `done` feature: add one line to the failure patterns of `REVIEW.md`. |
+| D1201 | The tuning prints a topic only when three plans or more of the open milestone hold it as an `Important` problem. For such a topic, first weigh a change of a present rule. Then weigh a review pattern under D1206, a dependency or a research on the cause. A refactor feature is a possible result of that research. |
+| D1202 | A rule id closed as `wrong` or `intentional` twice and confirmed: remove the pattern, or add the intent to a rule, under D1206. |
+| D1204 | A bug with the source `user` in a `done` feature: add one review pattern under D1206. |
 | D1205 | Show the tuning changes to the user with the extension decisions. Apply them after the user agrees. |
-| D1206 | The tuning adds a line to `REVIEW.md`, a conventions file or the blocklist. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
-| D1207 | `REVIEW.md` holds no content of the project, such as its entities or its mechanics, outside its section `Project patterns`. A tuning line for a project topic goes into that section, into a dependency, or nowhere. |
+| D1206 | The tuning adds a line for a project topic to `PROJECT_RULES.md` with the approval of the user. A general topic, also a blocklist word, becomes a finding in `ai-setup-adjustments.md`. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
+| D1207 | `REVIEW.md` and the conventions files hold no content of the project, such as its entities or its mechanics, outside the tables of `project-init`. `PROJECT_RULES.md` holds it. A tuning line for a project topic goes into that file, into a dependency, or nowhere. |
 
 ## Milestone close
 | ID | Rule |
@@ -537,7 +538,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 |---|---|---|
 | Step | `step_close close` | The milestone tables hold the id of the step. A review exists. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
 | Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When the plan changed product code against the milestone branch, its newest own commit is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
-| Plan | `plan_close` | The work tree is clean. No source or test file changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
+| Plan | `plan_close` | The work tree is clean. No source or test file and no setup path changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
 | Milestone | `milestone_close` | A milestone review record exists. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
 
 | ID | Rule |

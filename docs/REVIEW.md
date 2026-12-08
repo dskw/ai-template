@@ -139,6 +139,7 @@ A change to one of these paths needs an approval record of the user. A path of t
 |---|
 | tools/project.toml |
 | docs/DEPENDENCIES.md |
+| docs/PROJECT_RULES.md |
 | DEPLOYMENT.md |
 
 ## Skip paths
@@ -157,7 +158,4 @@ The reviewer skips these generated files.
 | docs/wiki/index.html |
 
 ## Project patterns
-The failure patterns of the project. The reviewer checks them like the failure patterns. The template of the setup keeps this table empty.
-
-| Pattern |
-|---|
+The review patterns of the project are in `docs/PROJECT_RULES.md`. The reviewer checks them like the failure patterns.

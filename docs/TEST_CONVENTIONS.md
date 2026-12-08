@@ -67,6 +67,9 @@ flowchart TD
     algorithm -->|no| done[No more tests]
 ```
 
+## Project rules
+The test rules of the project are in `docs/PROJECT_RULES.md`.
+
 ## Test runner
 `project-init` writes this table.
 
