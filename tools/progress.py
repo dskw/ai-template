@@ -1,5 +1,7 @@
 import copy
 import re
+import tempfile
+from pathlib import Path
 
 from tools import project, test
 from tools._lib import (
@@ -15,6 +17,7 @@ from tools._lib import (
     PROGRESS_HEADER,
     RESEARCH_ID,
     STEP_HEADER,
+    RECORD_WORDS,
     TEXT_LIMITS,
     Fail,
     FEATURE_TYPES,
@@ -53,6 +56,7 @@ from tools._lib import (
     required_steps,
     run as shell,
     save_milestone,
+    stopped_ids,
     table_lines,
     take_option,
     today,
@@ -244,7 +248,8 @@ def status():
         record = problems.last(("plan blocked",))
         print(f"blocked plan: open problems {' '.join(record['ids']) if record else ''}")
     if plan["meta"]["status"] == "in progress":
-        step_id = next_step(plan, milestone)
+        # a stopped plan goes to its close with its complete steps
+        step_id = None if stopped_ids(problems) else next_step(plan, milestone)
         if step_id:
             step = next(step for step in all_steps(plan) if step["Step"] == step_id)
             print(f"next step {step_id} {step['Feature']}: {step['Text']}")
@@ -298,13 +303,13 @@ def open_status(milestone, found):
 
 
 FILLED, EMPTY = "\u25b0", "\u25b1"
-FEATURE_MARKS = {"done": "\u25a0", "in progress": "\u25e7", "open": "\u25a1", "dropped": "\u00d7", "migrated": "\u2192"}
+FEATURE_MARKS = {"done": "\u25fc", "in progress": "\u25e9", "open": "\u25a2", "dropped": "\u2612", "migrated": "\u2317"}
 
 
 def feature_lines(features):
     marks = "".join(FEATURE_MARKS[row["State"]] for row in sorted(features, key=lambda row: row["ID"]))
     legend = " ".join(f"{mark} {state}" for state, mark in FEATURE_MARKS.items())
-    return [f"Features: {marks}", legend]
+    return ["Features:", marks, legend]
 
 
 def branch_text(plan, name):
@@ -328,33 +333,48 @@ def branch_state(plan):
     }
 
 
-def plan_percent(plan, milestone):
-    """The share of finished steps: a complete step and a step of a dropped item count as finished."""
+def plan_steps(plan, milestone):
+    """The count of finished steps and of all steps: a complete step and a step of a dropped item count as finished."""
     plan = branch_state(plan)
     steps = [step["Step"] for step in all_steps(plan)]
-    if not steps:
-        return 0
     required = {step["Step"] for step in required_steps(plan, milestone)}
     complete = {row["Step"] for row in plan["progress"] if row["State"] == "complete"}
     finished = [step for step in steps if step not in required or step in complete]
-    return 100 * len(finished) // len(steps)
+    return len(finished), len(steps)
 
 
-def overview():
+def plan_line(name, finished, total, closed):
+    """One plan line: the percentage of finished steps, padded to the width of 100%, one bar cell per step and the closed mark."""
+    percent = 100 * finished // total if total else 0
+    mark = " (closed)" if closed else ""
+    return f"{name}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
+
+
+OVERVIEW = MILESTONES / "tmp" / "overview.md"
+
+
+def overview(to_file=False):
+    """Prints the overview, or with `--file` writes it into the temporary folder of the milestones and prints the path."""
     milestone = open_milestone()
     if not milestone:
         print("no open milestone")
         return
-    print(f"Current Milestone: {milestone['id']}")
-    for line in feature_lines(milestone["features"]):
-        print(line)
+    lines = [f"Current Milestone: {milestone['id']}", *feature_lines(milestone["features"])]
     for plan in plans():
         if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
             continue
-        percent = plan_percent(plan, milestone)
-        cells = percent // 10
-        mark = " (closed)" if plan["meta"]["status"] == "closed" else ""
-        print(f"{plan['id'].split('-')[1]}: {FILLED * cells}{EMPTY * (10 - cells)} {percent}%{mark}")
+        finished, total = plan_steps(plan, milestone)
+        lines.append(plan_line(plan["id"].split("-")[1], finished, total, plan["meta"]["status"] == "closed"))
+    if to_file:
+        write_overview(lines, OVERVIEW)
+        print(rel(OVERVIEW))
+    else:
+        print("\n".join(lines))
+
+
+def write_overview(lines, path):
+    """Writes the overview lines as a code block, so the bars keep their width."""
+    write(path, "```\n" + "\n".join(lines) + "\n```\n")
 
 
 def check_text(text, limit, name):
@@ -469,7 +489,7 @@ def drop_feature(feature_id, reason):
     """Drops a feature on a decision of the user. The row keeps its acceptance; the record holds the old state and
     the reason."""
     milestone = require_milestone()
-    check_text(reason, 12, "the reason")
+    check_text(reason, RECORD_WORDS, "the reason")
     for row in milestone["features"]:
         if row["ID"] == feature_id:
             if row["State"] not in ("open", "in progress"):
@@ -598,7 +618,22 @@ def bug_evidence(milestone, bug_id, source, evidence):
     return f"evidence/{target.name}", target, evidence_data(origin)
 
 
+def setup_acceptance_error(acceptance, project_data):
+    """The refusal of a bug acceptance that runs the selftest of a setup tool: a problem of a setup file becomes a
+    setup finding, not a bug."""
+    check = parse_check(acceptance)
+    if not check or check[0] != "COMMAND":
+        return None
+    command = project_data.get("commands", {}).get(check[1], "")
+    if check[1].endswith("_selftest") and re.search(r"(?:^|\s)-m\s+tools\.\w+", command):
+        return f"D412: the acceptance {acceptance} runs the selftest of a setup tool. Add a finding to docs/ai-setup-adjustments.md instead of a bug"
+    return None
+
+
 def add_bug(text, feature, source, acceptance, cause="", evidence=None):
+    error = setup_acceptance_error(acceptance, load_project())
+    if error:
+        fail(error)
     milestone = require_milestone()
     bug_id = next_bug_id(milestone)
     cell, target, data = bug_evidence(milestone, bug_id, source, evidence)
@@ -637,7 +672,7 @@ def remove_bug(milestone, bug_id):
 
 def drop_bug(bug_id, reason):
     milestone = require_milestone()
-    check_text(reason, 12, "the reason")
+    check_text(reason, RECORD_WORDS, "the reason")
     row = remove_bug(milestone, bug_id)
     add_milestone_record(milestone, "bug dropped", bug_id, "old:", "open", "new:", "dropped", reason)
     save_milestone(milestone)
@@ -692,9 +727,9 @@ def feature_cases():
     message = refused(changeable_feature, milestone, "F01", "Save a route within \u00b15 meters", held)
     if not message or "\u00b1" not in message:
         errors.append(f"set-feature with a plus-minus sign: {message}")
-    message = refused(changeable_feature, milestone, "F01", " ".join(["word"] * 13), held)
-    if not message or "12 words" not in message:
-        errors.append(f"set-feature with 13 words: {message}")
+    message = refused(changeable_feature, milestone, "F01", " ".join(["word"] * (RECORD_WORDS + 1)), held)
+    if not message or f"{RECORD_WORDS} words" not in message:
+        errors.append(f"set-feature with {RECORD_WORDS + 1} words: {message}")
     return errors, 5
 
 
@@ -764,16 +799,41 @@ def evidence_cases():
 def overview_cases():
     states = {"F05": "migrated", "F02": "in progress", "F04": "dropped", "F01": "done", "F03": "open"}
     lines = feature_lines([{"ID": key, "State": state} for key, state in states.items()])
-    wanted = "Features: " + "".join(FEATURE_MARKS[state] for state in ("done", "in progress", "open", "dropped", "migrated"))
-    errors = [] if lines[0] == wanted else [f"the feature line of one feature per state: {lines[0]!r}, expected {wanted!r}"]
-    if any(mark not in lines[1] for mark in FEATURE_MARKS.values()):
-        errors.append(f"the legend line misses a mark: {lines[1]!r}")
-    return errors, 2
+    wanted = "".join(FEATURE_MARKS[state] for state in ("done", "in progress", "open", "dropped", "migrated"))
+    errors = [] if lines[0] == "Features:" and lines[1] == wanted else [f"the feature lines of one feature per state: {lines[:2]!r}, expected 'Features:' and {wanted!r}"]
+    if any(mark not in lines[2] for mark in FEATURE_MARKS.values()):
+        errors.append(f"the legend line misses a mark: {lines[2]!r}")
+    for args, wanted in (
+        (("P001", 2, 3, False), f"P001:  66% {FILLED * 2}{EMPTY}"),
+        (("P002", 4, 4, True), f"P002: 100% {FILLED * 4} (closed)"),
+        (("P003", 0, 0, False), "P003:   0% "),
+    ):
+        if plan_line(*args) != wanted:
+            errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "milestones" / "tmp" / "overview.md"
+        write_overview(["Current Milestone: M001", "P001:  50% x."], path)
+        if path.read_text(encoding="utf-8") != "```\nCurrent Milestone: M001\nP001:  50% x.\n```\n":
+            errors.append(f"the overview file: {path.read_text(encoding='utf-8')!r}")
+    if not OVERVIEW.is_relative_to(MILESTONES / "tmp"):
+        errors.append(f"the overview file {OVERVIEW} lies outside the temporary folder of the milestones")
+    return errors, 7
+
+
+def setup_acceptance_cases():
+    commands = {"commands": {"step_close_selftest": "python -m tools.step_close selftest", "perf_selftest": "python -m project_tools.perf selftest"}}
+    errors = []
+    if not setup_acceptance_error("COMMAND step_close_selftest passes", commands):
+        errors.append("a bug acceptance that runs the selftest of a setup tool must refuse")
+    for acceptance in ("COMMAND perf_selftest passes", "TEST route_save passes"):
+        if setup_acceptance_error(acceptance, commands):
+            errors.append(f"the bug acceptance {acceptance} must pass")
+    return errors, 3
 
 
 def selftest():
     errors, count = [], 0
-    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases):
+    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases, setup_acceptance_cases):
         found, number = cases()
         errors += found
         count += number
@@ -802,8 +862,8 @@ def run(args):
         print("progress ok")
     elif command == "status":
         status()
-    elif command == "overview":
-        overview()
+    elif command == "overview" and rest in ([], ["--file"]):
+        overview(rest == ["--file"])
     elif command == "add-feature" and len(rest) == 4:
         add_feature(*rest)
     elif command == "drop-feature" and len(rest) == 1:
@@ -824,7 +884,7 @@ def run(args):
         drop_bug(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
     else:
         fail(
-            "usage: python -m tools.progress [check | status | overview | selftest"
+            "usage: python -m tools.progress [check | status | overview [--file] | selftest"
             ' | add-feature <milestone> <new|update|refactor> "<text>" "<acceptance>"'
             ' | drop-feature <feature> --answer "<reason of the user>"'
             ' | set-feature <feature> "<text>" --answer yes|no'

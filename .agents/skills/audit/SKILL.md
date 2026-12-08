@@ -5,7 +5,6 @@ description: Reviews each source file of the project with reviewer agents in bat
 # audit
 
 The problem format and the audit review are in `docs/REVIEW.md`. The bindings of the audit are in `[audit]` of `tools/project.toml`.
-An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop in the worktree of a plan.

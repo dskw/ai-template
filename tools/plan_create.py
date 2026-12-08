@@ -102,7 +102,8 @@ def start(kind, name):
     print(f"draft: {rel(folder)}/plan.md")
 
 
-def validate(plan, milestone):
+def validate(plan, milestone, running=False):
+    """The lint errors of a plan. A `running` plan has fix steps, and the bugs that it fixed left the Bugs table."""
     errors = []
     name = f"{plan['rel']}/plan.md"
     if plan["meta"]["milestone"] != milestone["id"]:
@@ -120,7 +121,7 @@ def validate(plan, milestone):
         pattern = FEATURE_ID
         label = "an open or in progress feature of the type refactor" if refactor else "an open or in progress feature"
     else:
-        valid = {row["ID"] for row in milestone["bugs"]}
+        valid = {row["ID"] for row in milestone["bugs"]} | (set(plan["meta"]["done"]) if running else set())
         pattern, label = BUG_ID, "a bug of the Bugs table"
     for item in plan["ids"]:
         if not pattern.match(item) or item not in valid:
@@ -131,7 +132,7 @@ def validate(plan, milestone):
             errors.append(f"{name}: the active plan {other['id']} holds {' '.join(held)}")
     if not plan["steps"]:
         errors.append(f"{name}: the Steps table is empty")
-    if plan["fixes"]:
+    if plan["fixes"] and not running:
         errors.append(f"{name}: the Fix steps table must be empty")
     acceptance = {row["ID"]: row["Acceptance"] for row in milestone["bugs"]}
     for number, step in enumerate(plan["steps"], 1):
@@ -144,7 +145,7 @@ def validate(plan, milestone):
             errors.append(f"{name}: {step['Step']}: the step text must have {low} to {high} words")
         if not parse_check(step["Verification"]):
             errors.append(f"{name}: {step['Step']}: the verification must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
-        elif plan["field"] == "bugs" and step["Verification"] not in (acceptance.get(step["Feature"]), RESEARCH_CHECK):
+        elif plan["field"] == "bugs" and (step["Feature"] in acceptance or not running) and step["Verification"] not in (acceptance.get(step["Feature"]), RESEARCH_CHECK):
             errors.append(f"{name}: {step['Step']}: the verification must be the acceptance of {step['Feature']}, or the research check of a diagnosis")
         errors += dependency_errors(step["Dependencies"], f"{name}: {step['Step']}")
         if step["Tier"] not in ("", *TIERS):

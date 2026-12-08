@@ -4,7 +4,7 @@ description: Changes one or more project bindings after the first run, for examp
 ---
 # project-update
 
-The procedure and the formats are in `docs/DOCS_CONVENTIONS.md`, section Project init and update.
+The procedure and the formats are in `BINDINGS.md` of the skill `project-init`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.

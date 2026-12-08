@@ -16,15 +16,20 @@ Run `python -m tools.progress status` at session start when no hook injected its
 
 ## Skills
 - The main session orchestrates: it runs the tools, asks the user and reads the agent reports. The `implementor` agent writes the code, the `reviewer` agent reviews it and the `researcher` agent writes a research file.
+- Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
+- An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 - `project-init`: binds the setup to the project. Use it once, before the first milestone.
 - `project-update`: changes a project binding. Use it for a new language, tool, pipeline or MCP server.
 - `milestone-propose`: proposes the next milestone. Use it when the user asks for suggestions.
 - `milestone-create`: writes a milestone. It opens it when no milestone is open, else it stays a draft for later.
 - `plan-create`: writes a plan for open features, for bugs or for a refactor, and creates its worktree. Use it in the main repository.
 - `step-run`: implements the step that the status prints. Use it in the worktree of the plan.
+- `step-retry`: decides an open Important problem after the last review round with the user. `step-run` calls it.
+- `step-manual`: builds the package of a manual check and records the answer of the user. `step-run` calls it.
 - `research-run`: answers one open question with a research file. `plan-create` and a research step call it.
 - `review-step`: reviews the step in progress. `step-run` calls it.
 - `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
+- `plan-replan`: changes a running plan or an acceptance with an approved edit, or stops the plan. Use it when a step cannot pass, a step is missing or a check is wrong.
 - `plan-close`: closes a plan when no step is open, first in its worktree, then in the main repository.
 - `review-plan`: reviews the whole plan. `plan-close` calls it.
 - `audit`: reviews each source file and ends in a milestone draft. Use it in the main repository on user request.
@@ -39,6 +44,17 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `dependency-add`: adds a structural dependency of the project. `milestone-create` and `plan-close` call it.
 - `dependency-remove`: removes a dependency after a refactor. `plan-close` calls it.
 - `review-pattern`: adds, changes or removes a failure pattern of the review rules. `plan-close` calls it for a tuning change.
+
+## Agents
+Each agent of `.agents/agents/` follows this section. The main session skips it.
+- Worktree check: run `git rev-parse --show-toplevel` and compare it with the worktree or the repository that the task names.
+- When they differ and the task names a worktree, use the absolute paths of that worktree. Run git as `git -C <worktree>`, each other command as `cd <worktree> && <command>`.
+- When they differ and the task names no worktree, stop and report both paths.
+- Read files only in that worktree, in the main repository and in the dependency sources that the task names. Report a missing path instead of a search elsewhere.
+- Memories: read `docs/MEMORY.md`. Open each entry whose readers name your agent or `all`, and follow it. Such a memory adds its conditions to each step of a skill and of your procedure.
+- For the source of a dependency, run `python -m tools.project source` and read only in the folder that it prints. Never ask for a permission to read outside the repository.
+- Run each build and each test in the foreground with the longest timeout of the shell tool. When a tool prints `still running`, call its `wait` mode until it prints the result.
+- Never poll a file or a log in a loop, and never end your turn while a run of the worktree is active.
 
 ## Memory
 - Read `docs/MEMORY.md` at session start when no hook injected it. Open an entry file only when its index line is relevant to the task.

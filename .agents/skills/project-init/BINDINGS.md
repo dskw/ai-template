@@ -1,0 +1,139 @@
+# Project init and update
+The flow of `project-init` and `project-update` and the bindings of `tools/project.toml`.
+
+## Flow
+```mermaid
+flowchart TD
+    setup[python -m tools.setup] --> design{Design documents?}
+    design -->|yes| derive[Derive the answers]
+    design -->|no| ask[Ask the user for the source]
+    ask -->|describe now| questions[Ask the questions]
+    ask -->|add documents first| stop[Stop]
+    derive --> questions
+    questions --> summary[Show all writes]
+    summary --> confirm{User confirms?}
+    confirm -->|change| questions
+    confirm -->|yes| write[Write the bindings]
+    write --> tool[python -m tools.project init]
+    tool --> commit[Commit: Project initialized]
+```
+
+| ID | Rule |
+|---|---|
+| D2900 | The project has its bindings when `python -m tools.project check` passes. |
+| D2901 | `project-init` never decides an answer. A question without answer stops it. |
+| D2902 | The user confirmation of the summary is the approval for the protected paths that the skill writes. |
+| D2903 | `project-update` runs only when no plan is active. It writes the changed bindings only. |
+
+The example binds a Python project.
+
+```toml
+product_terms = ["Route Planner", "waypoint"]
+start_version = "0.0.0"
+main_branch = "main"
+ci = "none"
+test_suite = "pytest"
+test_command = "pytest -n auto {names}"
+test_report = "build/junit.xml"
+test_run_limit = 1800
+test_support = "tests/support"
+code_folders = ["src", "tests", "tools"]
+dependency_source = ".venv/Lib/site-packages"
+
+[[language]]
+name = "python"
+extensions = [".py"]
+source = ["src"]
+tests = ["tests"]
+format = "ruff format --check {files}"
+lint = "ruff check {files}"
+comments = "python scripts/comment_check.py {files}"
+
+[commands]
+build = "python -m build"
+lint = "python -m tools.check --lint-only"
+
+[models.claude]
+light = "haiku"
+standard = "sonnet"
+deep = "opus"
+
+[security]
+audit = "pip-audit"
+manifests = ["requirements.txt", "pyproject.toml"]
+include = []
+
+[[security.boundary]]
+name = "web requests"
+paths = ["src/api/**"]
+patterns = ['request[.](args|form|json)']
+instructions = "Any client on the network sends these requests. Each field is untrusted."
+
+[start_script]
+windows = "bat"
+linux = "sh"
+
+[licenses]
+commercial = true
+paid = false
+held = ["Example Font Pro"]
+free = ["MIT", "Apache-2.0"]
+dependencies = "python scripts/dependency_licenses.py"
+```
+
+| ID | Rule |
+|---|---|
+| D2904 | `ci` is `none` or the path of the pipeline file. The pipeline runs `python -m tools.check` and `python -m tools.test`. |
+| D2905 | `test_command` runs the test `{name}`, or each test of `{names}` in one call of the runner. It must fail when no test has a given name. The test commands run the tests in parallel, with the option of the runner. |
+| D2906 | `test_report` is optional. It names the report file in the JUnit XML format that the runner writes. `python -m tools.test` reads the counts and the failed tests from it. A run that must fail needs it. |
+| D2907 | A bound folder exists: each source folder, each test folder and the test support folder. A project without a file of its languages is exempt. |
+| D2908 | `[commands]` holds each command of a `COMMAND <name> passes` check. A project with a second test runner binds it as an entry of `[commands]`. |
+| D2909 | `format` and `lint` are check commands. They do not change a file. |
+| D2910 | `{files}` is optional. The tool replaces it with one changed file, or with the source and test folders. |
+| D2911 | Each command is a command line of the stack of the project, for example `cargo test {name}` or `cargo clippy`. |
+| D2912 | `dependency_source` is optional. It names the folder with the source of the installed dependencies. `python -m tools.project source` prints its absolute path in the main repository, also in a worktree. |
+| D2938 | `code_folders` is optional. It lists the folders of source code and tools. A step review starts on `deep` only when its diff changes such a folder. Without the key, the source and test folders of each language and `tools` count. |
+| D2913 | `comments` is optional. It is a check command that refuses each comment without a tool reason. `python -m tools.check` runs it with `format` and `lint`. |
+| D2914 | `test_run_limit` is the time limit of one test run in seconds. The per-test timeout lives in the configuration of the test runner. |
+| D2915 | `test_binaries` is optional. It lists the globs of the test executables. Before a run, `python -m tools.test` ends each process of such an executable that still runs. A run holds a lock of its worktree. A second run beside a live run stops with a message and ends no process. |
+| D2936 | `busy_programs` is optional. Each table names a `program` stem and a `label`, for example `build`. Optional `flags` limit it to calls with one of them. An optional `root_variable` names the environment variable that holds the root of its worktree. A timing check refuses while such a process runs. |
+| D2941 | `review_commands` is optional. It lists the names of `[commands]` that run without a build and in a few seconds, for example the selftests of the setup tools. A reviewer runs them with `python -m tools.test --review`. |
+| D2939 | `build_tools` is optional. It lists the names of the setup tools of the project that build, for example a wrapper of the build program. Each name has its file in `tools/` or in the folder of `project_tools`. The background hook of `agent_report` refuses a call of such a tool in the background, like a call of the test tool. |
+| D2940 | `project_tools` is optional. It names one folder outside `tools/` for the tools of the project, a Python package that runs with `python -m <folder>.<tool>`. The folder counts as code and is no protected path, so a plan changes it. |
+| D2916 | `[start_script]` is optional. It maps each platform to the file type of a start script of a manual check package, for example `windows = "bat"`. A start script passes its arguments to the program. |
+| D2917 | `toolchain_folders` is optional. It lists the folders of the tool chain outside the repository that a command of an agent names. |
+| D2919 | `[licenses]` holds the license answers of the user. `commercial` says whether the product is commercial. `paid` says whether paid libraries and assets are allowed. `held` lists what the project already holds a license for. |
+| D2920 | `free` lists the free licenses. Such a license allows commercial and open source use and asks for no attribution in the product. |
+| D2921 | `dependencies` is optional. It is a command that prints one line per dependency of the manifests: the name, a tab and the license expression. |
+| D2923 | `[repositories]` is optional. It maps a name to the absolute path of a further repository, for example a template copy of the setup. A problem answer `fixed <name>:<commit>` names a commit of that repository. |
+| D2924 | `test_list` is optional. It is a command that prints one line per test of the suite, with the test names of `test_report`. An example is the binary and the test name. A suite run, round 1 of the plan review and the plan merge print the count of the tests that ran. The count of the tests that exist stands next to it. A log names each test that did not run. |
+| D2925 | The runner of `test_suite` and `test_command` runs every test also after a failure, for example without fail fast in its configuration. A full suite check therefore lists each failing test with its message and its log. |
+| D2926 | `wiki_names` is optional. It lists the names in backticks that the wiki names on purpose without code, for example an outside library type or an environment variable. The wiki check of D2414 accepts them. |
+| D2927 | `manual_check_folders` is optional. It lists the folders that the manual checks look at under `docs/`, for example the asset sources. A change of a file there makes an earlier manual pass stale, as D308 names it. |
+| D2928 | `feature_tests` is optional. It maps the name of a test that builds only with a build feature of the project to its own command line. `python -m tools.test` runs such a test with that command, also alone after a failure, and a suite run adds each of these commands. The `lint` of the language runs a second time with the build feature, so it covers the target of the feature. |
+| D2929 | `[check_package]` is optional. It binds `python -m tools.check_package`. `build` names the build command of `[commands]`. `files` maps a path in the package to a built file or folder. `programs` maps a part to its program in the package. `modes` maps a further mode to a part and its arguments, for example `gym = "client --gym"`. `settings` maps a settings file to its text, where `{agent_port}` stands for the agent port. `agent_port` is the port of a milestone package; a plan package adds the number of its plan. `test_arguments` holds the arguments of the test start of a part, for example `--agent`. `settle_seconds` is the time that a test start must run. |
+| D2930 | `[models]` is optional. It maps a provider of D2800, `claude`, `codex` or `kilo`, to a table that binds each tier of D2503 to one model name of that provider. `python -m tools.provider` writes these models into the provider files. A provider without a table runs each tier on the model of the session. |
+| D2931 | `[security]` is optional. Each `[[security.boundary]]` names a trust boundary with `name`, `instructions`, the globs `paths` and the regular expressions `patterns` for a changed line of a source file. `instructions` are the scan instructions of the security review. `manifests` lists the globs of the dependency list, with the lock file. `audit` is the dependency audit command, for example an advisory scan of the lock file. `include` names the excluded categories that the security review checks: `denial of service`, `rate limits` or `resource exhaustion`. |
+| D2932 | `on_demand` is optional. It lists the names of the checks that depend on host load, for example a measurement of the frame time. Such a check runs only when a caller names it to `python -m tools.test`, alone. The tool refuses it beside a test process of any worktree and beside each process of `busy_programs` of D2936, in a worktree or outside them. The suite, the step close, the plan review and the plan merge skip it and print one line per skipped check. A run with `--step` records its result in the problems file of the plan. The step close, the plan close and the milestone gate accept a recorded pass while no product file changed since its commit. `plan_close check` and `milestone_close check` run such an acceptance without a current pass and record its result. The review pass and the plan merge refuse an on-demand line of the plan verification without a current pass. `plan_close check` in the worktree runs each such line without a current pass and records its result. |
+| D2933 | `[build_cache]` is optional. It maps each environment variable of one shared build cache for all worktrees to its value, for example a compiler cache. `python -m tools.test` and `python -m tools.check` set them for each build, test and lint command. A variable that ends in `_WRAPPER` and names a program outside the path is left out with a notice. |
+| D2934 | `graphics_tests` is optional. It lists the globs of the test and command names that use the graphics card, and a glob with a leading `!` leaves names out. The suite uses the card when the list is not empty. `graphics_slots` is the number of such runs at the same time over all worktrees, 2 by default. A further run waits for a free slot and prints the wait. `python -m tools.progress status` prints the held slots in the main repository. |
+| D2935 | `[audit]` is optional. `source` lists the source folders of the audit, by default the `source` folders of each language. `exclude` lists the folders or globs that the audit leaves out. `patterns` lists the audit patterns of the project. The reviewer of an audit checks them beside the failure patterns. The audit lists each file with an extension of a language. |
+| D2937 | `confirm_step_close` is optional. It is `prompt`, the default, or `agent`. With `prompt`, a step close with `--answer` runs alone, so the permission prompt shows the user key. With `agent`, the session runs `python -m tools.step_close close <step> --confirmed` after the user answered yes in the chat. No permission rule asks for that flag, and the tool refuses it with `prompt`. The bash guard refuses the flag in a call of a subagent, with both values. The answer of the user in the chat stays necessary for a manual check. Each other command with `--answer` keeps its prompt and runs alone: approvals, drops, step texts and unblocks. |
+
+## Writes
+Prepare these writes. Do not write a file before the confirmation.
+1. `docs/design/PROJECT.md` with the answers as given, when the user described the project in the session.
+2. The `Project` section of `AGENTS.md`: one to three sentences on the product and a link to `docs/design/`.
+3. The `Languages` table of `docs/CODE_CONVENTIONS.md`: one row per language, with the naming rules.
+4. The `Test runner` table of `docs/TEST_CONVENTIONS.md`.
+5. `tools/project.toml` of the example in this file, with the commands of the chosen tools and `comments` per language with a comment check. Add `test_run_limit` and `[start_script]`, and `dependency_source` when the user named a folder. Add `[licenses]` with the answers of questions 13 to 16, and its command `dependencies` when the stack has a manifest. Add `test_binaries` when the test runner builds its own test executables. Add `manual_check_folders` when a manual check looks at files under `docs/`, for example asset sources. Add `[models]` with the answers of question 17, one table per provider whose models the user named. Add `[security]` with one boundary per answer of question 18, the manifests of the stack and its dependency audit command. Set `confirm_step_close` to the answer of question 19.
+6. The per-test timeout in the configuration of the test runner.
+7. Use `0.0.0` unless the user answered that the product is in deployment, then use the version that the user names.
+8. Set `main_branch` to the output of `git branch --show-current`.
+9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
+10. The rows of the Non-ASCII allowlist in `docs/CODE_CONVENTIONS.md` that the stack needs, for example localization files.
+11. `.agents/mcp.yaml` with the approved servers. Write names of environment variables, never a value.
+12. The overview `docs/wiki/README.md` in the form of the wiki rules, with the product, its parts and the page map.
+    The page map has one row per page of the default groups and one row per planned page of each group of question 12.
+13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
+14. One page per row of the page map with its headings, and `docs/wiki/_sidebar.md` with each page under its group.

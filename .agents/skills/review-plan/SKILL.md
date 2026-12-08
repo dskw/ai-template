@@ -5,20 +5,18 @@ description: Runs the reviewer agent on the whole plan in its worktree, adds fix
 # review-plan
 
 The rules are in `docs/DOCS_CONVENTIONS.md`, section Plan close. The problem format is in `docs/REVIEW.md`.
-Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone, with no second command.
-An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
-1. Run `python -m tools.plan_close reviewed` in the worktree of the plan. It prints the review round. In round 1 it first runs each `COMMAND` check of the plan verification and prints each failing test. It prints the tier of the round, the `Plan created:` commit as the start commit, the evidence folder and the dependency sources. In round 1 it also prints the security scope of that commit. Take these values from that output.
+1. Run `python -m tools.plan_close reviewed` in the worktree of the plan. It prints the review round. When each fix since the last round changes only documents, it opens no round. Then read the changed lines yourself and write `confirmed` or `re-raised <trigger>` with `check-problem`. In round 1 it first runs the whole suite and each `COMMAND` check of the plan verification, and prints each failing test. It prints the tier of the round, the `Plan created:` commit as the start commit, the evidence folder and the dependency sources. In round 1 it also prints the security scope of that commit. Take these values from that output.
 2. Start the `reviewer` agent in a fresh context with the scope plan review, on the printed tier.
 3. When round 1 prints `security review: yes`, also start a `reviewer` agent on the tier `deep` with the scope security review, the start commit and that scope output. Its problems belong to the same round.
-4. Give the reviewer of step 2 the plan folder, the notes of the implementor and the round. Name each test that failed in that run or at the plan merge. Name the printed count of the tests that ran next to the count of the tests that exist. Name each check line that the tool prints as added during the plan, with its source, so the review checks each addition. Name the worktree of the plan: a rerun of a test and the report gate of the reviewer name it with `--worktree`. In a later round, add the problem rows of the round before with their answers.
+4. Give the reviewer of step 2 the plan folder, the notes of the implementor and the round. Name each test that failed in that run or at the plan merge. Name the printed count of the tests that ran next to the count of the tests that exist. Name the wiki pages that the wiki agent of the plan close changed. Name the worktree of the plan: a rerun of a test names it with `--worktree`. In a later round, add the problem rows of the round before with their answers.
 5. Import the problems file that each reviewer names with `python -m tools.step_close import-problems plan <round> <file>`. The tool validates each cell, copies the evidence of each `Evidence:` line and commits all rows at once. When it names a broken cell with its block, correct that value in the file and run it again. Check a corrected value with `python -m tools.docs_lint text "<text>" --kind <problem-cell, topic or sentence>`.
 6. In a later round, write the result of the reviewer for each problem of the round before. Write all confirmed problems with one command: `python -m tools.step_close check-problem <problem> [<problem> ...] confirmed`. Write each re-raised problem with its own command and its trigger: `check-problem <problem> "re-raised <trigger>"`.
-7. Leave the answer of a `Pre-existing` problem empty. The plan close reports it as a bug.
+7. Leave the answer of a `Pre-existing` problem empty. The plan close reports it as a bug or a setup finding.
 8. Start the `implementor` agent with the worktree, the plan folder and the problem ids. It answers each problem and commits each fix.
 9. When the round posted an `Important` problem or re-raised a problem, start again at step 1 for the next round, up to round 3.
-10. When round 3 posted an `Important` problem, run the short check after its fix on the tier that `python -m tools.step_close short-check plan` prints. The reviewer confirms or re-raises each fix and posts nothing new. Write the results with `check-problem` as in step 6. When an `Important` problem is still open, follow the section Open problem.
+10. When round 3 posted an `Important` problem, run the short check after its fix on the tier that `python -m tools.step_close short-check plan` prints. For `tier: none`, check the fixes yourself as in step 1. The reviewer confirms or re-raises each fix and posts nothing new. Write the results with `check-problem` as in step 6. When an `Important` problem is still open, follow the section Open problem.
 11. Commit all changes. Run `python -m tools.plan_close review-passed`.
 
 ## Open problem
@@ -34,9 +32,10 @@ An agent task holds the goal and only what the agent cannot read itself, with no
 5. When the tool refuses the fix step, or the fix step has the state `blocked`, follow the section Blocked plan.
 
 ## Blocked plan
+A block is only for an open `Important` problem. A new step or a changed check runs the skill `plan-replan`.
 1. Run `python -m tools.plan_close block`.
-2. Show the user the open problems. Ask for one of the three choices: `accept`, `drop` or `replan`.
+2. Show the user the open problems. Ask for one of the three choices: `accept`, `drop` or `stop`.
 3. For `accept`, run `python -m tools.plan_close unblock accept --answer "<reason of the user>"`. The plan close reports each accepted problem as a bug.
 4. For `drop`, run `python -m tools.plan_close unblock drop <id> --answer "<reason of the user>"`. The plan merge writes the drop to the milestone.
-5. For `replan`, run `python -m tools.plan_close unblock replan <id> --answer "<reason of the user>"`.
+5. For `stop`, run `python -m tools.plan_close stop --answer "<reason of the user>"`. Each item with an open step stays open in the milestone.
 6. Continue at step 11 of the procedure.

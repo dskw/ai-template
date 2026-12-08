@@ -3,11 +3,12 @@ import shlex
 import shutil
 import subprocess
 
-from tools import build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
+from tools import approve, build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
     ROOT,
+    STEP_EVIDENCE,
     TOOL_COMMIT,
     TOOL_OWNED,
     Fail,
@@ -15,15 +16,23 @@ from tools._lib import (
     active_plan,
     active_plans,
     any_match,
+    branch,
     build_env,
     git_dir,
     git_ok,
+    glob_match,
     in_worktree,
+    lifted_files,
     load_project,
     main,
+    merging,
     open_milestone,
     read,
     run as shell,
+    setup_changes,
+    today,
+    tool_git,
+    tree_files,
     write,
 )
 
@@ -91,15 +100,36 @@ def owner_errors():
     if os.environ.get(TOOL_COMMIT):
         return []
     code, output = shell(["git", "diff", "--cached", "--name-only"])
-    owned = []
-    for name in output.split() if code == 0 else []:
+    names = output.split() if code == 0 else []
+    owned, errors = [], []
+    # an approved edit opens its files for this one commit, and the commit check validates them
+    target, lifted = lifted_files() if any(any_match(name, TOOL_OWNED + DRAFT_ONLY) for name in names) else (None, [])
+    if any(name in lifted for name in names):
+        errors += approve.edit_errors(target)
+    for name in names:
+        if name in lifted:
+            continue
         # a milestone file and a plan file belong to a tool from their first commit on
         draft = any_match(name, DRAFT_ONLY) and git_ok("cat-file", "-e", f"HEAD:{name}")
         if any_match(name, TOOL_OWNED) or draft:
             owned.append(name)
     if not owned:
+        return errors
+    evidence = [name for name in owned if glob_match(name, STEP_EVIDENCE)]
+    errors += [f"the step tool commits the evidence of a step, unstage it with git restore --staged: {' '.join(evidence)}"] if evidence else []
+    owned = [name for name in owned if name not in evidence]
+    return errors + (["only a tool commits these files, undo the change and use the tool of the file: " + " ".join(owned)] if owned else [])
+
+
+def setup_path_errors():
+    """The staged setup paths of a commit on a plan branch. A sync merge brings the setup of the milestone branch in."""
+    if not branch().startswith("plan/") or merging():
         return []
-    return ["only a tool commits these files, undo the change and use the tool of the file: " + " ".join(owned)]
+    code, output = shell(["git", "diff", "--cached", "--name-only"])
+    touched = setup_changes(output.split()) if code == 0 else []
+    if not touched:
+        return []
+    return [f"a plan never changes a setup path, undo the change and add a row with the prefix Setup: to extensions.md: {' '.join(touched)}"]
 
 
 def touches(files, patterns):
@@ -145,7 +175,137 @@ def markdown_only():
     return bool(names) and all(name.endswith(".md") for name in names)
 
 
+SIZES_FILE = ROOT / "docs" / "setup-sizes.md"
+SIZES_NAME = "docs/setup-sizes.md"
+SIZES_HEAD = """# Setup sizes
+Written by `python -m tools.check sizes --record <label>`. Each record holds the date, a label and the bytes of each conventions file, skill and agent definition, and the sum per group.
+"""
+SIZE_GROUPS = [
+    ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/DEPENDENCIES.md", "AGENTS.md"]),
+    ("skills", [".agents/skills/**"]),
+    ("agents", [".agents/agents/*.md"]),
+    ("tools", ["tools/**"]),
+]
+
+
+def group_sizes(sizes, groups=SIZE_GROUPS):
+    """The bytes of each group of the setup in `sizes`, a map of a path to its size."""
+    return {name: sum(size for path, size in sizes.items() if any_match(path, globs)) for name, globs in groups}
+
+
+def size_items(sizes):
+    """The bytes of each conventions file, skill folder and agent definition in `sizes`, then the sum of each group."""
+    items = {}
+    for path, size in sorted(sizes.items()):
+        if any_match(path, SIZE_GROUPS[0][1] + SIZE_GROUPS[2][1]):
+            items[path] = size
+        elif any_match(path, SIZE_GROUPS[1][1]):
+            folder = "/".join(path.split("/")[:3])
+            items[folder] = items.get(folder, 0) + size
+    items.update({f"group {name}": size for name, size in group_sizes(sizes).items()})
+    return items
+
+
+def work_tree_sizes():
+    return {name: (ROOT / name).stat().st_size for name in tree_files() if (ROOT / name).is_file()}
+
+
+def commit_sizes(ref):
+    """The size of each file of the commit `ref`, from its tree."""
+    code, output = shell(["git", "ls-tree", "-r", "-l", ref])
+    if code != 0:
+        raise Fail(f"git ls-tree {ref} failed:\n{output.strip()}")
+    sizes = {}
+    for line in output.splitlines():
+        meta, _, path = line.partition("\t")
+        parts = meta.split()
+        if len(parts) == 4 and parts[1] == "blob":
+            sizes[path] = int(parts[3])
+    return sizes
+
+
+def last_record(text):
+    """The label and the bytes per item of the last record of the record file text."""
+    sections = text.split("\n## ")[1:]
+    if not sections:
+        return None, {}
+    lines = sections[-1].splitlines()
+    items = {}
+    for line in lines[1:]:
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 2 and cells[1].isdigit():
+            items[cells[0]] = int(cells[1])
+    return lines[0], items
+
+
+def size_lines(items, previous):
+    """One line per item with its difference against the previous record, and one line per item that is gone."""
+    lines = []
+    for name, size in items.items():
+        if name not in previous:
+            change = " (new)" if previous else ""
+        else:
+            delta = size - previous[name]
+            share = f", {delta / previous[name]:+.1%}" if previous[name] else ""
+            change = f" ({delta:+d}{share})" if delta else ""
+        lines.append(f"{name}: {size} bytes{change}")
+    return lines + [f"{name}: gone" for name in previous if name not in items]
+
+
+def record_text(text, label, items, day):
+    rows = "\n".join(f"| {name} | {size} |" for name, size in items.items())
+    return (text or SIZES_HEAD).rstrip("\n") + f"\n\n## {day} {label}\n| Item | Bytes |\n|---|---|\n{rows}\n"
+
+
+def print_sizes(args):
+    """Prints the sizes of the setup and each difference against the last record. `--record <label>` adds a record,
+    `--ref <commit>` takes the sizes of a commit, `--message <text>` names the commit of the record."""
+    options = {}
+    while args:
+        if args[0] not in ("--record", "--ref", "--message") or len(args) < 2:
+            raise Fail("usage: python -m tools.check sizes [--record <label>] [--ref <commit>] [--message <text>]")
+        options[args[0]] = args[1]
+        args = args[2:]
+    items = size_items(commit_sizes(options["--ref"]) if "--ref" in options else work_tree_sizes())
+    text = read(SIZES_FILE) if SIZES_FILE.is_file() else ""
+    label, previous = last_record(text)
+    if label:
+        print(f"difference against the record {label}")
+    print("\n".join(size_lines(items, previous)))
+    if "--record" in options:
+        write(SIZES_FILE, record_text(text, options["--record"], items, today()))
+        tool_git("add", "--", SIZES_NAME)
+        tool_git("commit", "-m", options.get("--message", f"Setup sizes recorded: {options['--record']}"))
+        print(f"recorded {options['--record']} in {SIZES_NAME}")
+
+
+def selftest():
+    groups = group_sizes({"docs/A_CONVENTIONS.md": 3, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, "src/a.rs": 9})
+    if groups != {"conventions": 3, "skills": 7, "agents": 0, "tools": 0}:
+        raise Fail(f"check selftest failed: the size groups are {groups}")
+    sizes = {"docs/A_CONVENTIONS.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/agents/r.md": 4}
+    items = size_items(sizes)
+    text = record_text("", "first", items, "2026-01-01")
+    label, previous = last_record(record_text(text, "second", {**items, ".agents/agents/r.md": 3}, "2026-01-02"))
+    grown = size_lines({**items, ".agents/skills/a": 9}, previous)
+    cases = [
+        ("the items of a skill folder and the groups", items[".agents/skills/a"] == 7 and items["group conventions"] == 900000),
+        ("the last record is read", label == "2026-01-02 second" and previous[".agents/agents/r.md"] == 3),
+        ("a grown file shows its difference", ".agents/skills/a: 9 bytes (+2, +28.6%)" in grown and ".agents/agents/r.md: 4 bytes (+1, +33.3%)" in grown),
+        ("a large file prints a line and fails nothing", "docs/A_CONVENTIONS.md: 900000 bytes" in grown),
+        ("a gone item", "gone.md: gone" in size_lines(items, {**previous, "gone.md": 1})),
+    ]
+    failures = [title for title, passed in cases if not passed]
+    if failures:
+        raise Fail("check selftest failed:\n" + "\n".join(failures))
+    print(f"check selftest passed: {len(cases)} cases")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
+    if args[:1] == ["sizes"]:
+        return print_sizes(args[1:])
     if args == ["--lint-only"]:
         errors = language_errors(None, keys=("lint",))
         if errors:
@@ -188,6 +348,7 @@ def run(args):
         checks.append(("commit order", lambda: (commit_order_errors(), [])))
     if staged:
         checks.append(("tool files", lambda: (owner_errors(), [])))
+        checks.append(("setup paths", lambda: (setup_path_errors(), [])))
     failed = False
     for name, function in checks:
         try:

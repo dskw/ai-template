@@ -5,12 +5,14 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from tools import licenses, memory_lint, progress, security, test
 from tools._lib import (
     EXTENSION_HEADER,
     MAX_ROUNDS,
     PLANS,
+    RECORD_WORDS,
     TOOL_COMMIT,
     Problems,
     active_plans,
@@ -19,6 +21,7 @@ from tools._lib import (
     ask,
     branch,
     changed_since,
+    plan_changes,
     clean_tree,
     commit,
     dirty_files,
@@ -54,6 +57,7 @@ from tools._lib import (
     run as shell,
     save_plan,
     stop_package,
+    stopped_ids,
     subjects,
     take_option,
     today,
@@ -67,11 +71,11 @@ from tools._lib import (
 )
 from tools.approve import close_base, created_commit
 from tools.project import source_path
-from tools.step_close import code_folders, review_lines, review_tier
+from tools.step_close import DOCUMENT_FIXES, code_folders, documents_only, review_lines, review_tier
 from tools.milestone_create import section
 
 PLAN_HINT = "add a fix step with python -m tools.step_close add-fix <problem> <step>"
-BOUNDARIES = ("fix added", "plan unblocked", "review passed")
+BOUNDARIES = ("fix added", "plan unblocked", "plan stopped", "review passed")
 FEATURE_EXTENSIONS = ("feature", "refactor")
 SYNC = [sys.executable, "-m", "tools.plan_close", "sync"]
 
@@ -105,7 +109,7 @@ def dropped_ids(problems):
 
 
 def open_steps(plan, milestone, problems=None):
-    dropped = dropped_ids(problems) if problems else set()
+    dropped = dropped_ids(problems) | stopped_ids(problems) if problems else set()
     required = {step["Step"] for step in required_steps(plan, milestone) if step["Feature"] not in dropped}
     return [row["Step"] for row in plan["progress"] if row["Step"] in required and row["State"] != "complete"]
 
@@ -239,6 +243,16 @@ def manual_line_errors(plan, milestone, problems):
     return errors
 
 
+def bug_evidence_error(plan, bug_id, kind, name, acceptance):
+    """The error of a bug whose fix step shows no failing run of its acceptance check before a passing run, or None."""
+    if kind not in test.MUST_FAIL_KINDS:
+        return None
+    step = next((step for step in plan["steps"] if step["Feature"] == bug_id and step["Verification"] == acceptance), None)
+    if step is None:
+        return f"no step of the plan verifies '{acceptance}'"
+    return test.failing_run_error(plan, step["Step"], kind, name)
+
+
 def verify_bug(bug_id):
     plan, milestone, problems = context()
     row = target_row(plan, milestone, bug_id)
@@ -248,11 +262,9 @@ def verify_bug(bug_id):
     verified = passes(row["Acceptance"], bug_id, problems)
     if not verified:
         print(f"{bug_id}: the acceptance check '{row['Acceptance']}' does not pass")
-    elif kind == "TEST":
-        step = next(step for step in plan["steps"] if step["Feature"] == bug_id and step["Verification"] == row["Acceptance"])
-        verified = test.failed_before_passed(plan, step["Step"], name)
-        if not verified:
-            print(f"{bug_id}: the evidence of {step['Step']} must show a failing run of {name} before a passing run")
+    elif error := bug_evidence_error(plan, bug_id, kind, name, row["Acceptance"]):
+        verified = False
+        print(f"{bug_id}: {error}")
     if not verified:
         return 1
     problems.record("bug verified", bug_id)
@@ -261,37 +273,51 @@ def verify_bug(bug_id):
     print(f"bug verified {bug_id}")
 
 
+def repeated_topics(rows_by_plan):
+    """Each topic that three plans or more hold as an Important problem, with those plans."""
+    topics = collections.defaultdict(set)
+    for plan_id, rows in rows_by_plan.items():
+        for row in rows:
+            if row["Severity"] == "Important" and row["Topic"]:
+                topics[row["Topic"].lower()].add(plan_id)
+    return {topic: ids for topic, ids in topics.items() if len(ids) >= 3}
+
+
+def closed_rules(rows):
+    """Each rule id that rows closed as wrong or intentional twice or more with a confirmed check."""
+    closed = collections.Counter(
+        row["Rule"] for row in rows if re.match(r"closed (wrong|intentional) ", row["Answer"]) and row["Check"] == "confirmed"
+    )
+    return sorted(rule for rule, count in closed.items() if count >= 2)
+
+
+def tuning_cases():
+    """A topic of two plans prints no line, a topic of three plans prints one. A rule id closed and confirmed twice
+    prints a line, a rule id closed once, unconfirmed or fixed prints none."""
+    rows = lambda topic: [{"Severity": "Important", "Topic": topic}]
+    found = repeated_topics({"P1": rows("Lock"), "P2": rows("lock"), "P3": rows("cache"), "P4": rows("Cache"), "P5": rows("cache")})
+    errors = [] if found == {"cache": {"P3", "P4", "P5"}} else [f"the repeated topics are {found}"]
+    row = lambda rule, answer, check: {"Rule": rule, "Answer": answer, "Check": check}
+    closed = closed_rules([
+        row("R1", "closed wrong no case", "confirmed"),
+        row("R1", "closed intentional by design", "confirmed"),
+        row("R2", "closed wrong no case", "confirmed"),
+        row("R2", "closed wrong no case", "disproved"),
+        row("R3", "fixed abc123", "confirmed"),
+        row("R3", "fixed def456", "confirmed"),
+    ])
+    errors += [] if closed == ["R1"] else [f"the closed rule ids are {closed}"]
+    return errors, 4
+
+
 def tuning():
     plan, milestone, problems = context()
-    fixed, closed = collections.Counter(), collections.Counter()
-    topics = collections.defaultdict(set)
-    for other in plans():
-        if other["meta"]["status"] == "draft":
-            continue
-        for row in Problems(other).rows:
-            if row["Answer"].startswith("fixed"):
-                fixed[row["Rule"]] += 1
-            if re.match(r"closed (wrong|intentional) ", row["Answer"]) and row["Check"] == "confirmed":
-                closed[row["Rule"]] += 1
-            if row["Severity"] == "Important" and row["Topic"]:
-                topics[row["Topic"].lower()].add(other["id"])
-    print("rule: fixed, closed as wrong or intentional and confirmed")
-    for rule in sorted(set(fixed) | set(closed)):
-        print(f"{rule}: {fixed[rule]}, {closed[rule]}")
-    print("topic: plans with an Important problem")
-    for topic in sorted(topics):
-        print(f"{topic}: {len(topics[topic])}")
-    for rule in sorted(rule for rule in closed if closed[rule] >= 2):
-        print(f"tune {rule}: remove the failure pattern from docs/REVIEW.md, or add the intent to the conventions")
-    for rule in sorted(rule for rule in fixed if fixed[rule] >= 3):
-        print(f"tune {rule}: add a lint rule or a convention rule")
-    # a topic of this plan that an earlier plan had too: the same failure came back
-    for topic in sorted(topic for topic in topics if plan["id"] in topics[topic] and len(topics[topic]) >= 2):
-        others = " ".join(sorted(topics[topic] - {plan["id"]}))
-        print(
-            f"tune topic {topic}: also in {others}. Add one row to the failure patterns of docs/REVIEW.md, propose a dependency,"
-            " or run a research on the cause with a refactor feature as its possible result"
-        )
+    active = [other for other in plans() if other["meta"]["status"] != "draft"]
+    rows = {other["id"]: Problems(other).rows for other in active if other["meta"]["milestone"] == milestone["id"]}
+    for topic, ids in sorted(repeated_topics(rows).items()):
+        print(f"tune topic {topic}: Important in {' '.join(sorted(ids))}. First weigh a change of a present rule, then a row of docs/REVIEW.md, a dependency or a research on the cause")
+    for rule in closed_rules([row for other in active for row in Problems(other).rows]):
+        print(f"tune {rule}: closed as wrong or intentional twice and confirmed. Remove the failure pattern from docs/REVIEW.md, or add the intent to a conventions file")
     if plan["field"] == "bugs":
         states = {f"{m['id']}-{row['ID']}": row["State"] for m in milestones() for row in m["features"]}
         for row in milestone["bugs"]:
@@ -378,28 +404,26 @@ def reviewed():
         fail(f"the round cap is {MAX_ROUNDS}: record the pass, or {PLAN_HINT}")
     if count and not further_round(plan_rows(problems), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then record the pass")
+    last = next((commit_hash for commit_hash, subject in subjects() if subject == f"Plan reviewed: {plan['id']}"), None)
+    if count and last and documents_only(plan_changes(last), code_folders()):
+        fail(DOCUMENT_FIXES)
     if count == 0:
-        # the full run of the plan checks before the review, so a broken test that no step names shows up before the merge
+        # the whole suite and the commands of the plan run once before the review, so a broken test shows up before the merge
+        project = load_project()
+        runs, skipped = plan_runs(plan, project)
         failed, outputs = False, []
-        for kind, name in plan_checks(plan):
-            if kind != "COMMAND":
-                continue
-            code, output = test.execute(kind, name)
-            if name in test.on_demand():
-                print(output)
-                print(test.recorded_pass([problems], name)[1])
-                continue
+        for args in runs:
+            code, output = test.execute("COMMAND", args[0].split()[1]) if args else test.execute("SUITE")
             outputs.append(output)
             if code != 0:
                 failed = True
-                print(f"the check 'COMMAND {name} passes' fails:\n{output}")
+                print(f"{repr(args[0]) if args else 'the whole suite'} fails:\n{output}")
+        for line, (_, name) in zip(skipped, demand_lines(plan, project)):
+            print(line)
+            print(test.recorded_pass([problems], name)[1])
         print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
-        added = [" ".join(record["ids"]) for record in problems.records if record["type"] == "check added"]
-        if added:
-            print("check lines added during the plan, each with its source; name them in the task of the plan review:")
-            print("\n".join(added))
     inputs = review_inputs(plan, count, subjects(), changed_since, security.scope, source_path())
     problems.record("plan reviewed")
     problems.save()
@@ -550,9 +574,8 @@ def catch_up(path, name, target, cwd=None, command=SYNC):
 
 
 def merged_tree_errors(plan):
-    """The failures of the checks on the merged tree: the full check, then in one call of the runner the checks of
-    the Verification section and each test file that the plan changed or added. Each check runs in a new process, so
-    a plan that changes the tools is checked with its own tools."""
+    """The failures of the checks on the merged tree: the full check, then the runs of `plan_runs`. Each check runs in
+    a new process, so a plan that changes the tools is checked with its own tools."""
     # a feature that joined the plan after its creation leaves the tables of the milestone stale; the merge owns them
     progress.regenerate()
     shell(["git", "add", "--", "docs/milestones"])
@@ -560,27 +583,29 @@ def merged_tree_errors(plan):
     code, output = tool("check", env={TOOL_COMMIT: "1"})
     if code != 0:
         return [f"python -m tools.check fails:\n{output}"]
-    outputs = []
     project = load_project()
-    names = [name for kind, name in plan_checks(plan) if kind == "TEST"]
-    names += [name for name in test.changed_tests("HEAD") if name not in names]
-    names, skipped = test.demand_split(project, "TEST", names)
-    commands, skipped_commands = test.demand_split(project, "COMMAND", [name for kind, name in plan_checks(plan) if kind == "COMMAND"])
-    for line in skipped + skipped_commands:
+    runs, skipped = plan_runs(plan, project)
+    for line in skipped:
         print(line)
     failures = test.demand_errors([Problems(plan)], [name for _, name in demand_lines(plan, project)], "python -m tools.plan_close check")
-    if names:
-        code, output = tool("test", *names)
+    outputs = []
+    for args in runs:
+        code, output = tool("test", *args)
         outputs.append(output)
         if code != 0:
-            failures.append(f"the tests {' '.join(names)} fail:\n{output}")
-    for name in commands:
-        code, output = tool("test", f"COMMAND {name} passes")
-        outputs.append(output)
-        if code != 0:
-            failures.append(f"the check 'COMMAND {name}' fails:\n{output}")
+            failures.append(f"{repr(args[0]) if args else 'the whole suite'} fails:\n{output}")
     print(test.count_line(outputs))
     return failures
+
+
+def plan_runs(plan, project):
+    """The runs of the test tool for the checks of a plan: first the whole suite, then each command of the
+    Verification section that is not on demand. Returns the arguments of each run and a skip line for each on-demand
+    check, in the order of `demand_lines`."""
+    own = test.on_demand(project)
+    commands = [name for kind, name in plan_checks(plan) if kind == "COMMAND" and name not in own]
+    skipped = [test.skip_line(kind, name) for kind, name in demand_lines(plan, project)]
+    return [[]] + [[f"COMMAND {name} passes"] for name in dict.fromkeys(commands)], skipped
 
 
 def extension_errors(plan):
@@ -590,10 +615,10 @@ def extension_errors(plan):
     for row in read_table(read(path), None, EXTENSION_HEADER, rel(path)):
         if row["Decision"] in FEATURE_EXTENSIONS and row["Detail"] in known:
             continue
-        if row["Decision"] == "dropped" and 1 <= words(row["Detail"]) <= 12:
+        if row["Decision"] == "dropped" and 1 <= words(row["Detail"]) <= RECORD_WORDS:
             continue
         errors.append(
-            f"{rel(path)}: {row['ID']} needs the decision 'feature' or 'refactor' with a milestone id, or 'dropped' with a reason of max 12 words"
+            f"{rel(path)}: {row['ID']} needs the decision 'feature' or 'refactor' with a milestone id, or 'dropped' with a reason of max {RECORD_WORDS} words"
         )
     return errors
 
@@ -707,10 +732,10 @@ def close():
     plan, milestone, problems = context()
     gate(plan, milestone, problems)
     done = plan["meta"]["done"]
-    replanned = {r["ids"][1] for r in problems.records if r["type"] == "plan unblocked" and r["ids"][0] == "replan"}
+    stopped = stopped_ids(problems)
     for item in plan["ids"]:
         row = target_row(plan, milestone, item)
-        if item in done or not row or row.get("State") == "dropped" or item in replanned:
+        if item in done or not row or row.get("State") == "dropped" or item in stopped:
             continue
         if plan["field"] == "bugs":
             record = problems.last(("bug verified", "bug verified withdrawn"), item)
@@ -751,7 +776,39 @@ def block():
     problems.record("plan blocked", *ids)
     problems.save()
     commit(f"Plan blocked: {plan['id']}", [plan["dir"]], verify=False)
-    print(f"plan {plan['id']} is blocked, ask the user: accept, drop or replan")
+    print(f"plan {plan['id']} is blocked, ask the user: accept, drop or stop")
+
+
+def answer_open(problems, choice, reason):
+    """Writes the choice of the user into each open Important problem and returns the old answers."""
+    ids = open_plan_important(problems)
+    changed = []
+    for row in problems.rows:
+        if row["ID"] in ids:
+            changed.append(f"{row['ID']}={row['Answer'] or 'open'}")
+            row["Answer"] = f"user {choice} {reason}"
+    return changed
+
+
+def stop(answer):
+    """Stops a plan on a decision of the user: it closes through the normal plan close with its complete steps. Each id
+    with an open step stays open in the milestone, neither done nor dropped."""
+    plan, milestone, problems = worktree_context()
+    busy = [row["Step"] for row in plan["progress"] if row["State"] in ("in progress", "blocked")]
+    if busy:
+        fail(f"step {' '.join(busy)} is not complete: close it, or revert it with python -m tools.step_close revert <step>")
+    steps = open_steps(plan, milestone, problems)
+    items = sorted({step["Feature"] for step in all_steps(plan) if step["Step"] in steps})
+    if not items:
+        fail("no step is open, run plan-close")
+    reason = user_reason(answer, f"Plan {plan['id']} stops, {' '.join(items)} stay open. Why does the user stop the plan?")
+    changed = answer_open(problems, "stop", reason)
+    problems.record("plan stopped", *items, "reason:", *reason.split(), *(["old:", *changed] if changed else []))
+    problems.save()
+    plan["meta"]["status"] = "in progress"
+    save_plan(plan)
+    commit(f"Plan stopped: {plan['id']}", [plan["dir"]], verify=False)
+    print(f"plan {plan['id']} stopped, {' '.join(items)} stay open: run plan-close")
 
 
 def unblock(args, answer):
@@ -761,27 +818,48 @@ def unblock(args, answer):
     choice = args[0] if args else ""
     if choice == "accept" and len(args) == 1:
         item = ""
-    elif choice in ("drop", "replan") and len(args) == 2:
+    elif choice == "drop" and len(args) == 2:
         item = args[1]
     else:
-        fail('usage: python -m tools.plan_close unblock <accept | drop <id> | replan <id>> --answer "<reason of the user>"')
+        fail('usage: python -m tools.plan_close unblock <accept | drop <id>> --answer "<reason of the user>"')
     if item and item not in plan["ids"]:
         fail(f"{item} is not an id of plan {plan['id']}")
     ids = open_plan_important(problems)
     reason = user_reason(answer, f"Open problems of plan {plan['id']}: {' '.join(ids)}. Why does the user choose {choice}?")
-    if choice in ("drop", "replan") and plan["field"] == "bugs":
+    if choice == "drop" and plan["field"] == "bugs":
         problems.record("bug verified withdrawn", item)
-    changed = []
-    for row in problems.rows:
-        if row["ID"] in ids:
-            changed.append(f"{row['ID']}={row['Answer'] or 'open'}")
-            row["Answer"] = f"user {choice} {reason}"
+    changed = answer_open(problems, choice, reason)
     problems.record("plan unblocked", choice, *([item] if item else []), "old:", *changed, "new:", f"user {choice} {reason}")
     problems.save()
     plan["meta"]["status"] = "in progress"
     save_plan(plan)
     commit(f"Plan unblocked: {plan['id']}", [plan["dir"]], verify=False)
     print(f"plan {plan['id']} is in progress, record the review pass")
+
+
+def bug_cases():
+    """The verification of a bug asks for a failing run of its test or command acceptance before a passing run in the
+    evidence of its fix step, read from a sample evidence file."""
+    acceptance = "COMMAND lint_selftest passes"
+    passing = "=== run\nname: lint_selftest\ncommand: lint\nhead: abc\nexit: 0\ndate: now\noutput:\nout\n=== end\n"
+    failing = passing.replace("exit: 0", "expect: fail\nexit: 1")
+    errors = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        plan = {"id": "M001-P002", "dir": Path(folder), "steps": [{"Step": "S01", "Feature": "B01", "Verification": acceptance}]}
+        cases = [
+            ("a command with a passing run only", passing, "B01", acceptance, True),
+            ("a command with a failing run before a passing run", failing + passing, "B01", acceptance, False),
+            ("a test with a passing run only", passing.replace("lint_selftest", "route_save"), "B01", "TEST route_save passes", True),
+            ("a command that no step verifies", failing + passing, "B02", acceptance, True),
+            ("a manual check", "", "B01", "MANUAL look", False),
+        ]
+        for title, text, bug_id, check, refused in cases:
+            write(test.evidence_path(plan, "S01"), text)
+            kind, name = parse_check(check)
+            found = bug_evidence_error(plan, bug_id, kind, name, check)
+            if (found is not None) != refused:
+                errors.append(f"the bug verification of {title}: {found}")
+    return errors, len(cases)
 
 
 def input_cases():
@@ -806,13 +884,52 @@ def input_cases():
     return errors, len(cases)
 
 
+def run_cases():
+    """A plan merge runs the whole suite first, then each command of the Verification section that is not on demand.
+    An on-demand check gets a skip line."""
+    text = "# P\n\n## Verification\n- TEST route_save passes\n- COMMAND lint passes\n- COMMAND slow_scene passes\n- MANUAL look\n"
+    runs, skipped = plan_runs({"text": text}, {"on_demand": ["slow_scene"]})
+    errors = []
+    if runs != [[], ["COMMAND lint passes"]]:
+        errors.append(f"the runs of a plan merge: {runs}")
+    if len(skipped) != 1 or "slow_scene" not in skipped[0]:
+        errors.append(f"the skip lines of a plan merge: {skipped}")
+    return errors, 2
+
+
+def stop_cases():
+    """A stopped plan has no open step: the steps of a stopped id no longer count, and the id stays open."""
+    steps = [{"Step": "S01", "Feature": "F01"}, {"Step": "S02", "Feature": "F02"}]
+    plan = {"field": "features", "steps": steps, "fixes": [], "progress": [{"Step": "S01", "State": "complete"}, {"Step": "S02", "State": "open"}]}
+    milestone = {"features": [{"ID": "F01", "State": "in progress"}, {"ID": "F02", "State": "in progress"}]}
+    stopped = SimpleNamespace(records=[{"type": "plan stopped", "ids": ["F02", "reason:", "the", "check", "cannot", "pass"]}])
+    errors = []
+    if open_steps(plan, milestone, SimpleNamespace(records=[])) != ["S02"]:
+        errors.append("a running plan without a stop has the open step S02")
+    if open_steps(plan, milestone, stopped) or stopped_ids(stopped) != {"F02"}:
+        errors.append(f"a stopped plan: open steps {open_steps(plan, milestone, stopped)}, stopped ids {stopped_ids(stopped)}")
+    return errors, 2
+
+
 def selftest():
     """A plan merge after a move of the milestone branch syncs the plan branch, and a sync with a conflict stops it.
     The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree. A plan
-    review start prints each input of the reviewer."""
+    review start prints each input of the reviewer, and a plan merge runs the whole suite."""
     config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
     sync = ["git", *config, "merge", "--no-ff", "--no-edit", "milestone"]
     errors, inputs = input_cases()
+    found, runs = run_cases()
+    errors += found
+    inputs += runs
+    found, stops = stop_cases()
+    errors += found
+    inputs += stops
+    found, count = tuning_cases()
+    errors += found
+    inputs += count
+    found, count = bug_cases()
+    errors += found
+    inputs += count
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         repository, worktree = Path(folder) / "repository", Path(folder) / "worktree"
         repository.mkdir()
@@ -862,6 +979,8 @@ def run(args):
         return merge(rest[0])
     if command == "unblock":
         return unblock(rest, answer)
+    if command == "stop" and not rest:
+        return stop(answer)
     simple = {"sync": sync, "tuning": tuning, "reviewed": reviewed, "review-passed": review_passed, "block": block}
     if command in simple and not rest:
         return simple[command]()
@@ -869,7 +988,7 @@ def run(args):
         "usage: python -m tools.plan_close [close | merge <plan> | tuning"
         " | check [<id> --answer yes|no [--by agent]] | verify-bug <bug>]\n"
         "in the worktree of the plan: python -m tools.plan_close <sync | reviewed | review-passed | check [<name>] | block"
-        ' | unblock <accept | drop <id> | replan <id>> --answer "<reason of the user>">'
+        ' | unblock <accept | drop <id>> --answer "<reason of the user>" | stop --answer "<reason of the user>">'
     )
 
 

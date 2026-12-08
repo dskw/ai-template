@@ -60,7 +60,9 @@ def section(text, heading):
     return "\n".join(body).strip()
 
 
-def validate(milestone, all_milestones):
+def validate(milestone, all_milestones, draft=True):
+    """The lint errors of a milestone file. An open milestone keeps its ids, states and plans, so only a draft has
+    them checked."""
     errors = []
     name = milestone["rel"]
     if not section(milestone["text"], "Goal"):
@@ -70,7 +72,7 @@ def validate(milestone, all_milestones):
     if not milestone["features"] and not milestone["bugs"]:
         errors.append(f"{name}: a milestone needs one feature or one bug")
     for number, row in enumerate(milestone["features"], 1):
-        if row["ID"] != f"F{number:02d}":
+        if draft and row["ID"] != f"F{number:02d}":
             errors.append(f"{name}: feature row {number} must have the id F{number:02d}")
         low, high = TEXT_LIMITS["feature"]
         if not low <= words(row["Feature"]) <= high:
@@ -79,10 +81,10 @@ def validate(milestone, all_milestones):
             errors.append(f"{name}: {row['ID']}: Type must be new, update or refactor")
         if not parse_check(row["Acceptance"]):
             errors.append(f"{name}: {row['ID']}: the acceptance must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
-        if row["Plans"] or row["State"] != "open":
+        if draft and (row["Plans"] or row["State"] != "open"):
             errors.append(f"{name}: {row['ID']}: Plans must be empty and State must be open")
     for number, row in enumerate(milestone["bugs"], 1):
-        if row["ID"] != f"B{number:02d}":
+        if draft and row["ID"] != f"B{number:02d}":
             errors.append(f"{name}: bug row {number} must have the id B{number:02d}")
         errors += [f"{name}: {error}" for error in progress.bug_errors(milestone, row, all_milestones)]
     return errors

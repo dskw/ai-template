@@ -8,7 +8,7 @@ The entry format and the limits are in `docs/DOCS_CONVENTIONS.md`, section Local
 
 ## Procedure
 1. In the worktree of a plan, do not write the entry. Add the fact as a row with the prefix `Memory:` to `extensions.md` of the plan and stop. The plan close saves it.
-2. Set the type of the fact: `user`, `feedback`, `project` or `reference`.
+2. Set the type of the fact: `user`, `feedback`, `project` or `reference`. Set `readers` to the readers that must follow it, as D2309 names them.
 3. Reject the fact when the code shows it or when a conventions file states it.
 4. Reject progress, status, architecture, file paths and bug fixes.
 5. Search `docs/MEMORY.md` for an entry on the same subject. Update that entry. Do not add a duplicate.

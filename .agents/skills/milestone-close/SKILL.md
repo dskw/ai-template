@@ -5,15 +5,13 @@ description: Runs the acceptance checks of the open milestone and closes it, or 
 # milestone-close
 
 The rules are in `docs/DOCS_CONVENTIONS.md`, sections Milestone close and Gates.
-Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone, with no second command.
-An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.
 2. Run `python -m tools.test`, the whole suite. For each failure, run `bug-report`, stop the close and create a fix plan with `plan-create`.
 3. Follow the section Milestone review.
 4. Run `python -m tools.milestone_close check`.
-5. For a manual check, build the package yourself, without an agent, with `python -m tools.check_package milestone` as the section Manual verification of `step-run` names it. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds, as D308 of `docs/DOCS_CONVENTIONS.md` names it.
+5. For a manual check, build the package yourself, without an agent, with `python -m tools.check_package milestone` as the skill `step-manual` names it. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds, as D308 of `docs/DOCS_CONVENTIONS.md` names it.
 6. Run `python -m tools.licenses`. Add the row of each item that it lists to `docs/LICENSES.md` and commit it. Ask the user when the license answers of the bindings forbid the license.
 7. Ask the user to close the package. Run `python -m tools.milestone_close`. It writes the version and the changelog entry from the done features and the fixed bugs. Fix each item that the gate names and run it again.
 8. When the tool lists files with a merge conflict, resolve them and run `git add`.

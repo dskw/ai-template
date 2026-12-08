@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -13,6 +14,7 @@ from tools._lib import (
     LOG_FOLDER,
     MANUAL_RECORDS,
     ON_DEMAND_RECORDS,
+    PROJECT_FILE,
     ROOT,
     Fail,
     Problems,
@@ -68,8 +70,8 @@ def append_evidence(plan, step_id, name, command, code, output, extra=()):
         f"=== run\nname: {name}\ncommand: {command}\nhead: {git('rev-parse', '--short=12', 'HEAD')}\n{lines}"
         f"exit: {code}\ndate: {stamp}\noutput:\n{output.rstrip()}\n=== end\n"
     )
+    # the step tool commits the evidence with the review start and with the step close
     write(path, (read(path) if path.exists() else "") + block)
-    commit(f"Evidence: {plan['id']} {step_id}", [path], verify=False)
 
 
 def evidence_runs(plan, step_id):
@@ -101,6 +103,20 @@ def failed_before_passed(plan, step_id, name):
     runs = [run for run in evidence_runs(plan, step_id) if run["name"] == name]
     failed = next((index for index, run in enumerate(runs) if run["expect"] == "fail" and run["counts"] and run["code"] != 0), None)
     return failed is not None and any(run["expect"] == "pass" and run["code"] == 0 for run in runs[failed + 1 :])
+
+
+# the kinds of a check that run as a run that must fail, so a bug step shows its failing run of such an acceptance
+MUST_FAIL_KINDS = ("TEST", "COMMAND")
+
+
+def failing_run_error(plan, step_id, kind, name):
+    """The error of a bug step whose evidence shows no failing run of its check before a passing run, or None."""
+    if kind not in MUST_FAIL_KINDS or failed_before_passed(plan, step_id, name):
+        return None
+    return (
+        f"the evidence of {step_id} must show a failing run of {name} before a passing run:"
+        f" run python -m tools.test {name} --step {step_id} --fails on the code before the fix"
+    )
 
 
 SPIKE_BRANCH = re.compile(r"^spike/(M\d{3}-P\d{3})-R\d{2}$")
@@ -648,9 +664,24 @@ def count_line(texts, plan=None):
     return line
 
 
-def fails_as_expected(cases, name, contains):
-    """Whether a run that must fail counts: the build passed, the test ran and it failed."""
-    found = [bad for case, bad, _ in cases or [] if matches(case, name, contains)]
+def writes_report(command, project):
+    """Whether a command line calls the test runner of `test_command`, the words before its first option or name
+    placeholder, so that a run of it writes the test report."""
+    words = []
+    for word in project.get("test_command", "").split():
+        if word.startswith("--") or "{" in word:
+            break
+        words.append(word)
+    return bool(words and project.get("test_report")) and " ".join(words) in command
+
+
+def fails_as_expected(cases, name, contains, code=None):
+    """Whether a run that must fail counts. A command without a test report counts by its exit code `code`. A test
+    counts when the build passed, the test ran and it failed; a command with a test report, under the name None, when
+    the build passed and a test of the report failed."""
+    if code is not None:
+        return (True, "failed as it must") if code != 0 else (False, "no failing run: the command passed")
+    found = [bad for case, bad, _ in cases or [] if name is None or matches(case, name, contains)]
     if cases is None or not found:
         return False, "no failing run: the build failed or no test has the name"
     if not any(found):
@@ -660,7 +691,7 @@ def fails_as_expected(cases, name, contains):
 
 def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False):
     """Runs the suite, the named tests in one call of the runner, or a named command. `name` is one name or a list
-    of test names. A run that must fail counts only when the build passes and the test fails. An on-demand check runs
+    of test names. A run that must fail counts under the rules of `fails_as_expected`. An on-demand check runs
     only with `demand`, alone, and a run with `step_id` records its result. Returns the exit code and the short
     result."""
     hold_run()
@@ -700,7 +731,11 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     wanted = names if kind == "TEST" else []
     extra = []
     if must_fail:
-        counts, text = fails_as_expected(None if hung else cases, names[0], contains)
+        if hung:
+            counts, text = False, "no failing run: the run hung"
+        else:
+            report = kind == "COMMAND" and writes_report(command, project)
+            counts, text = fails_as_expected(cases, None if report else names[0], contains, code if kind == "COMMAND" and not report else None)
         extra = ["expect: fail"] + ([] if counts else ["counts: no"]) + ([f"mutation: {mutation}"] if mutation else [])
         evidence_code = 1 if counts else 0
         code, text = (0 if counts else 1), f"{text}, full output: {log}"
@@ -720,8 +755,8 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     return code, "\n".join([*skipped, text])
 
 
-def mutate(name, patch, plan, step_id, contains):
-    """Runs a test as a run that must fail on the tree with a patch, then takes the patch back. The work tree is clean
+def mutate(kind, name, patch, plan, step_id, contains):
+    """Runs a test or a command as a run that must fail on the tree with a patch, then takes the patch back. The work tree is clean
     before and after."""
     hold_run()
     if not clean_tree():
@@ -733,7 +768,7 @@ def mutate(name, patch, plan, step_id, contains):
         fail(f"the patch {patch} does not apply:\n{output}")
     git("apply", patch)
     try:
-        return execute("TEST", name, plan, step_id, contains, True, patch, demand=True)
+        return execute(kind, name, plan, step_id, contains, True, patch, demand=True)
     finally:
         code, output = shell(["git", "apply", "-R", patch])
         if code != 0 or not clean_tree():
@@ -769,7 +804,7 @@ USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
     ' | <command name> or "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>]'
     ' | <name> --mutation <patch> [--step <step>] | --worktree <path> [<name or check line> ...] [--contains] [--fails]'
-    ' | --review [--worktree <path>] <test function or its path> [...] | [--review] [--worktree <path>] wait | --selftest'
+    ' | --review [--worktree <path>] <test function or its path> [...] | --review [--worktree <path>] <command of review_commands> | [--review] [--worktree <path>] wait | --selftest'
 )
 
 # a call of a long tool waits this many seconds for its run, below the longest timeout of the shell tool of an agent
@@ -786,15 +821,30 @@ def wait_folder(tool, root=None):
     """The folder of the detached run of a tool in the Git folder of the worktree `root` that the run works on, else
     of this worktree. So each worktree holds one run of a tool, whichever worktree started it."""
     if root is None or Path(root).resolve() == ROOT.resolve():
-        return git_dir() / f"setup-{tool}-run"
+        return git_dir() / f"setup-{short(tool)}-run"
     code, output = shell(["git", "-C", str(root), "rev-parse", "--absolute-git-dir"])
     if code != 0:
         fail(f"{root} has no Git folder:\n{output}")
-    return Path(output.strip()) / f"setup-{tool}-run"
+    return Path(output.strip()) / f"setup-{short(tool)}-run"
+
+
+def module(tool):
+    """The module of a tool: a name of the setup tools folder, or the dotted name of a tool of `project_tools`."""
+    return tool if "." in tool else f"tools.{tool}"
+
+
+def short(tool):
+    return tool.rpartition(".")[2]
+
+
+def tool_packages():
+    """The packages of the tools that wait for a nested run: `tools` and the folder of `project_tools`."""
+    own = load_project().get("project_tools") if PROJECT_FILE.exists() else None
+    return ("tools.", *([f"{own}."] if own else []))
 
 
 def command_line(tool, args):
-    return " ".join([f"python -m tools.{tool}", *(f'"{arg}"' if not arg or " " in arg else arg for arg in args)])
+    return " ".join([f"python -m {module(tool)}", *(f'"{arg}"' if not arg or " " in arg else arg for arg in args)])
 
 
 def run_about(folder):
@@ -812,12 +862,13 @@ def nested():
         return True
     me = psutil.Process()
     own = me.cmdline()[1:]
+    packages = tool_packages()
     for process in me.parents():
         try:
             line = process.cmdline()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
-        if line[1:] != own and any(flag == "-m" and module.startswith("tools.") for flag, module in zip(line, line[1:])):
+        if line[1:] != own and any(flag == "-m" and name.startswith(packages) for flag, name in zip(line, line[1:])):
             return True
     return False
 
@@ -827,18 +878,18 @@ def wait_hint(tool, prefix=()):
 
 
 def detach(tool, args, root=None, prefix=(), folder=None):
-    """Starts `python -m tools.<tool> <args>` as a run that outlives the shell call, then waits for it as `wait`
+    """Starts `python -m <module of the tool> <args>` as a run that outlives the shell call, then waits for it as `wait`
     does. `root` is the worktree that the run works on, and `prefix` holds the options of its `wait` call."""
     root = Path(root or ROOT).resolve()
     folder = folder or wait_folder(tool, root)
     holder = lock_state(folder / "run.txt", set())
     if holder and not (folder / "exit.txt").exists():
-        fail(f"a run of python -m tools.{tool} for this worktree still runs as {holder.partition(':')[0]}:\n{run_about(folder)}\ncall {wait_hint(tool, prefix)}")
+        fail(f"a run of python -m {module(tool)} for this worktree still runs as {holder.partition(':')[0]}:\n{run_about(folder)}\ncall {wait_hint(tool, prefix)}")
     folder.mkdir(parents=True, exist_ok=True)
     for name in ("exit.txt", "output.txt", "run.txt"):
         (folder / name).unlink(missing_ok=True)
     if subprocess.run([sys.executable, "-m", "tools.test", "--launch", tool, str(root), *args], cwd=ROOT).returncode != 0:
-        fail(f"the run of python -m tools.{tool} did not start")
+        fail(f"the run of python -m {module(tool)} did not start")
     return wait_run(tool, folder=folder, prefix=prefix)
 
 
@@ -864,7 +915,7 @@ def launch(tool, root, args):
 
 def keep(tool, root, args):
     """Runs the tool of a detached run and writes its exit code for `wait`."""
-    code = subprocess.run([sys.executable, "-m", f"tools.{tool}", *args], cwd=ROOT).returncode
+    code = subprocess.run([sys.executable, "-m", module(tool), *args], cwd=ROOT).returncode
     write(wait_folder(tool, root) / "exit.txt", f"{code}\n")
     return code
 
@@ -881,12 +932,12 @@ def wait_run(tool, limit=WAIT_LIMIT, poll=WAIT_POLL, folder=None, prefix=()):
             print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
             return int(read(folder / "exit.txt").strip())
         if not (folder / "run.txt").exists():
-            fail(f"no run of python -m tools.{tool} for this worktree")
+            fail(f"no run of python -m {module(tool)} for this worktree")
         holder = lock_state(folder / "run.txt", set())
         if holder is None:
             print(run_about(folder))
             print((folder / "output.txt").read_text(encoding="utf-8", errors="replace").rstrip())
-            fail(f"the run of python -m tools.{tool} ended without an exit code")
+            fail(f"the run of python -m {module(tool)} ended without an exit code")
         if time.monotonic() - start >= limit:
             print(f"still running as {holder.partition(':')[0]}:\n{run_about(folder)}\ncall {wait_hint(tool, prefix)}")
             return STILL_RUNNING
@@ -947,16 +998,19 @@ def unknown_names(names, words, contains=False):
     return [name for name in names if not name_parts(name) or not all(known(part) for part in name_parts(name))]
 
 
-def review_refusal(kind, names, args, functions):
+def review_refusal(kind, names, args, functions, commands=()):
     """The refusal of a run of a reviewer: it runs only the whole name of a test function of `functions` or its
-    qualified path, never the suite, a command, an empty name or a folder word, and writes no evidence. The runner
-    filters by a part of the name, so a folder word or a crate word runs nearly each test."""
+    qualified path, or one command of `commands`, never the suite, another command, an empty name or a folder word,
+    and writes no evidence. The runner filters by a part of the name, so a folder word or a crate word runs nearly
+    each test."""
     if "--step" in args or "--mutation" in args:
         return "a review run writes no evidence and applies no patch: drop --step and --mutation"
     if "--contains" in args:
         return "a review run takes whole test names: drop --contains"
+    if kind == "COMMAND" and len(names) == 1 and names[0] in commands:
+        return None
     if kind != "TEST" or not names:
-        return "a review run takes only named tests: the suite and a command run in the step or the plan close"
+        return "a review run takes only named tests and one command of review_commands: the suite and another command run in the step or the plan close"
     broad = [name for name in names if not name_parts(name) or functions is None or name_parts(name)[-1] not in functions]
     if broad:
         shown = ", ".join(f'"{name}"' for name in broad)
@@ -977,13 +1031,26 @@ def worktree_target(path):
     return root, f"worktree: {root.as_posix()}\nbranch: {name.strip() or 'detached'}\nhead: {commit_id.strip()}"
 
 
+def review_worktree(review, worktree, here=None):
+    """The worktree of a run: a review run without --worktree runs the main repository, which holds the start code."""
+    from tools import agent_guard
+
+    main = agent_guard.main_root().resolve()
+    here = (here or ROOT).resolve()
+    if review and worktree is None and os.path.normcase(str(main)) != os.path.normcase(str(here)):
+        return main.as_posix()
+    return worktree
+
+
 def run_in_worktree(path, args):
     """Runs the test tool of a worktree with the other arguments there, after a line with the path and the head commit.
     A run in another worktree writes no evidence and applies no patch."""
     if "--step" in args or "--mutation" in args:
         fail("a run with --worktree writes no evidence and applies no patch: drop --step and --mutation")
     root, header = worktree_target(path)
-    print(header, flush=True)
+    # a review run prints the worktree line in the run of the worktree itself
+    if "--review" not in args:
+        print(header, flush=True)
     return subprocess.run([sys.executable, "-m", "tools.test", *args], cwd=root).returncode
 
 
@@ -1003,6 +1070,15 @@ def worktree_cases():
         except Fail:
             pass
     worktree = (agent_guard.main_root() / ".worktrees" / "M012-P021-sample").as_posix()
+    main = agent_guard.main_root().resolve()
+    for review, given, here, wanted in (
+        (True, None, Path(worktree), main.as_posix()),
+        (True, None, main, None),
+        (True, worktree, main, worktree),
+        (False, None, Path(worktree), None),
+    ):
+        if review_worktree(review, given, here) != wanted:
+            errors.append(f"the worktree of a run with review {review}, --worktree {given} in {here}: {review_worktree(review, given, here)}, expected {wanted}")
     for command, allowed in (
         (f"python -m tools.test --review --worktree {worktree} route_save", True),
         (f'python -m tools.test --review --worktree "{worktree}" "TEST route_save passes"', True),
@@ -1022,7 +1098,7 @@ def worktree_cases():
         refusal = agent_guard.bash_refusal("reviewer", command)
         if (refusal is None) != allowed:
             errors.append(f"guard of the reviewer on '{command}': {refusal}")
-    return errors, 18
+    return errors, 22
 
 
 def name_cases():
@@ -1063,9 +1139,11 @@ def name_cases():
         ("a part of a name", ("TEST", ["route_"]), [], True),
         ("a run with --contains", ("TEST", ["route_save"]), ["--contains"], True),
         ("a project without test files", ("TEST", ["route_save"]), [], True),
+        ("a command of review_commands", ("COMMAND", ["fast_selftest"]), [], False),
+        ("a command of review_commands with evidence", ("COMMAND", ["fast_selftest"]), ["--step", "S01"], True),
     ]
     for title, (kind, names), args, refused in review:
-        found = review_refusal(kind, names, args, None if title == "a project without test files" else functions)
+        found = review_refusal(kind, names, args, None if title == "a project without test files" else functions, ["fast_selftest"])
         if (found is not None) != refused:
             errors.append(f"the review run of {title}: {found}")
     return errors, len(cases) + 1 + len(review)
@@ -1097,6 +1175,21 @@ def summary_cases():
         errors.append(f"the end of a run with one failure: {lines[-3:]}, expected {wanted}")
     if end_lines("passed 2\nran 2: a, b", []) != "summary: passed 2":
         errors.append(f"the end of a passed run: {end_lines('passed 2', [])}")
+    return errors, 2
+
+
+def evidence_cases():
+    """A run with `--step` writes its block into the evidence file and leaves it uncommitted: the head stays."""
+    import tempfile
+
+    before = git("rev-parse", "HEAD")
+    with tempfile.TemporaryDirectory() as folder:
+        plan = {"id": "M001-P001", "dir": Path(folder)}
+        append_evidence(plan, "S01", "route_save", "TEST", 0, "ok")
+        text = read(evidence_path(plan, "S01")) if evidence_path(plan, "S01").is_file() else ""
+    errors = [] if "=== run\nname: route_save" in text else [f"the evidence of a run: {text!r}"]
+    if git("rev-parse", "HEAD") != before:
+        errors.append("a run with --step made a commit")
     return errors, 2
 
 
@@ -1172,6 +1265,59 @@ def failure_cases():
     if "5 ran" not in line or "test_list" not in line or missing:
         errors.append(f"the count without test_list: {line}")
     return errors, 7
+
+
+def must_fail_cases():
+    """A run that must fail takes one test or one command. A command counts by its exit code, and a bug step with a
+    command acceptance needs its failing run before a passing run, read from a sample evidence file."""
+    errors = []
+    project = {"test_report": "report.xml"}
+    refusals = [
+        ("one command", "COMMAND", ["lint_selftest"], project, False),
+        ("one command without a test report", "COMMAND", ["lint_selftest"], {}, False),
+        ("one test", "TEST", ["route_save"], project, False),
+        ("one test without a test report", "TEST", ["route_save"], {}, True),
+        ("two tests", "TEST", ["route_save", "load_all"], project, True),
+        ("the suite", "SUITE", [], project, True),
+    ]
+    for title, kind, names, bindings, refused in refusals:
+        found = must_fail_refusal(kind, names, bindings)
+        if (found is not None) != refused:
+            errors.append(f"the run that must fail of {title}: {found}")
+    counts = [
+        ("a command that fails", fails_as_expected(None, "lint_selftest", False, 1)[0], True),
+        ("a command that passes", fails_as_expected(None, "lint_selftest", False, 0)[0], False),
+        ("a test without a report", fails_as_expected(None, "route_save", False)[0], False),
+        ("a command whose build failed before its report", fails_as_expected(None, None, False)[0], False),
+        ("a command with a failed test in its report", fails_as_expected([("crate a::one", False, ""), ("crate a::two", True, "")], None, False)[0], True),
+        ("a command with a passing report", fails_as_expected([("crate a::one", False, "")], None, False)[0], False),
+    ]
+    runner = {"test_command": "python -m tools.cargo nextest run --workspace {names}", "test_report": "report.xml"}
+    counts += [
+        ("the report of a runner command", writes_report("python -m tools.cargo nextest run -p game_client", runner), True),
+        ("the report of a chain with the runner", writes_report("python -m tools.cargo check && python -m tools.cargo nextest run -p a", runner), True),
+        ("the report of another command", writes_report("python -m tools.lint selftest", runner), False),
+        ("the report without test_report", writes_report("python -m tools.cargo nextest run -p a", {"test_command": runner["test_command"]}), False),
+    ]
+    errors += [f"the count of {title}: {found}" for title, found, wanted in counts if found != wanted]
+
+    def block(expect, code):
+        return f"=== run\nname: lint_selftest\ncommand: python -m tools.lint selftest\nhead: abc\nexpect: {expect}\nexit: {code}\ndate: now\noutput:\nout\n=== end\n"
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        plan = {"id": "M001-P002", "dir": Path(folder)}
+        gates = [
+            ("a command with a passing run only", "COMMAND", block("pass", 0), True),
+            ("a command with a failing run before a passing run", "COMMAND", block("fail", 1) + block("pass", 0), False),
+            ("a command with a failing run after a passing run", "COMMAND", block("pass", 0) + block("fail", 1), True),
+            ("a manual check", "MANUAL", "", False),
+        ]
+        for title, kind, text, refused in gates:
+            write(evidence_path(plan, "S01"), text)
+            found = failing_run_error(plan, "S01", kind, "lint_selftest")
+            if (found is not None) != refused:
+                errors.append(f"the gate of {title}: {found}")
+    return errors, len(refusals) + len(counts) + len(gates)
 
 
 def feature_cases():
@@ -1333,7 +1479,7 @@ def slot_cases():
 
 def selftest():
     errors, count = [], 0
-    for cases in (worktree_cases, name_cases, failure_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases):
+    for cases in (worktree_cases, name_cases, failure_cases, must_fail_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases, evidence_cases):
         found, number = cases()
         errors += found
         count += number
@@ -1358,6 +1504,16 @@ def kind_and_names(args, table=None):
     return "TEST", [name for _, name in checks]
 
 
+def must_fail_refusal(kind, names, project):
+    """The refusal of a run that must fail: it takes one test or one command. A test needs `test_report`, so the tool
+    can tell a failed test from a failed build."""
+    if kind not in MUST_FAIL_KINDS or len(names) != 1:
+        return "a run that must fail takes one test or one command"
+    if kind == "TEST" and not project.get("test_report"):
+        return "a run that must fail needs test_report in tools/project.toml, so the tool can tell a failed test from a failed build"
+    return None
+
+
 def run(args):
     if args == ["--selftest"]:
         selftest()
@@ -1370,19 +1526,22 @@ def run(args):
     args = [arg for arg in args if arg != "--review"]
     rest = list(args)
     worktree = take_option(rest, "--worktree")
+    worktree = review_worktree(review, worktree)
     root = worktree_target(worktree)[0] if worktree is not None else ROOT.resolve()
     prefix = [*(["--review"] if review else []), *(["--worktree", worktree] if worktree is not None else [])]
     if rest == ["wait"]:
         return wait_run("test", folder=wait_folder("test", root), prefix=prefix)
     if review:
         kind, names = kind_and_names([arg for arg in rest if arg not in ("--fails", "--contains")])
-        refusal = review_refusal(kind, names, rest, test_functions(load_project(), root) if kind == "TEST" else None)
+        refusal = review_refusal(kind, names, rest, test_functions(load_project(), root) if kind == "TEST" else None, load_project().get("review_commands", []))
         if refusal:
             fail(refusal + "\n" + USAGE)
     if not nested():
         return detach("test", [*(["--review"] if review else []), *args], root, prefix)
     if worktree is not None:
         return run_in_worktree(worktree, [*(["--review"] if review else []), *rest])
+    if review:
+        print(worktree_target(str(ROOT))[1], flush=True)
     args = rest
     step_id = take_option(args, "--step")
     patch = take_option(args, "--mutation")
@@ -1392,10 +1551,9 @@ def run(args):
     unknown = unknown_names(names, test_words(load_project()), contains) if kind == "TEST" else []
     if unknown:
         fail(f"no command and no test has the name {', '.join(name if name.strip() else repr(name) for name in unknown)}; this run built nothing\n" + USAGE)
-    if must_fail and (kind != "TEST" or len(names) != 1):
-        fail("a run that must fail takes one test\n" + USAGE)
-    if must_fail and not load_project().get("test_report"):
-        fail("a run that must fail needs test_report in tools/project.toml, so the tool can tell a failed test from a failed build")
+    refusal = must_fail_refusal(kind, names, load_project()) if must_fail else None
+    if refusal:
+        fail(refusal + "\n" + USAGE)
     plan = None
     if step_id:
         plan = require_plan()
@@ -1403,7 +1561,7 @@ def run(args):
         if state != "in progress":
             fail(f"step {step_id} has state {state}. Evidence is written for a step in progress only")
     if patch:
-        code, output = mutate(names, patch, plan, step_id, contains)
+        code, output = mutate(kind, names, patch, plan, step_id, contains)
     else:
         code, output = execute(kind, names, plan, step_id, contains, must_fail, demand=True)
     print(output)

@@ -5,7 +5,6 @@ description: Verifies each fixed bug of a fix plan at plan close and records the
 # bug-fix
 
 The rules are in `docs/DOCS_CONVENTIONS.md`, sections Bugs and Plan close.
-Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone, with no second command.
 
 ## Procedure
 1. Read the bug ids from the field `bugs` of the active plan.
@@ -16,5 +15,5 @@ Before each command with `--answer`, ask the user in the chat and wait for the a
 ## Rules
 - This skill verifies only. It writes nothing to the milestone file.
 - The tool checks that the acceptance passes now.
-- For a regression test, the tool checks that the evidence shows a failing run before a passing run.
+- For a regression test or an acceptance command, the tool checks that the evidence shows a failing run before a passing run.
 - A bug that the tool did not verify stays in the `Bugs` table after the plan close.

@@ -16,8 +16,8 @@ The caller gives you:
 - For a spike, the report of the spike with each failure of the whole suite and its cause.
 
 ## Procedure
-1. Run `git rev-parse --show-toplevel`. Compare the result with the worktree or the repository that the task names. When they differ and the task names a worktree, use the absolute paths of that worktree for each read and write. Run each git command there as `git -C <worktree> <arguments>`, and each other command as `cd <worktree> && <command>`. When they differ and the task names no worktree, stop and report both paths. Read files only in that worktree, in the main repository and in the dependency sources that the task names. Report a missing path instead of a search elsewhere. A web source is no file.
-2. Read `docs/MEMORY.md`. Open each entry of the types user and feedback and follow it. Such a memory adds its conditions to each step that it touches, of a skill and of this procedure. No step overrides it.
+1. Run the worktree check of the section Agents of `AGENTS.md`.
+2. Read the memories as the section Agents of `AGENTS.md` names it.
 3. Read `docs/DOCS_CONVENTIONS.md`, section Research file, and the design sections and code paths of the input.
 4. Read the other files of `docs/research/` that touch the question. Do not repeat a fact that still holds: name the file.
 5. Collect the facts from the documentation, from the code of the repository and from the web. Note the source of each fact.
@@ -28,7 +28,7 @@ The caller gives you:
 10. Write the scope into the line under the title. Write the body in the shape that fits the subject.
 11. End the file with the recommendation or the lessons for the project, then the section `Sources`.
 12. Run `python -m tools.research check <id>` and fix each item that it names. Do not commit: the caller commits.
-13. Write the report into the experiment folder of step 7. Run `python -m tools.agent_report <file> --keep <research file> --worktree <root>` as your last action. The root is the worktree of the task, or the main repository when the task names no worktree. When it refuses, wait for the run, or remove the experiment that it names.
+13. End with the report as your final text. When the stop hook refuses, wait for the run, or remove the experiment that it names, then end again.
 
 ## Sub agents
 When the environment lets you start agents, you can give searches to sub agents. When it does not, do each search yourself.
@@ -39,10 +39,7 @@ When the environment lets you start agents, you can give searches to sub agents.
 - Write the research file yourself.
 
 ## Runs
-- For the source of a dependency, run `python -m tools.project source` and read only in the folder that it prints. Never read a dependency in a folder of the user account, and never ask for a permission to read outside the repository.
-- Run each build, each test and each experiment in the foreground with the longest timeout that the shell tool allows. Never start a build or a test in the background.
-- When a tool prints `still running`, call the `wait` mode of the same tool, for example `python -m tools.test wait`, until it prints the result.
-- Never poll a file or a log in a loop, and never end your turn while a run of the worktree is active.
+- Run each experiment in the foreground too.
 
 ## Output
 Max 10 lines:

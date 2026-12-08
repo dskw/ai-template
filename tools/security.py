@@ -1,6 +1,9 @@
 import re
+import tempfile
+from collections import Counter
+from pathlib import Path
 
-from tools._lib import PROJECT_FILE, any_match, fail, git, load_project, main, run as shell
+from tools._lib import PROJECT_FILE, any_match, fail, load_project, main, plan_changes, plan_diff, run as shell
 
 EXCLUDED = ("denial of service", "rate limits", "resource exhaustion")
 DEPENDENCY_LIST = "dependency list"
@@ -70,14 +73,26 @@ def touched(table, files, lines):
 
 
 def changed_lines(diff, extensions):
-    """The added and removed lines of the files with an extension of the languages of the bindings."""
-    lines, source = [], False
+    """The added and removed lines of the files with an extension of the languages of the bindings. An added line
+    and a removed line that differ only in their indentation or their place cancel each other."""
+    added, removed, source = [], [], False
     for line in diff.splitlines():
         if line.startswith("diff --git "):
             source = line.endswith(tuple(extensions))
         elif source and line[:1] in "+-" and not line.startswith(("+++", "---")):
-            lines.append(line[1:])
-    return lines
+            (added if line[0] == "+" else removed).append(line[1:])
+    moved = Counter(line.strip() for line in added) & Counter(line.strip() for line in removed)
+
+    def kept(lines, budget):
+        out = []
+        for line in lines:
+            if budget[line.strip()] > 0:
+                budget[line.strip()] -= 1
+            else:
+                out.append(line)
+        return out
+
+    return kept(added, moved.copy()) + kept(removed, moved.copy())
 
 
 def scope_text(table, files, lines):
@@ -116,11 +131,15 @@ def project_binding():
 
 
 def scope(commit):
-    """The scope text of the diff since the commit: the touched trust boundaries, or that no security review runs."""
-    table = project_binding()
+    """The scope text of the commits of the plan itself since the commit: the touched trust boundaries, or that no
+    security review runs."""
     extensions = [extension for entry in load_project().get("language", []) for extension in entry.get("extensions", [])]
-    files = git("diff", "--name-only", commit).splitlines()
-    return scope_text(table, files, changed_lines(git("diff", "-U0", commit), extensions))
+    return plan_scope(project_binding(), extensions, commit)
+
+
+def plan_scope(table, extensions, commit, cwd=None):
+    """The scope text of the changes that `plan_diff` gives since the commit. A sync of the milestone branch adds none."""
+    return scope_text(table, plan_changes(commit, cwd), changed_lines(plan_diff(commit, ["-U0"], cwd), extensions))
 
 
 SAMPLE = {
@@ -132,6 +151,37 @@ SAMPLE = {
         {"name": "control socket", "paths": ["src/control.rs"], "instructions": "The socket binds to the loopback address."},
     ],
 }
+
+
+def sync_scopes():
+    """The scope after a sync that brings in a boundary line, and after a plan commit that moves a boundary line."""
+    table = {"boundary": [{"name": "peer messages", "patterns": [r"\bFromPeer\b"], "instructions": "x"}]}
+    with tempfile.TemporaryDirectory() as folder:
+
+        def run_git(*args):
+            code, output = shell(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=folder)
+            if code != 0:
+                fail(f"git {' '.join(args)} failed in the sample repository:\n{output}")
+            return output.strip()
+
+        def put(name, text, message):
+            (Path(folder) / name).write_text(text, encoding="utf-8", newline="\n")
+            run_git("add", "--", name)
+            run_git("commit", "-q", "-m", message)
+
+        run_git("init", "-q", "-b", "milestone")
+        put("a.rs", "fn a() {\n    FromPeer;\n}\nfn b() {}\n", "start")
+        run_git("checkout", "-q", "-b", "plan")
+        base = run_git("rev-parse", "HEAD")
+        put("c.rs", "fn c() {}\n", "plan change")
+        run_git("checkout", "-q", "milestone")
+        put("b.rs", "app.add_message::<FromPeer<Shout>>();\n", "other plan change")
+        run_git("checkout", "-q", "plan")
+        run_git("merge", "-q", "--no-ff", "-m", "sync", "milestone")
+        synced = plan_scope(table, [".rs"], base, folder)
+        put("a.rs", "fn a() {}\nfn b() {\n        FromPeer;\n}\n", "plan moves a line")
+        later = plan_scope(table, [".rs"], base, folder)
+    return synced, later
 
 
 def selftest():
@@ -159,6 +209,11 @@ def selftest():
     expect("the sample binding passes", binding_errors({"security": SAMPLE}) == [])
     broken = {"include": ["memory safety"], "boundary": [{"name": "x", "patterns": ["("]}, {"name": "y", "instructions": "z"}]}
     expect("a wrong include, a missing text, a bad pattern and a boundary without paths fail", len(binding_errors({"security": broken})) == 4)
+    moved = "diff --git a/src/a.rs b/src/a.rs\n-    FromPeer\n+FromPeer\n+x = 1\n"
+    expect("a line that differs only in its indentation or its place counts not", changed_lines(moved, [".rs"]) == ["x = 1"])
+    synced, later = sync_scopes()
+    expect("a boundary line that a sync brought in gives no scope", synced.startswith("security review: no"))
+    expect("a boundary line that the plan moved and indented gives no scope", later.startswith("security review: no"))
     if failures:
         fail("security selftest failed:\n" + "\n".join(failures))
     print(f"security selftest passed: {len(checks)} checks")

@@ -138,6 +138,7 @@ def work_root(command):
 
 ANSWER = re.compile(r"(?:^|\s)--answer(?:\s|=|$)")
 CONFIRMED = re.compile(r"--confirmed(?![\w-])")
+APPROVAL = re.compile(r"-m\s+tools\.approve\b")
 # the values of the binding `confirm_step_close`; the guard below acts the same for each of them
 CONFIRM_STEP_CLOSE = ("prompt", "agent")
 
@@ -157,15 +158,18 @@ def answer_chain(command):
 def answer_refusal(agent, command):
     """The refusal of a command that passes an answer of the user, or None. A command with `--answer` runs alone, so
     the prompt shows only the user key. Only the main session passes `--confirmed`, the yes of the user in the chat;
-    the flag counts also inside quotes, so no shell form hides it. Both rules hold for each value of
+    the flag counts also inside quotes, so no shell form hides it. Only the main session runs an approval with an
+    answer. The rules hold for each value of
     `confirm_step_close`."""
     if answer_chain(command):
         return (
             "A command with --answer runs alone, so the question of the user key stands alone in the prompt."
-            " Run each other command in its own call"
+            " Only a leading cd <folder> && may stand before it. Run each other command in its own call"
         )
     if agent and CONFIRMED.search(command):
         return f"The agent {agent} never passes --confirmed. Only the main session passes the yes of the user"
+    if agent and APPROVAL.search(command) and ANSWER.search(command):
+        return f"The agent {agent} never runs an approval. Only the main session passes the answer of the user"
     return None
 
 
@@ -225,6 +229,9 @@ ANSWER_CASES = [
     ("a step close after a second command", None, "git status; python -m tools.step_close close S01-fix --answer yes", {"prompt": True, "agent": True}),
     ("a step close with the answer no", None, "python -m tools.step_close close S01 --answer no && git status", {"prompt": True, "agent": True}),
     ("an approval with a second command", None, "python -m tools.approve sample S01 --answer yes && git status", {"prompt": True, "agent": True}),
+    ("an approved edit alone", None, 'python -m tools.approve M001-P002 edit --answer "the check cannot pass"', {"prompt": False, "agent": False}),
+    ("an approved edit with a second command", None, 'python -m tools.approve M001 edit --answer "new check" && git status', {"prompt": True, "agent": True}),
+    ("an approved edit of a subagent", "implementor", 'python -m tools.approve M001-P002 edit --answer "the check cannot pass"', {"prompt": True, "agent": True}),
     ("a step text with a second command", None, 'git status && python -m tools.step_close set-text S01 "new text" --answer yes', {"prompt": True, "agent": True}),
     ("a step close and an approval", None, "python -m tools.step_close close S01 --answer yes && python -m tools.approve sample S01 --answer yes", {"prompt": True, "agent": True}),
     ("a step close in a substitution", None, "echo $(python -m tools.step_close close S01 --answer yes)", {"prompt": True, "agent": True}),

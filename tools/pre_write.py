@@ -13,6 +13,7 @@ from tools._lib import (
     common_dir,
     hook_input,
     in_worktree,
+    lifted_files,
     main,
     main_root,
     outside,
@@ -34,13 +35,17 @@ def outside_allowed(name):
     return any(path.startswith(os.path.normcase(os.path.abspath(root)) + os.sep) for root in roots)
 
 
-def block_reason(name, kind):
+def block_reason(name, kind, lifted=()):
+    """The refusal of a write, or None. `lifted` holds the files of an approved edit: they take a write until the next
+    commit."""
     if outside(name):
         return None if outside_allowed(name) else OUTSIDE_MESSAGE
     if any_match(name, GENERATED):
         return GENERATED_MESSAGE
     if any_match(name, SHARED) and in_worktree():
         return f"Shared file of the milestone. Write it in the main repository: {main_root()}"
+    if name in lifted and kind == "write":
+        return None
     if any_match(name, TOOL_OWNED):
         return TOOL_MESSAGE
     if any_match(name, DRAFT_ONLY):
@@ -86,8 +91,9 @@ def agent_reason(data):
 def run(args):
     data = {} if args else hook_input()
     code, paths = split_hook("pre_write", [], data, args)
+    lifted = lifted_files()[1] if any(any_match(name, TOOL_OWNED + DRAFT_ONLY) for name, _ in paths) else []
     for name, kind in paths:
-        reason = block_reason(name, kind) or (None if outside(name) else agent_reason(data))
+        reason = block_reason(name, kind, lifted) or (None if outside(name) else agent_reason(data))
         if reason:
             print(f"{name}: {reason}", file=sys.stderr)
             code = 2

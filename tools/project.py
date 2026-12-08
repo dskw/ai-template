@@ -72,11 +72,22 @@ def errors():
     busy = project.get("busy_programs", [])
     if not (isinstance(busy, list) and all(isinstance(rule, dict) and isinstance(rule.get("program"), str) and isinstance(rule.get("label"), str) and is_text_list(rule.get("flags", [])) and isinstance(rule.get("root_variable", ""), str) for rule in busy)):
         found.append("tools/project.toml: busy_programs must be a list of tables with program, label, optional flags and optional root_variable")
+    own_tools = project.get("project_tools", "")
+    if not (isinstance(own_tools, str) and re.fullmatch(r"\w*", own_tools) and own_tools != "tools"):
+        found.append("tools/project.toml: project_tools must be the name of one folder in the root, outside tools")
+        own_tools = ""
+    elif own_tools and not (ROOT / own_tools / "__init__.py").is_file():
+        found.append(f"tools/project.toml: project_tools names {own_tools}, but {own_tools}/__init__.py does not exist")
     build_tools = project.get("build_tools", [])
+    folders = ["tools", *([own_tools] if own_tools else [])]
     if not is_text_list(build_tools):
-        found.append("tools/project.toml: build_tools must be a list of the names of setup tools that build")
+        found.append("tools/project.toml: build_tools must be a list of the names of tools that build")
     else:
-        found += [f"tools/project.toml: build_tools names {name}, but tools/{name}.py does not exist" for name in build_tools if not re.fullmatch(r"\w+", name) or not (ROOT / "tools" / f"{name}.py").is_file()]
+        found += [
+            f"tools/project.toml: build_tools names {name}, but {' or '.join(f'{folder}/{name}.py' for folder in folders)} does not exist"
+            for name in build_tools
+            if not re.fullmatch(r"\w+", name) or not any((ROOT / folder / f"{name}.py").is_file() for folder in folders)
+        ]
     own = project.get("feature_tests", {})
     if not isinstance(own, dict) or not all(isinstance(value, str) and value.strip() for value in own.values()):
         found.append("tools/project.toml: feature_tests maps each test name to one command line")
@@ -86,6 +97,9 @@ def errors():
         found.append("tools/project.toml: confirm_step_close must be 'prompt' or 'agent'")
     if not is_text_list(project.get("on_demand", [])):
         found.append("tools/project.toml: on_demand must be a list of check names")
+    review = project.get("review_commands", [])
+    if not is_text_list(review) or any(name not in project.get("commands", {}) for name in review):
+        found.append("tools/project.toml: review_commands must be a list of names of [commands]")
     cache = project.get("build_cache", {})
     if not isinstance(cache, dict) or not all(isinstance(value, str) for value in cache.values()):
         found.append("tools/project.toml: [build_cache] maps each environment variable of the shared build cache to its value")

@@ -7,6 +7,7 @@ from tools._lib import (
     AGENT_ANSWER,
     changed_since,
     plan_changes,
+    plan_diff,
     subjects,
     BUG_ID,
     CHECK_CELL,
@@ -14,6 +15,7 @@ from tools._lib import (
     FEATURE_ID,
     FIX_HEADER,
     RESEARCH_CHECK,
+    STEP_EVIDENCE,
     STEP_HEADER,
     ROOT,
     TEXT_LIMITS,
@@ -22,12 +24,16 @@ from tools._lib import (
     active_plans,
     all_steps,
     approval_errors,
+    setup_changes,
+    setup_errors,
     ask,
     clean_tree,
     commit,
     fail,
     find_step,
     git,
+    git_ok,
+    glob_match,
     has_commit,
     load_project,
     main,
@@ -69,7 +75,7 @@ from tools._lib import (
     read_table,
     table_lines,
 )
-from tools.approve import step_base
+from tools.approve import created_commit, step_base
 from tools.plan_create import default_tier
 from tools.project import source_path
 
@@ -141,11 +147,12 @@ def review(step_id):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then close the step")
     base = step_base(problems, step_id)
     subject = f"Step reviewed: {plan['id']} {step_id}"
+    if count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
+        fail(DOCUMENT_FIXES)
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
-    add_covered(plan, problems, step_id)
     problems.record("step reviewed", step_id)
     problems.save()
-    commit(subject, [problems.path, plan["path"]])
+    commit(subject, step_commit_paths(plan, step_id, [problems.path]))
     print(f"review round {count + 1} of step {step_id}")
     scope = security.scope(base) if count == 0 else None
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope)))
@@ -157,7 +164,20 @@ def code_folders(project=None):
     project = load_project() if project is None else project
     if "code_folders" in project:
         return project["code_folders"]
-    return [folder for entry in project.get("language", []) for folder in entry["source"] + entry["tests"]] + ["tools"]
+    own = [project["project_tools"]] if project.get("project_tools") else []
+    return [folder for entry in project.get("language", []) for folder in entry["source"] + entry["tests"]] + ["tools", *own]
+
+
+DOCUMENT_FIXES = (
+    "the fixes since the last round change only documents, so no further round runs:"
+    " read the changed lines, then write confirmed or re-raised <trigger> with python -m tools.step_close check-problem"
+)
+
+
+def documents_only(names, folders):
+    """Whether each name is a document: a file under `docs/` outside the folders of code, tests and tools."""
+    roots = tuple(folder.rstrip("/") + "/" for folder in folders)
+    return all(name.startswith("docs/") and not name.startswith(roots) for name in names)
 
 
 def review_tier(names, folders, first_round):
@@ -187,7 +207,16 @@ def short_check(subject_id):
     since = last_commit(subject)
     if not since:
         fail(f"{subject_id} has no review round")
+    if documents_only(plan_changes(since), code_folders()):
+        print(f"tier: none, {DOCUMENT_FIXES}")
+        return
     print(f"tier: {review_tier(changed_since(since), code_folders(), False)}")
+
+
+def own_diff(subject_id):
+    """Prints the diff of the commits of the plan itself since the start of the step, or of the plan for `plan`."""
+    plan, problems = problem_context()
+    print(plan_diff(created_commit(plan) if subject_id == "plan" else step_base(problems, subject_id)), end="")
 
 
 def outside_step(path, plan_rel):
@@ -208,6 +237,7 @@ def revert(step_id):
         fail(f"a step has one new attempt: run python -m tools.step_close block {step_id}")
     if not clean_tree():
         fail(unclean())
+    discard_evidence(plan, step_id)
     base = step_base(problems, step_id)
     # the own commits of the plan branch only: a merge of the milestone branch brings the work of other plans
     lines = git("log", "--first-parent", "--no-merges", "--format=%H%x09%s", f"{base}..HEAD").splitlines()
@@ -368,166 +398,6 @@ def add_verification(text, check):
 CHECK_FORM = "'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'"
 
 
-def check_lines(checks):
-    """The check lines of one call, each once. A line that breaks the form of a check line fails the whole call."""
-    checks = list(dict.fromkeys(" ".join(check.split()) for check in checks))
-    bad = [check for check in checks if not parse_check(check)]
-    if bad:
-        fail(f"no check line is changed, each line must be {CHECK_FORM}:\n" + "\n".join(bad))
-    return checks
-
-
-def add_checks(text, checks):
-    """The plan text with each check line in its verification section."""
-    for check in checks:
-        text = add_verification(text, check)
-    return text
-
-
-def removal_errors(plan, checks):
-    """The errors of a removal of check lines: a line that the verification does not hold, or that a step or a named
-    dependency row needs."""
-    lines = plan["text"].split("\n")
-    start = lines.index("## Verification")
-    end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
-    held = lines[start + 1 : end]
-    validations = {item["ID"]: item["Validation"] for item in dependency_rows()}
-    named = sorted({item for step in plan["steps"] for item in step.get("Dependencies", "").split() if item in validations})
-    errors = []
-    for check in checks:
-        if f"- {check}" not in held:
-            errors.append(f"the verification of {plan['id']} does not hold '{check}'")
-        errors += [f"step {step['Step']} names '{check}' as its verification" for step in all_steps(plan) if step["Verification"] == check]
-        errors += [f"the dependency {item} that a step names adds '{check}'" for item in named if validations[item] == check]
-    return errors
-
-
-def remove_checks(text, checks):
-    """The plan text without the check lines in its verification section."""
-    lines = text.split("\n")
-    start = lines.index("## Verification")
-    end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
-    gone = {f"- {check}" for check in checks}
-    return "\n".join(lines[: start + 1] + [line for line in lines[start + 1 : end] if line not in gone] + lines[end:])
-
-
-CHECK_SOURCE = re.compile(r"^(report|N\d{2,3}|S\d{2}(-fix)?)$")
-
-
-def source_error(source, plan):
-    if not source or not CHECK_SOURCE.match(source):
-        return "--source must be report, a problem id or a step id"
-    if source.startswith("S") and source not in [step["Step"] for step in all_steps(plan)]:
-        return f"--source {source} is no step of {plan['id']}"
-    return None
-
-
-def record_checks(plan, problems, checks, source):
-    added = [check for check in checks if add_verification(plan["text"], check) != plan["text"]]
-    plan["text"] = add_checks(plan["text"], added)
-    for check in added:
-        problems.record("check added", source, *check.split())
-    return added
-
-
-SHARED_STEMS = ("mod", "common", "lib", "main", "__init__")
-SHARED_LIMIT = 10
-
-
-def test_name(path, project):
-    parts = path.split("/")
-    stem, dot, extension = parts[-1].rpartition(".")
-    support = str(project.get("test_support", "")).strip("/")
-    if "tests" not in parts[:-1] or not dot or stem in SHARED_STEMS or (support and path.startswith(support + "/")):
-        return None
-    for language in project.get("language", []):
-        if f".{extension}" in language.get("extensions", []) and any(path.startswith(folder.rstrip("/") + "/") for folder in language.get("tests", [])):
-            return stem
-    return None
-
-
-def module_names(path, project):
-    parts = path.split("/")
-    stem, dot, extension = parts[-1].rpartition(".")
-    language = next((item for item in project.get("language", []) if f".{extension}" in item.get("extensions", [])), None)
-    folders = language.get("source", []) + language.get("tests", []) if language and dot else []
-    if not any(path.startswith(folder.rstrip("/") + "/") for folder in folders):
-        return set()
-    name = parts[-2] if stem in SHARED_STEMS and len(parts) > 1 else stem
-    return set() if stem in SHARED_STEMS and name in ("src", "tests") else {name.replace("-", "_")}
-
-
-def names_module(text, names):
-    pattern = "|".join(re.escape(name) for name in sorted(names))
-    qualified = re.compile(rf"(^|[^\w])({pattern})::|::({pattern})\b")
-    imported = re.compile(rf"^\s*(pub\s+)?(use|mod|import|from)\s.*\b({pattern})\b")
-    return any(qualified.search(line) or imported.match(line) for line in text.split("\n"))
-
-
-def covered_tests(changed, files, project, read_file):
-    tests = {name: path for path in files if (name := test_name(path, project)) and path not in changed}
-    texts = {}
-    found, shared = set(), []
-    for path in sorted(changed):
-        names = module_names(path, project) if not test_name(path, project) else set()
-        if not names:
-            continue
-        own = {name for name, test_path in tests.items() if names_module(texts.setdefault(test_path, read_file(test_path)), names)}
-        if len(own) > SHARED_LIMIT:
-            shared.append(path)
-        else:
-            found |= own
-    return sorted(found), shared
-
-
-def add_covered(plan, problems, step_id):
-    project = load_project()
-    base = step_base(problems, step_id)
-    changed = set(git("diff", "--name-only", "--diff-filter=d", base).splitlines())
-    changed |= set(git("ls-files", "--others", "--exclude-standard").splitlines())
-    files = [path for path in sorted(set(git("ls-files").splitlines()) | changed) if (ROOT / path).is_file()]
-    found, shared = covered_tests(changed, files, project, lambda path: read(ROOT / path))
-    if shared:
-        print(f"more than {SHARED_LIMIT} tests run through each of these shared files, run the full suite as D1017 names it: {' '.join(shared)}")
-    names = [name for name in found if not test.is_on_demand("TEST", name, project)]
-    added = record_checks(plan, problems, [f"TEST {name} passes" for name in names], step_id)
-    if added:
-        save_plan(plan)
-        print("check lines of the tests that run through the changed files:\n" + "\n".join(f"- {check}" for check in added))
-    return added
-
-
-def add_check(checks, source):
-    plan, milestone, problems, _ = context()
-    checks = check_lines(checks)
-    error = source_error(source, plan)
-    if error:
-        fail(error)
-    added = record_checks(plan, problems, checks, source)
-    if added:
-        save_plan(plan)
-        problems.save()
-        commit(f"Checks added: {plan['id']} {len(added)} lines", [plan["dir"]])
-    print("the verification holds:\n" + "\n".join(f"- {check}" for check in checks))
-
-
-def remove_check(checks, answer):
-    """Removes check lines from the verification of the running plan, for tests that a step deleted on a decision of
-    the user, after one approval for the whole list. When one line must stay, no line is removed."""
-    plan, milestone, problems, _ = context()
-    checks = check_lines(checks)
-    errors = removal_errors(plan, checks)
-    if errors:
-        fail("no check is removed:\n" + "\n".join(errors))
-    listed = "\n".join(f"- {check}" for check in checks)
-    if not ask(f"Remove these checks from the verification of {plan['id']}:\n{listed}\nDid the user approve it?", answer):
-        fail("the user did not approve the removal")
-    plan["text"] = remove_checks(plan["text"], checks)
-    save_plan(plan)
-    commit(f"Checks removed: {plan['id']} {len(checks)} lines", [plan["dir"]])
-    print("the verification does not hold:\n" + listed)
-
-
 def set_dependencies(step_id, cell, answer=None):
     """Writes the Dependencies cell of a step of the running plan, for a row that a review found, and adds the
     validation of each named row that is a check to the verification of the plan. A cell that drops a named row loosens
@@ -573,10 +443,6 @@ def close(step_id, answer, by=None):
         pattern, known = FEATURE_ID, {item["ID"] for item in milestone["features"]}
     else:
         pattern, known = BUG_ID, {item["ID"] for item in milestone["bugs"]}
-    added = add_covered(plan, problems, step_id)
-    if added:
-        problems.save()
-        commit(f"Checks added: {plan['id']} {len(added)} lines", [problems.path, plan["path"]])
     errors = []
     if not pattern.match(step["Feature"]) or step["Feature"] not in known:
         errors.append(f"the id {step['Feature']} of the step is not in the tables of {milestone['id']}")
@@ -584,6 +450,7 @@ def close(step_id, answer, by=None):
     if count == 0:
         errors.append("the step has no review, run review-step")
     errors += problem_errors(step_rows(problems, step_id), STEP_HINT, count)
+    errors += setup_errors(step_base(problems, step_id))
     errors += approval_errors(plan, problems, step_id, step_base(problems, step_id))
     if step["Verification"] == RESEARCH_CHECK:
         errors += research_errors(step_id, step_base(problems, step_id))
@@ -617,11 +484,8 @@ def close(step_id, answer, by=None):
     if not test.evidence_path(plan, step_id).is_file():
         errors.append("the evidence file is missing")
     # the step of a bug shows that its test caught the bug: a failing run before a passing run
-    if plan["field"] == "bugs" and step in plan["steps"] and kind == "TEST" and not test.failed_before_passed(plan, step_id, name):
-        errors.append(
-            f"the evidence of {step_id} must show a failing run of {name} before a passing run:"
-            f" run python -m tools.test {name} --step {step_id} on the code before the fix"
-        )
+    if plan["field"] == "bugs" and step in plan["steps"] and (error := test.failing_run_error(plan, step_id, kind, name)):
+        errors.append(error)
     code, output = tool("check")
     if code != 0:
         errors.append(f"python -m tools.check fails:\n{output}")
@@ -630,8 +494,23 @@ def close(step_id, answer, by=None):
     row["State"], row["Evidence"], row["Round"] = "complete", f"evidence/{step_id}-test.txt", str(count)
     save_plan(plan)
     progress.regenerate()
-    commit(subject)
+    commit(subject, step_commit_paths(plan, step_id, None))
     print(subject)
+
+
+def step_commit_paths(plan, step_id, paths):
+    """The paths of a commit of the review start or of the step close, with the evidence of the step that the test
+    tool left uncommitted. None commits the whole work tree, the evidence with it."""
+    return None if paths is None else [*paths, test.evidence_path(plan, step_id)]
+
+
+def discard_evidence(plan, step_id):
+    """Takes the uncommitted runs of a step back, as the revert takes back its commits."""
+    path = test.evidence_path(plan, step_id)
+    if git_ok("cat-file", "-e", f"HEAD:{rel(path)}"):
+        git("checkout", "HEAD", "--", rel(path))
+    elif path.exists():
+        path.unlink()
 
 
 def demand_error(problems, step_id, kind, name, project=None):
@@ -656,19 +535,29 @@ def block(step_id):
     print(f"step {step_id} is blocked, ask the user")
 
 
+def unblock_answers(rows, held, answer):
+    picked = {item["ID"] for item in rows if item["ID"] in held or not (settled(item) or item["Answer"])}
+    carriers = {item["ID"]: item["Check"].split()[1] for item in rows if item["Check"].startswith("carried") and not settled(item)}
+    while added := {problem for problem, carrier in carriers.items() if carrier in picked} - picked:
+        picked |= added
+    changed = []
+    for item in rows:
+        if item["ID"] in picked:
+            changed.append(f"{item['ID']}={item['Answer'] or 'open'}")
+            item["Answer"] = answer
+    return changed
+
+
 def unblock(step_id, answer):
-    """Takes the decision of the user on the open Important problems of a blocked step, or of a step in progress
-    after its last review round, so the step goes on without a revert."""
+    """Takes the decision of the user on the open Important problems, the unanswered problems and the problems that they
+    carry of a blocked step, or of a step in progress after its last review round, so the step goes on without a revert.
+    Each other answer stays."""
     plan, milestone, problems, row = context(step_id)
     held = open_important(step_rows(problems, step_id), rounds(problems, step_id))
     if row["State"] != "blocked" and not (row["State"] == "in progress" and held):
         fail(f"step {step_id} has state {row['State']} and no open Important problem")
     reason = user_reason(answer, f"Open problems of step {step_id}: {' '.join(held) or 'see the step blocked record'}. What does the user decide?")
-    changed = []
-    for item in step_rows(problems, step_id):
-        if not settled(item):
-            changed.append(f"{item['ID']}={item['Answer'] or 'open'}")
-            item["Answer"] = f"user {reason}"
+    changed = unblock_answers(step_rows(problems, step_id), held, f"user {reason}")
     problems.record("step unblocked", step_id, "old:", *changed, "new:", f"user {reason}")
     problems.save()
     row["State"] = "in progress"
@@ -758,14 +647,15 @@ def one_line(value, name):
 
 
 TEXT_CELLS = ("Topic", "Location", "Trigger", "Class", "Fix")
+RECORD_CELLS = TEXT_CELLS[1:]
 
 
 def problem_row_errors(plan, problems, row):
     errors = row_errors(row, problems.header)
     if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
         errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
-    if words(row["Fix"]) > TEXT_LIMITS["problem-cell"][1]:
-        errors.append(f"docs/REVIEW.md, Problem format: Fix is max {TEXT_LIMITS['problem-cell'][1]} words")
+    limit = TEXT_LIMITS["problem-cell"][1]
+    errors += [f"docs/REVIEW.md, Problem format: {name} is max {limit} words" for name in RECORD_CELLS if words(row[name]) > limit]
     return errors
 
 
@@ -785,7 +675,6 @@ def add_problem(cells):
 
 BLOCK_CELLS = ("Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix")
 COUNT_LINE = re.compile(r"^\d+ problems?$")
-SENTENCE_WORDS = TEXT_LIMITS["sentence"][1]
 
 
 def problem_blocks(text):
@@ -812,11 +701,7 @@ def block_errors(plan, problems, cells, row):
     errors += [error for name, value in cells.items() if (error := line_error(value, name))]
     if errors:
         return errors
-    errors = problem_row_errors(plan, problems, row)
-    for name in ("Trigger", "Class"):
-        if any(words(sentence) > SENTENCE_WORDS for sentence in re.split(r"(?<=[.!?])\s+", row[name])):
-            errors.append(f"docs/REVIEW.md, Problem format: a sentence of {name} has more than {SENTENCE_WORDS} words")
-    return errors
+    return problem_row_errors(plan, problems, row)
 
 
 def evidence_of(value):
@@ -984,15 +869,32 @@ def answer_problem(problem_id, answer, replace=False, fixed_by=None):
     if answer.startswith(TOOL_ANSWERS):
         fail("D909: a tool writes the answers reverted, user and fix. A user answer needs the user key: run the unblock command")
     if not AGENT_ANSWER.match(answer):
-        fail("D902: the answer must be 'fixed <commit>', 'fixed <repository>:<commit>', 'closed <wrong|intentional|prevented> <reason>' or 'bug <id>'")
-    if (row["Severity"] == "Pre-existing") != answer.startswith("bug "):
-        fail("D906: a Pre-existing problem takes the answer 'bug <id>', and only such a problem takes it")
+        fail("D902: the answer must be 'fixed <commit>', 'fixed <repository>:<commit>', 'closed <wrong|intentional|prevented> <reason>', 'bug <id>' or 'finding <id>'")
+    error = pre_existing_error(row, answer)
+    if error:
+        fail(error)
     error = commit_error(answer.split()[1], load_project().get("repositories", {})) if answer.startswith("fixed ") else None
     if error:
         fail(error)
     row["Answer"] = answer
     save_problems(plan, problems, problem_id, "Problem answered")
     print(f"problem {problem_id} answered")
+
+
+def pre_existing_error(row, answer):
+    """A Pre-existing problem takes `finding <id>` when its location lies in a setup path, else `bug <id>`. Only such a
+    problem takes these answers."""
+    reported = answer.startswith(("bug ", "finding "))
+    if (row["Severity"] == "Pre-existing") != reported:
+        return "D906: a Pre-existing problem takes the answer 'bug <id>' or 'finding <id>', and only such a problem takes it"
+    if not reported:
+        return None
+    setup = bool(setup_changes([row.get("Location", "").split(":")[0]]))
+    if setup and answer.startswith("bug "):
+        return "D906: the location lies in a setup path: add a finding to docs/ai-setup-adjustments.md and answer 'finding <id>'"
+    if not setup and answer.startswith("finding "):
+        return "D906: the location lies outside the setup paths: report a bug and answer 'bug <id>'"
+    return None
 
 
 def checked_rows(problems, problem_ids, value):
@@ -1025,9 +927,6 @@ def manual_source(by, passed):
     return f"answer of the user: {'yes' if passed else 'no'}"
 
 
-SAMPLE_PLAN = "# P\n\n## Steps\n\n## Verification\n- TEST route_save passes\n\n## Notes\n"
-
-
 def refused(function, *args):
     """The message of a refusal of the call, or None when the call passes."""
     try:
@@ -1035,24 +934,6 @@ def refused(function, *args):
     except Fail as error:
         return str(error)
     return None
-
-
-def check_cases():
-    errors = []
-    three = ["TEST alpha passes", "COMMAND beta passes", "MANUAL gamma"]
-    text = add_checks(SAMPLE_PLAN, check_lines(three))
-    if [line for line in text.split("\n") if line.startswith("- ")] != ["- TEST route_save passes"] + [f"- {check}" for check in three]:
-        errors.append(f"add-check with three lines: the verification is\n{text}")
-    message = refused(check_lines, ["TEST alpha passes", "TEST beta", "MANUAL gamma"])
-    if not message or "TEST beta" not in message:
-        errors.append(f"add-check with one bad line: {message}")
-    plan = {"id": "P", "text": text, "steps": [{"Step": "S01", "Verification": "TEST route_save passes", "Dependencies": "none"}], "fixes": []}
-    if removal_errors(plan, three) or remove_checks(text, three) != SAMPLE_PLAN:
-        errors.append(f"remove-check with three lines: {removal_errors(plan, three)}")
-    found = removal_errors(plan, ["TEST alpha passes", "TEST route_save passes", "TEST delta passes"])
-    if len(found) != 2 or "S01" not in found[0] or "delta" not in found[1]:
-        errors.append(f"remove-check with a needed and a missing line: {found}")
-    return errors, 4
 
 
 def answer_cases():
@@ -1088,6 +969,37 @@ def round_cases():
         ("a re-raised problem that the user accepted", [{**important, "Answer": "user accepted", "Check": "re-raised x"}], 2, False),
     ]
     errors = [f"{title}: a further round {'is refused' if wanted else 'starts'}" for title, rows, held, wanted in cases if further_round(rows, held) != wanted]
+    return errors, len(cases)
+
+
+def unblock_cases():
+    p030 = [
+        {"ID": "N05", "Step": "S03", "Round": "1", "Severity": "Important", "Answer": "fixed ffd916be6fbe", "Check": "confirmed"},
+        {"ID": "N06", "Step": "S03", "Round": "1", "Severity": "Important", "Answer": "fixed 29e6d5872b75", "Check": "confirmed"},
+        {"ID": "N07", "Step": "S03", "Round": "1", "Severity": "Important", "Answer": "fixed 417ae7bf7d03", "Check": "confirmed"},
+        {"ID": "N08", "Step": "S03", "Round": "1", "Severity": "Nit", "Answer": "fixed 417ae7bf7d03", "Check": "confirmed"},
+        {"ID": "N09", "Step": "S03", "Round": "2", "Severity": "Nit", "Answer": "fixed ff7f2f8fcb12", "Check": ""},
+        {"ID": "N10", "Step": "S03", "Round": "2", "Severity": "Important", "Answer": "", "Check": ""},
+    ]
+    open_nit = {"ID": "N12", "Step": "S03", "Round": "2", "Severity": "Nit", "Answer": "", "Check": ""}
+    pre_existing = {"ID": "N13", "Step": "S03", "Round": "2", "Severity": "Pre-existing", "Answer": "", "Check": ""}
+    re_raised = {**p030[0], "Check": "re-raised the trigger stays"}
+    carried = [{**p030[0], "Check": "carried N14"}, *p030[1:], {"ID": "N14", "Step": "S03", "Round": "3", "Severity": "Important", "Answer": "", "Check": ""}]
+    cases = [
+        ("the P030 rows of S03", p030, 2, ["N10=open"]),
+        ("an open Nit row and a Pre-existing row beside them", [*p030, open_nit, pre_existing], 2, ["N10=open", "N12=open"]),
+        ("a fixed Important problem re-raised in the last round", [re_raised, *p030[1:]], 3, ["N05=fixed ffd916be6fbe", "N10=open"]),
+        ("a re-raised problem carried to a row of the last round", carried, 3, ["N05=fixed ffd916be6fbe", "N10=open", "N14=open"]),
+    ]
+    errors = []
+    for title, rows, held, wanted in cases:
+        rows = [dict(row) for row in rows]
+        changed = unblock_answers(rows, open_important(rows, held), "user accepted")
+        touched = {entry.split("=")[0] for entry in changed}
+        unanswered = [row["ID"] for row in rows if row["ID"] in touched and row["Answer"] != "user accepted"]
+        gate = problem_errors(rows, STEP_HINT, held)
+        if changed != wanted or unanswered or gate:
+            errors.append(f"unblock of {title}: changed {changed}, expected {wanted}; unanswered {unanswered}; gate {gate}")
     return errors, len(cases)
 
 
@@ -1146,57 +1058,6 @@ def demand_cases():
     return errors, len(cases)
 
 
-def source_cases():
-    plan = {"id": "P", "text": SAMPLE_PLAN, "steps": [{"Step": "S01", "Verification": "TEST route_save passes"}], "fixes": []}
-    sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
-    added = record_checks(plan, sample, ["TEST route_save passes", "TEST alpha passes", "TEST beta passes"], "N03")
-    records = [line for line in sample.text.split("\n") if line.startswith("- check added")]
-    wanted = [f"- check added N03 TEST {name} passes {today()}" for name in ("alpha", "beta")]
-    errors = [] if added == ["TEST alpha passes", "TEST beta passes"] and records == wanted else [f"add-check of two new lines and a held line: {records}"]
-    parsed = [refused(sample.parse, line, 1) or sample.parse(line, 1)["type"] for line in records]
-    if parsed != ["check added"] * len(records):
-        errors.append(f"a check added record does not parse: {parsed}")
-    for source, wanted_error in (("report", None), ("N03", None), ("S01", None), ("S02", "no step"), ("yes", "--source"), (None, "--source")):
-        error = source_error(source, plan)
-        if (error is None) != (wanted_error is None) or (wanted_error and wanted_error not in error):
-            errors.append(f"add-check with the source {source}: {error or 'passes'}")
-    return errors, 8
-
-
-def covered_cases():
-    project = {
-        "test_support": "crates/game/tests/support",
-        "language": [
-            {"extensions": [".rs"], "source": ["crates"], "tests": ["crates"]},
-            {"extensions": [".py"], "source": ["app"], "tests": ["tests"]},
-        ],
-    }
-    texts = {
-        "crates/game/tests/rifle_fire.rs": "use game::weapons::Rifle;\n",
-        "crates/game/tests/menu_open.rs": "fn main() { let count = self.weapons; }\n",
-        "crates/game/tests/wave_spawn.rs": "mod support;\nuse support::harness::start;\n",
-        "crates/game/tests/support/harness.rs": "pub fn start() {}\n",
-        "tests/route_save.py": "from app import storage\n",
-        "tests/route_draw.py": "import app.canvas\n",
-    }
-    texts.update({f"tests/menu_{number}.py": "from app import theme\n" for number in range(SHARED_LIMIT + 1)})
-    cases = [
-        ("a changed source module", ["crates/game/src/weapons.rs"], ["rifle_fire"], []),
-        ("a changed folder module", ["crates/game/src/weapons/mod.rs"], ["rifle_fire"], []),
-        ("a changed crate root", ["crates/game/src/lib.rs"], [], []),
-        ("a changed test support module", ["crates/game/tests/support/harness.rs"], ["wave_spawn"], []),
-        ("a changed Python module", ["app/storage.py"], ["route_save"], []),
-        ("a changed test file only", ["crates/game/tests/rifle_fire.rs"], [], []),
-        ("a shared module and a module", ["app/theme.py", "app/storage.py"], ["route_save"], ["app/theme.py"]),
-    ]
-    errors = []
-    for title, changed, wanted, shared in cases:
-        found = covered_tests(set(changed), sorted(texts), project, texts.get)
-        if found != (wanted, shared):
-            errors.append(f"covered tests of {title}: {found}, expected {(wanted, shared)}")
-    return errors, len(cases)
-
-
 def check_many_cases():
     sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
     sample.rows = [{"ID": f"N0{number}", "Step": "S01", "Check": ""} for number in range(1, 6)]
@@ -1238,6 +1099,23 @@ def evidence_cases():
     return errors, 7
 
 
+def commit_cases():
+    """The review start commits the uncommitted evidence of the step with the problems file, and the step close
+    commits the whole work tree with it. Only the evidence of the test runs of a step stays out of a clean check."""
+    plan = {"dir": ROOT / "docs" / "plans" / "M001-P001-sample"}
+    evidence = test.evidence_path(plan, "S01")
+    errors = []
+    found = step_commit_paths(plan, "S01", ["problems.md"])
+    if found != ["problems.md", evidence]:
+        errors.append(f"the paths of the review start: {found}")
+    if step_commit_paths(plan, "S01", None) is not None:
+        errors.append("the step close does not commit the whole work tree with the evidence")
+    for name, wanted in (("docs/plans/M001-P001-sample/evidence/S01-test.txt", True), ("docs/plans/M001-P001-sample/evidence/N01.txt", False)):
+        if glob_match(name, STEP_EVIDENCE) != wanted:
+            errors.append(f"the clean check of {name}: {not wanted}")
+    return errors, 4
+
+
 SAMPLE_BLOCK = """Severity: {severity}
 Rule: C002
 Topic: empty input
@@ -1257,7 +1135,7 @@ def import_cases():
     good = "2 problems\n\n" + SAMPLE_BLOCK.format(severity="Important", fix="return early") + "\n" + SAMPLE_BLOCK.format(severity="Nit", fix="name it")
     rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good)
     found = [] if not errors and [(row["ID"], row["Severity"], row["Round"]) for row in rows] == [("N02", "Important", "1"), ("N03", "Nit", "1")] else [f"a file with two blocks: {rows} {errors}"]
-    long = good.replace("Fix: name it", "Fix: " + " ".join(["word"] * 21))
+    long = good.replace("Fix: name it", "Fix: " + " ".join(["word"] * (TEXT_LIMITS["problem-cell"][1] + 1)))
     rows, evidence, errors = imported_rows(plan, sample, "S01", "1", long)
     if len(errors) != 1 or not errors[0].startswith("block 2:") or "Fix" not in errors[0]:
         found.append(f"a file with one over-long cell: {errors}")
@@ -1279,10 +1157,17 @@ def tier_cases():
         ("a later round after a code fix", ["src/app/main.c"], False, "standard"),
     ]
     errors = [f"{title}: {found}, expected {wanted}" for title, names, first, wanted in cases if (found := review_tier(names, folders, first)) != wanted]
+    fixes = [
+        ("a round of document fixes needs no further round", ["docs/plans/p/plan.md", "docs/wiki/a.md"], True),
+        ("a fix of a source file needs a further round", ["docs/plans/p/plan.md", "src/app/main.c"], False),
+        ("a fix of a tool needs a further round", ["tools/step_close.py"], False),
+        ("a fix of a file outside the documents needs a further round", ["assets/a.png"], False),
+    ]
+    errors += [title for title, names, wanted in fixes if documents_only(names, folders) != wanted]
     project = {"language": [{"source": ["src"], "tests": ["tests"]}]}
     if code_folders(project) != ["src", "tests", "tools"] or code_folders({**project, "code_folders": ["app"]}) != ["app"]:
         errors.append(f"the code folders of a binding: {code_folders(project)}")
-    return errors, len(cases) + 1
+    return errors, len(cases) + len(fixes) + 1
 
 
 def input_cases():
@@ -1314,9 +1199,21 @@ def fixed_cases():
     ]
     if [row["ID"] for row in open_rows(sample, "S01")] != ["N01"]:
         errors.append(f"the open problems of a research step: {open_rows(sample, 'S01')}")
-    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "--fixed-by", "import-problems", "short-check")
+    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "finding <id>", "--fixed-by", "import-problems", "short-check", "diff <step|plan>")
     errors += [f"the usage does not name {form}" for form in forms if form not in USAGE]
-    return errors, 3 + len(forms)
+    setup_row = {"Severity": "Pre-existing", "Location": "tools/test.py:40"}
+    product_row = {"Severity": "Pre-existing", "Location": "src/map/view.py:40"}
+    cases = [
+        ("a finding of a setup path", setup_row, "finding A12", False),
+        ("a bug of a setup path", setup_row, "bug B03", True),
+        ("a bug of a product file", product_row, "bug B03", False),
+        ("a finding of a product file", product_row, "finding A12", True),
+        ("a finding of an Important problem", {**setup_row, "Severity": "Important"}, "finding A12", True),
+    ]
+    for title, row, answer, refusal in cases:
+        if not AGENT_ANSWER.match(answer) or (pre_existing_error(row, answer) is not None) != refusal:
+            errors.append(f"{title}: {pre_existing_error(row, answer)}")
+    return errors, 3 + len(forms) + len(cases)
 
 
 def sync_cases():
@@ -1357,10 +1254,17 @@ def sync_cases():
         run_git("add", "--", "tools/c.py")
         run_git("commit", "-q", "-m", "sync")
         synced = plan_changes(base, folder)
+        synced_diff = plan_diff(base, cwd=folder)
         put("tools/a.py", "a other plan and plan\n", "plan change of a")
         put("tools/b.py", "1 plan\n2\n3 plan\n4\n5 other plan\n", "plan change of b")
         later = plan_changes(base, folder)
+        refused = setup_errors(base, folder)
     errors = []
+    if not refused or "tools/d.py" not in refused[0] or "tools/a.py" not in refused[0]:
+        errors.append(f"a plan commit that changes a setup tool must refuse the step gate, also with an approval: {refused}")
+    passed = setup_changes(["tools/project.toml", "project_tools/perf.py", "src/main.rs"])
+    if passed:
+        errors.append(f"an approval path, a project tool and a source file are no setup paths: {passed}")
     if "tools/a.py" in synced:
         errors.append(f"a protected file that the sync brought in counts: {synced}")
     if "tools/b.py" in synced:
@@ -1370,7 +1274,9 @@ def sync_cases():
     if "tools/d.py" not in synced:
         errors.append(f"a plan change before the sync does not count: {synced}")
     errors += [f"a later plan change of the synced file {name} does not count: {later}" for name in ("tools/a.py", "tools/b.py") if name not in later]
-    return errors, 6
+    if "+a other plan" in synced_diff or "+5 other plan" in synced_diff or "+d" not in synced_diff:
+        errors.append(f"the diff of the plan itself holds a line of the sync or misses a line of the plan:\n{synced_diff}")
+    return errors, 9
 
 
 def confirmed_answer(args, answer, project=None):
@@ -1408,16 +1314,15 @@ def confirmed_cases():
 def selftest():
     errors, count = [], 0
     for cases in (
-        check_cases,
         answer_cases,
         round_cases,
+        unblock_cases,
         replace_cases,
         manual_cases,
         demand_cases,
-        source_cases,
         check_many_cases,
-        covered_cases,
         evidence_cases,
+        commit_cases,
         import_cases,
         tier_cases,
         input_cases,
@@ -1441,8 +1346,6 @@ USAGE = (
     ' | set-text <step> "<text>" --answer yes|no'
     ' | set-dependencies <step> "<ids or none>" [--answer yes|no]'
     ' | insert-refactor <feature> "<text>" "<verification>" [--answer yes|no]'
-    ' | add-check "<check>" ["<check>" ...] --source <report|problem|step>'
-    ' | remove-check "<check>" ["<check>" ...] [--answer yes|no]'
     ' | add-problem <step|plan> <round> <severity> <rule> "<topic>" "<location>" "<trigger>" "<class>" "<fix>"'
     " | import-problems <step|plan> <round> <file>"
     ' | rewrite-problem <problem> <Topic|Location|Trigger|Class|Fix> "<text>"'
@@ -1450,7 +1353,8 @@ USAGE = (
     ' | answer-problem <problem> "<answer>" [--replace] | answer-problem <problem> --fixed-by <revision> [--replace]'
     ' | check-problem <problem> [<problem> ...] "<check>"'
     " | short-check <step|plan>"
-    "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id>"
+    " | diff <step|plan>"
+    "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id> | finding <id>"
 )
 
 
@@ -1459,7 +1363,6 @@ def run(args):
     replace = "--replace" in args
     if replace:
         args.remove("--replace")
-    source = take_option(args, "--source")
     fixed_by = take_option(args, "--fixed-by")
     by = take_option(args, "--by")
     if by not in (None, "agent"):
@@ -1482,10 +1385,6 @@ def run(args):
         insert_refactor(*rest, answer)
     elif command == "set-dependencies" and len(rest) == 2:
         set_dependencies(*rest, answer)
-    elif command == "add-check" and rest:
-        add_check(rest, source)
-    elif command == "remove-check" and rest:
-        remove_check(rest, answer)
     elif command == "add-problem" and len(rest) == 9:
         add_problem(rest)
     elif command == "rewrite-problem" and len(rest) == 3:
@@ -1502,6 +1401,8 @@ def run(args):
         check_problem(rest[:-1], rest[-1])
     elif command == "short-check" and len(rest) == 1:
         short_check(rest[0])
+    elif command == "diff" and len(rest) == 1:
+        own_diff(rest[0])
     else:
         fail(USAGE)
 

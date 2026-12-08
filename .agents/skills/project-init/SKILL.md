@@ -4,7 +4,7 @@ description: Binds the setup to one project. Asks for the product, the platforms
 ---
 # project-init
 
-The procedure and the formats are in `docs/DOCS_CONVENTIONS.md`, section Project init and update.
+The procedure and the formats are in `BINDINGS.md` beside this file.
 
 ## Start
 1. Run `python -m tools.setup`. It is safe to run again.
@@ -53,22 +53,7 @@ Ask question 1 only when `docs/design/` holds no document.
 5. The user approves entries, removes entries and adds servers.
 
 ## Writes
-Prepare these writes. Do not write a file before the confirmation.
-1. `docs/design/PROJECT.md` with the answers as given, when the user described the project in the session.
-2. The `Project` section of `AGENTS.md`: one to three sentences on the product and a link to `docs/design/`.
-3. The `Languages` table of `docs/CODE_CONVENTIONS.md`: one row per language, with the naming rules.
-4. The `Test runner` table of `docs/TEST_CONVENTIONS.md`.
-5. `tools/project.toml` in the format of `docs/DOCS_CONVENTIONS.md`, with the command lines of the chosen tools, `comments` per language with a comment check, `test_run_limit`, `[start_script]` and `dependency_source` when the user named a folder. Add `[licenses]` with the answers of questions 13 to 16, and its command `dependencies` when the stack has a manifest. Add `test_binaries` when the test runner builds its own test executables. Add `manual_check_folders` when a manual check looks at files under `docs/`, for example asset sources. Add `[models]` with the answers of question 17, one table per provider whose models the user named. Add `[security]` with one boundary per answer of question 18, the manifests of the stack and its dependency audit command. Set `confirm_step_close` to the answer of question 19.
-6. The per-test timeout in the configuration of the test runner.
-7. Use the start version of the example in `docs/DOCS_CONVENTIONS.md` unless the user answered that the product is in deployment.
-8. Set `main_branch` to the output of `git branch --show-current`.
-9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
-10. The rows of the Non-ASCII allowlist in `docs/CODE_CONVENTIONS.md` that the stack needs, for example localization files.
-11. `.agents/mcp.yaml` with the approved servers. Write names of environment variables, never a value.
-12. The overview `docs/wiki/README.md` in the form of the wiki rules, with the product, its parts and the page map.
-    The page map has one row per page of the default groups and one row per planned page of each group of question 12.
-13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
-14. One page per row of the page map with its headings, and `docs/wiki/_sidebar.md` with each page under its group.
+Write the bindings as the section Writes of `BINDINGS.md` beside this file names it.
 
 ## Confirmation
 1. Show the user a summary of all writes.

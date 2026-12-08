@@ -5,7 +5,6 @@ description: Answers one open question with a research file through the research
 # research-run
 
 The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research file. The main session orchestrates: it runs the tool, starts the agents and reads their reports.
-An agent task holds the goal and only what the agent cannot read itself, with no implementation step and no test instruction. The rules are in `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 
 ## Procedure
 1. Write the question as one sentence. Name the feature or the decision that needs the answer.
@@ -24,7 +23,7 @@ An agent task holds the goal and only what the agent cannot read itself, with no
 3. After the researcher fixed the problems of a round, run `python -m tools.research finish <step>`. It commits the research file and answers each open problem of the step with that commit.
 4. After the commit, compare the recommendation with each open step of the same feature.
 5. When a step no longer fits, check the new step text with `python -m tools.docs_lint text "<text>" --kind step`. Show the user the old and the new step text. Ask in the chat and wait for the answer; a request for a change is not its approval. After the approval, run `python -m tools.step_close set-text <step> "<text>" --answer yes` alone.
-6. When the recommendation needs a new step or a different verification, stop and ask the user for a replan.
+6. When the recommendation needs a new step or a different verification, run the skill `plan-replan`.
 
 ## Spike
 Use a spike for a question about a change of existing code, when only running code can show the answer.

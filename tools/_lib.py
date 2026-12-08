@@ -82,6 +82,7 @@ TOOL_OWNED = [
     "docs/milestones/evidence/**",
     "docs/IDEAS.md",
     "docs/DEPENDENCIES.md",
+    "docs/setup-sizes.md",
 ]
 # the tool that writes each file of a tool, for the message of a refused work tree
 WRITERS = [
@@ -92,6 +93,7 @@ WRITERS = [
     ("docs/milestones/evidence/**", "python -m tools.progress add-bug"),
     ("docs/IDEAS.md", "python -m tools.ideas"),
     ("docs/DEPENDENCIES.md", "python -m tools.dependency"),
+    ("docs/setup-sizes.md", "python -m tools.check sizes --record"),
     ("docs/milestones/**", "python -m tools.progress or a milestone tool"),
     ("docs/MEMORY.md", "python -m tools.memory_index"),
     ("docs/wiki/index.html", "python -m tools.build_wiki_bundle"),
@@ -140,9 +142,11 @@ RECORD_TYPES = [
     "text changed",
     "dependencies removed",
     "check added",
+    "edit approved",
+    "plan stopped",
 ]
 # the record lines of a milestone file, in its optional section Records
-MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed"]
+MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed", "edit approved"]
 
 
 class Fail(Exception):
@@ -221,12 +225,14 @@ def words(text):
     return len(text.split())
 
 
+# the most words of a record text: a step, feature or bug text, a problem cell, an answer, an extension row, a finding
+RECORD_WORDS = 40
 # the least and the most words of each kind of text that a tool writes; `python -m tools.docs_lint text` checks them
 TEXT_LIMITS = {
-    "step": (1, 20),
-    "feature": (1, 12),
-    "bug": (1, 12),
-    "problem-cell": (1, 20),
+    "step": (1, RECORD_WORDS),
+    "feature": (1, RECORD_WORDS),
+    "bug": (1, RECORD_WORDS),
+    "problem-cell": (1, RECORD_WORDS),
     "topic": (1, 2),
     "sentence": (1, 25),
 }
@@ -285,12 +291,17 @@ def head():
     return git("rev-parse", "HEAD")
 
 
+# the evidence of the test runs of a step; it stays uncommitted until the review start or the close of the step
+STEP_EVIDENCE = "docs/plans/*/evidence/*-test.txt"
+
+
 def clean_tree():
-    return git("status", "--porcelain") == ""
+    """Whether the work tree holds no change. The uncommitted evidence of a step does not count."""
+    return not [name for name in dirty_files() if not glob_match(name, STEP_EVIDENCE)]
 
 
 def dirty_files(cwd=None):
-    code, output = run(["git", "status", "--porcelain"], cwd=cwd)
+    code, output = run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=cwd)
     return [line[3:].split(" -> ")[-1].strip('"') for line in output.splitlines() if len(line) > 3]
 
 
@@ -305,6 +316,8 @@ def unclean(place="the work tree", cwd=None):
     """The message for a work tree that is not clean: each changed file with the tool that wrote it."""
     lines = [f"{place} is not clean:"]
     for name in dirty_files(cwd):
+        if glob_match(name, STEP_EVIDENCE):
+            continue
         found = writer(name)
         lines.append(f"  {name}: written by {found}, which commits its own write" if found else f"  {name}: commit this change")
     return "\n".join(lines)
@@ -764,6 +777,46 @@ def load_plan(folder):
     }
 
 
+EDIT_SUBJECT = re.compile(r"Approval recorded: (\S+) edit")
+
+
+def edit_target(subject):
+    """The plan or milestone id that an approved edit opens, from the subject of the `HEAD` commit, or None. The lift
+    holds while the approval commit is `HEAD`, so the next commit ends it."""
+    match = EDIT_SUBJECT.fullmatch(subject.strip())
+    return match.group(1) if match else None
+
+
+def edit_files(target):
+    """The files that an approved edit of `target` opens: the plan file with its progress file, or the milestone file
+    with `PROGRESS.md`."""
+    if re.fullmatch(r"M\d{3}", target):
+        return [find_milestone(target)["rel"], rel(MILESTONES / "PROGRESS.md")]
+    plan = next((plan for plan in plans() if plan["id"] == target and not plan["archived"]), None)
+    return [f"{plan['rel']}/plan.md", f"{plan['rel']}/progress.md"] if plan else []
+
+
+def lifted_files():
+    """The target and the files of the approved edit that `HEAD` holds, or (None, [])."""
+    target = edit_target(git("log", "-1", "--format=%s", check=False))
+    if not target:
+        return None, []
+    try:
+        return target, edit_files(target)
+    except Fail:
+        return target, []
+
+
+def stopped_ids(problems):
+    """The ids that the user stopped in a plan: they stay open in the milestone. The record is
+    `plan stopped <ids> reason: <reason>`."""
+    found = set()
+    for record in problems.records:
+        if record["type"] == "plan stopped" and "reason:" in record["ids"]:
+            found |= set(record["ids"][: record["ids"].index("reason:")])
+    return found
+
+
 def save_plan(plan):
     text = write_meta(plan["text"], plan["meta"])
     text = write_table(text, "Fix steps", FIX_HEADER, plan["fixes"], plan["rel"])
@@ -921,7 +974,7 @@ class Problems:
 
 SEVERITIES = ("Important", "Nit", "Pre-existing")
 # the answers that an agent writes with the answer command, and the answers that only a state tool writes
-AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+)$")
+AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+|finding A\d+)$")
 TOOL_ANSWERS = ("reverted", "user ", "fix ")
 CHECK_CELL = re.compile(r"^(confirmed|re-raised \S.*|carried N\d{2})$")
 PROBLEM_EVIDENCE = re.compile(r"^evidence/N\d{2}\.\w+$")
@@ -1017,9 +1070,16 @@ def open_important(rows, held):
     ]
 
 
-def protected_patterns():
+def setup_patterns():
+    """The setup paths of `docs/REVIEW.md`: a plan never changes one."""
     review = DOCS / "REVIEW.md"
-    patterns = [row["Path"] for row in read_table(read(review), "Protected paths", ["Path"], rel(review))]
+    return [row["Path"] for row in read_table(read(review), "Setup paths", ["Path"], rel(review))]
+
+
+def approval_patterns():
+    """The approval paths of `docs/REVIEW.md`, the `Compatible` paths of `DEPLOYMENT.md` and the pipeline file."""
+    review = DOCS / "REVIEW.md"
+    patterns = [row["Path"] for row in read_table(read(review), "Approval paths", ["Path"], rel(review))]
     deployment = ROOT / "DEPLOYMENT.md"
     if deployment.exists():
         header = ["Path", "What must stay compatible"]
@@ -1035,10 +1095,11 @@ def changed_since(base):
     return sorted(names)
 
 
-def plan_changes(base, cwd=None):
-    """The files that the plan itself changed since `base`: its changes before and after each sync of the milestone
-    branch, and each file of a sync that git could not merge alone. A file that a sync brought in, also one that git
-    merged cleanly from both sides, has its approval in the plan that made the other side."""
+def plan_ranges(base, cwd=None):
+    """The changes of the plan itself since `base`, as (from, to, names): its commits before and after each sync of the
+    milestone branch, and each file of a sync that git could not merge alone. `to` None is the working tree, `names`
+    None is each file. A file that a sync brought in, also one that git merged cleanly from both sides, belongs to the
+    plan that made the other side."""
 
     def lines(*args):
         code, output = run(["git", *args], cwd=cwd)
@@ -1065,21 +1126,55 @@ def plan_changes(base, cwd=None):
             merged = subprocess.run(["git", "merge-file", "-p", *map(str, paths)], cwd=cwd or ROOT, capture_output=True)
         return merged.returncode != 0 or merged.stdout != result
 
-    changed = set(lines("ls-files", "-o", "--exclude-standard"))
-    start = base
+    ranges, start = [], base
     for merge, ours, theirs, *_ in (line.split() for line in lines("log", "--first-parent", "--merges", "--reverse", "--format=%H %P", f"{base}..HEAD")):
-        changed |= set(lines("diff", "--name-only", start, ours))
-        changed |= {name for name in lines("diff", "--name-only", ours, merge) if resolved(name, merge, ours, theirs)}
+        ranges.append((start, ours, None))
+        ranges.append((ours, merge, [name for name in lines("diff", "--name-only", ours, merge) if resolved(name, merge, ours, theirs)]))
         start = merge
-    return sorted(changed | set(lines("diff", "--name-only", start)))
+    return ranges + [(start, None, None)]
+
+
+def plan_diff(base, options=(), cwd=None):
+    """The diff of the plan itself since `base` with the git diff `options`, without the content of each sync."""
+    parts = []
+    for start, end, names in plan_ranges(base, cwd):
+        if names == []:
+            continue
+        code, output = run(["git", "diff", *options, start, *([end] if end else []), *(["--", *names] if names else [])], cwd=cwd)
+        if code != 0:
+            fail(f"git diff {start} {end or ''} failed:\n{output.strip()}")
+        parts.append(output)
+    return "".join(parts)
+
+
+def plan_changes(base, cwd=None):
+    """The files that the plan itself changed since `base`, as `plan_ranges` gives them, and each new untracked file."""
+    code, output = run(["git", "ls-files", "-o", "--exclude-standard"], cwd=cwd)
+    if code != 0:
+        fail(f"git ls-files failed:\n{output.strip()}")
+    return sorted(set(output.splitlines()) | set(plan_diff(base, ["--name-only"], cwd).splitlines()))
 
 
 def protected_changes(target, base):
-    """The protected paths that a step or a plan close changed since `base`. A step counts the changes of its plan
+    """The approval paths that a step or a plan close changed since `base`. A step counts the changes of its plan
     only, a close each change since the merge."""
-    patterns = protected_patterns()
+    patterns = approval_patterns()
     names = changed_since(base) if target == "close" else plan_changes(base)
     return [name for name in names if any_match(name, patterns)]
+
+
+def setup_changes(names):
+    """The setup paths among `names`; an approval path is no setup path."""
+    setup, approval = setup_patterns(), approval_patterns()
+    return [name for name in names if any_match(name, setup) and not any_match(name, approval)]
+
+
+def setup_errors(base, cwd=None):
+    """The refusal of the setup paths that the plan itself changed since `base`. An approval does not lift it."""
+    touched = setup_changes(plan_changes(base, cwd))
+    if not touched:
+        return []
+    return [f"a plan never changes a setup path ({' '.join(touched)}): undo the change and add a row with the prefix Setup: to extensions.md"]
 
 
 def approval_errors(plan, problems, target, base):
@@ -1089,10 +1184,10 @@ def approval_errors(plan, problems, target, base):
     record = problems.last(("approved", "rejected"), target)
     command = f"python -m tools.approve {plan['id']} {target}"
     if not record or record["type"] != "approved":
-        return [f"protected paths changed without approval ({' '.join(touched)}): run {command}"]
+        return [f"approval paths changed without approval ({' '.join(touched)}): run {command}"]
     stale = [name for name in touched if not git_ok("diff", "--quiet", record["ids"][1], "--", name)]
     if stale:
-        return [f"protected paths changed after the approval ({' '.join(stale)}): run {command} again"]
+        return [f"approval paths changed after the approval ({' '.join(stale)}): run {command} again"]
     return []
 
 
@@ -1158,7 +1253,7 @@ def manual_answer(all_problems, name, question, answer):
     return ask(question, None), "answer"
 
 
-def user_reason(answer, question, limit=12):
+def user_reason(answer, question, limit=RECORD_WORDS):
     """The reason of the user that `--answer` passes. The permission rule on `--answer` makes it the user key."""
     if answer is None:
         fail(f'{question}\nAsk the user, then run the command again with --answer "<answer of the user>"')

@@ -68,6 +68,19 @@ def closed_ids(all_plans):
     return found
 
 
+def readers_error(meta):
+    """The error of the field `readers`, or None."""
+    names = memory_index.readers(meta)
+    unknown = [name for name in names if name not in memory_index.READERS]
+    if unknown:
+        return f"readers must name {', '.join(memory_index.READERS)}, not {' '.join(unknown)}"
+    if "all" in names and len(names) > 1:
+        return "readers 'all' stands alone"
+    if len(set(names)) != len(names):
+        return "readers names a reader twice"
+    return None
+
+
 def lint():
     errors, stale = [], []
     for path in memory_index.ENTRIES.glob("*"):
@@ -88,6 +101,11 @@ def lint():
         name, meta = entry["rel"], entry["meta"]
         if meta.get("type") not in TYPES:
             errors.append(f"{name}: type must be one of {', '.join(TYPES)}")
+        error = readers_error(meta)
+        if error:
+            errors.append(f"{name}: {error}")
+        if meta.get("inject", "full") != "full":
+            errors.append(f"{name}: inject must be 'full'")
         if meta.get("source") != "user" and not re.fullmatch(r"M\d{3}-P\d{3}", meta.get("source", "")):
             errors.append(f"{name}: source must be a plan id or 'user'")
         if moment(meta.get("modified", "")) is None:
@@ -107,6 +125,8 @@ def lint():
         if not text.isascii():
             errors.append(f"{name}: ASCII only")
         errors += [f"{name}: '{token}' is on the blocklist" for token in blocked if token in text.lower()]
+    if sum(entry["meta"].get("inject") == "full" for entry in entries) > memory_index.INJECT_LIMIT:
+        errors.append(f"docs/memories: max {memory_index.INJECT_LIMIT} entries with inject: full, the session start shows their bodies")
     if len(entries) > 100:
         errors.append("docs/MEMORY.md: max 100 lines, run memory-consolidate")
     index = read(memory_index.INDEX) if memory_index.INDEX.exists() else ""
@@ -149,15 +169,33 @@ VALIDITY_CASES = [
 ]
 
 
+# the title, the fields, whether the lint refuses the field and the readers of the index line
+READER_CASES = [
+    ("no field", {}, False, "[main]"),
+    ("one reader", {"readers": "implementor"}, False, "[implementor]"),
+    ("two readers", {"readers": "implementor reviewer"}, False, "[implementor reviewer]"),
+    ("a list", {"readers": ["main", "researcher"]}, False, "[main researcher]"),
+    ("all", {"readers": "all"}, False, "[all]"),
+    ("an unknown reader", {"readers": "modeler"}, True, None),
+    ("all beside a reader", {"readers": "all main"}, True, None),
+    ("a reader twice", {"readers": "main main"}, True, None),
+]
+
+
 def selftest():
     found = []
+    for title, meta, refused, shown in READER_CASES:
+        error = readers_error(meta)
+        line = memory_index.index_line({"meta": {"type": "feedback", **meta}, "name": "MEM-sample", "title": "Sample"})
+        if bool(error) != refused or (shown and f"[feedback] {shown} MEM-sample: Sample" not in line):
+            found.append(f"readers, {title}: error {error!r} and index line {line.strip()!r}")
     for title, meta, refused, ended in VALIDITY_CASES:
         error, past = validity(meta, NOW, CLOSED)
         if bool(error) != refused or past != ended:
             found.append(f"{title}: error {error!r} and past {past}, expected a refusal {refused} and past {ended}")
     if found:
         fail("memory_lint selftest failed:\n" + "\n".join(found))
-    print(f"memory_lint selftest passed: {len(VALIDITY_CASES)} checks of valid-until")
+    print(f"memory_lint selftest passed: {len(VALIDITY_CASES)} checks of valid-until, {len(READER_CASES)} checks of readers")
 
 
 def run(args):

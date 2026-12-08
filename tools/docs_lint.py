@@ -29,7 +29,8 @@ CONTENT = [
     (re.compile(r"\bM\d{3}(?:-P\d{3})?\b"), "a milestone or plan id"),
     (re.compile(r"\b[BN]\d{2}\b"), "a bug or problem id"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "a date"),
-    (re.compile(r"\b\d+\.\d+\.\d+\b"), "a version number"),
+    # the version 0.0.0 starts each project, so it is no project content
+    (re.compile(r"\b(?!0\.0\.0\b)\d+\.\d+\.\d+\b"), "a version number"),
 ]
 STATE_PATH = re.compile(r"docs/(?:milestones|plans|design)/([^\s`'\")/]+)")
 FIXED_NAMES = ("archive", "PROGRESS.md", "PROJECT.md")
@@ -67,10 +68,16 @@ def vale(files):
     return errors, warnings
 
 
-def content_errors(name):
+def content_errors(name, text=None):
+    """The project content of a skill or an agent definition. The text of a code block is an example and passes."""
     errors = []
     terms = load_project()["product_terms"] if PROJECT_FILE.exists() else []
-    for number, line in enumerate(read(ROOT / name).split("\n"), 1):
+    fence = False
+    for number, line in enumerate((read(ROOT / name) if text is None else text).split("\n"), 1):
+        if FENCE.match(line):
+            fence = not fence
+        if fence:
+            continue
         for pattern, label in CONTENT:
             if pattern.search(line):
                 errors.append(f"{name}:{number}: {label}. A skill or an agent definition holds no project content")
@@ -129,6 +136,8 @@ RECORD_CASES = [
     ("an unblock record", f"- step unblocked S02 old: N01=open N02=open new: user {TWENTY} 2026-12-01", 0),
     ("a long sentence", f"The tool writes {TWENTY} and then {TWENTY}.", 1),
 ]
+# a records file takes no limit per sentence, so its long sentence passes
+RECORDS_FILES = ["problems.md", "extensions.md", "ai-setup-adjustments.md"]
 VALUE_CASES = [
     ("a speed in meters per second", "The walk speed is 6.2 m/s.", 1),
     ("a speed in words", "The walk speed is 6.2 meters per second.", 1),
@@ -139,6 +148,12 @@ VALUE_CASES = [
     ("a value in a code block", "```\nspeed = 6.2 m/s\n```", 0),
     ("a design rule with its id", "Rule X101 sets a reach of 3 m.", 0),
     ("a design rule with its file", "The [concept](../../design/CONCEPT.md) sets a reach of 3 m.", 0),
+]
+CONTENT_CASES = [
+    ("a version number", "Use the version 1.2.3.", 1),
+    ("the start version", "Use `0.0.0` unless the user names a version.", 0),
+    ("a version in a code block", '```toml\nstart_version = "1.2.3"\n```', 0),
+    ("a plan id after a code block", "```\nx\n```\nSee M001.", 1),
 ]
 
 
@@ -160,6 +175,8 @@ def text_cases():
     cases.append(("two sentences at the limit", "sentence", f"{sample_text(high)}. {sample_text(high)}.", 0))
     cases.append(("an empty step text", "step", "", 1))
     cases.append(("a step text with a pipe", "step", "Save the route | load it", 1))
+    cases.append(("a record of 40 words", "problem-cell", sample_text(40), 0))
+    cases.append(("a record of 41 words", "problem-cell", sample_text(41), 1))
     return cases
 
 
@@ -187,13 +204,23 @@ def selftest():
             found = vale([str(path)])[0]
             if len(found) != wanted:
                 errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
+        for name in RECORDS_FILES:
+            path = Path(folder) / "records" / name
+            write(path, f"# Case\n\nThe tool writes {TWENTY} and then {TWENTY}.\n")
+            found = vale([str(path)])[0]
+            if found:
+                errors.append(f"a long sentence in {name}: {found}")
+    for title, text, wanted in CONTENT_CASES:
+        found = content_errors(".agents/skills/case/SKILL.md", f"# Case\n\n{text}\n")
+        if len(found) != wanted:
+            errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
     for title, text, wanted in VALUE_CASES:
         found = value_warnings({"docs/wiki/case.md": f"# Case\n\n{text}\n"}, {"X101"})
         if len(found) != wanted:
             errors.append(f"{title}: {len(found)} warnings, expected {wanted}: {found}")
     if errors:
         fail("docs_lint selftest failed:\n" + "\n".join(errors))
-    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES)} record checks, {len(VALUE_CASES)} wiki value checks")
+    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES) + len(RECORDS_FILES)} record checks, {len(CONTENT_CASES)} content checks, {len(VALUE_CASES)} wiki value checks")
 
 
 def run(args):
