@@ -563,7 +563,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 | D1511 | Never edit a generated file. Edit the source and run the generator. |
 | D1512 | Write only inside the repository. A temporary file goes into `docs/plans/<plan>/tmp/`, `docs/research/tmp/` or `docs/milestones/tmp/`. |
 | D1513 | Outside the repository, the pre-write hook allows only the user folder of the provider. The bash guard of `agent_guard` refuses a path outside the repository in a command of an agent. |
-| D1514 | The bash guard of `agent_guard` allows the folders of `toolchain_folders` and `dependency_source`. It does not check the main session. |
+| D1514 | The bash guard of `agent_guard` allows the folders of `toolchain_folders` and `dependency_source`. It checks the paths of an agent only. The rule of D1506 holds for the main session too. |
 | D1515 | An agent reads a dependency only in the folder that `python -m tools.project source` prints, never in a folder of the user account. It never asks for a permission to read outside the repository. |
 | D1516 | The pre-write hook and `agent_guard` judge the work of an agent against the root of its path. |
 | D1517 | A plan never changes a setup path. The step gate and the commit hook refuse such a change on a plan branch, also with an approval. A need for a setup change goes to `extensions.md` with the prefix `Setup:`. |
