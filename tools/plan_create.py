@@ -1,4 +1,8 @@
-from tools import progress
+import shutil
+import tempfile
+from pathlib import Path
+
+from tools import docs_lint, progress
 from tools._lib import (
     BUG_ID,
     DOCS_CHECK,
@@ -75,6 +79,19 @@ def drafts():
     return [plan for plan in plans() if plan["meta"]["status"] == "draft" and not plan["archived"]]
 
 
+def uncommitted(found, in_head):
+    """The plans in progress whose plan file no commit holds: a commit of such a plan failed half way."""
+    return [plan["id"] for plan in found if plan["meta"]["status"] == "in progress" and not plan["archived"] and not in_head(rel(plan["path"]))]
+
+
+def restore(path, text, added):
+    """Puts a draft back after a refused commit: the text of its plan file, and no file that the commit added."""
+    write(path, text)
+    for name in added:
+        if name.exists():
+            name.unlink()
+
+
 def context():
     milestone = open_milestone()
     if not milestone:
@@ -92,6 +109,9 @@ def start(kind, name):
     milestone = context()
     if drafts():
         fail(f"a draft plan exists: {drafts()[0]['rel']}")
+    lost = uncommitted(plans(), lambda name: git_ok("cat-file", "-e", f"HEAD:{name}"))
+    if lost:
+        fail(f"a plan is in progress without a commit, set it back to draft and run the commit again: {', '.join(lost)}")
     numbers = [int(plan["id"][6:]) for plan in plans() if plan["meta"]["milestone"] == milestone["id"]]
     plan_id = f"{milestone['id']}-P{max(numbers, default=0) + 1:03d}"
     folder = PLANS / f"{plan_id}-{name}"
@@ -212,9 +232,11 @@ def create():
         fail("one draft plan folder is necessary, run python -m tools.plan_create start <feature|fix> <name>")
     plan = found[0]
     milestone = context()
-    errors = validate(plan, milestone)
+    errors = validate(plan, milestone) + docs_lint.lint([rel(plan["path"])])[0]
     if errors:
         fail("\n".join(errors))
+    before = read(plan["path"])
+    added = [plan["dir"] / name for name in ("extensions.md", "problems.md", "progress.md") if not (plan["dir"] / name).exists()]
     skeleton(plan["dir"])
     for step in plan["steps"]:
         step["Tier"] = step["Tier"] or default_tier(step, milestone)
@@ -226,7 +248,13 @@ def create():
     plan["meta"]["status"] = "in progress"
     save_plan(plan)
     progress.regenerate()
-    commit(f"Plan created: {plan['id']}")
+    try:
+        commit(f"Plan created: {plan['id']}")
+    except Fail as error:
+        restore(plan["path"], before, added)
+        progress.regenerate()
+        git("reset", "-q")
+        fail(f"the commit failed, and the plan is a draft again:\n{error}")
     print(f"Plan created: {plan['id']}")
     worktree(plan["id"])
 
@@ -290,9 +318,30 @@ def selftest():
     found = validate(*sample(("Add the first output",), [], "huge"))
     if not any("tier" in error for error in found):
         errors.append(f"the plan check of an unknown tier: {found}")
+    folder = Path(tempfile.mkdtemp())
+    try:
+        draft, extra = folder / "plan.md", folder / "progress.md"
+        draft.write_text("in progress", encoding="utf-8")
+        extra.write_text("rows", encoding="utf-8")
+        restore(draft, "draft", [extra])
+        if draft.read_text(encoding="utf-8") != "draft" or extra.exists():
+            errors.append("a refused commit leaves the draft as it was")
+    finally:
+        shutil.rmtree(folder)
+    found = [{"id": "M999-P001", "path": PLANS / "a" / "plan.md", "archived": False, "meta": {"status": "in progress"}}]
+    if uncommitted(found, lambda name: False) != ["M999-P001"] or uncommitted(found, lambda name: True):
+        errors.append("a plan in progress without a commit is found")
+    long_text = "The step " + "adds one more word to this sentence and " * 5 + "ends here"
+    case = PLANS / "selftest-plan.md"
+    try:
+        write(case, f"# Case\n\n{long_text}.\n")
+        if not docs_lint.lint([rel(case)])[0]:
+            errors.append("a plan file with a sentence over the limit fails the lint")
+    finally:
+        case.unlink(missing_ok=True)
     if errors:
         fail("plan_create selftest failed:\n" + "\n".join(errors))
-    print("plan_create selftest passed: 11 checks")
+    print("plan_create selftest passed: 14 checks")
 
 
 def run(args):
