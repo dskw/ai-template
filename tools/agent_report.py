@@ -4,13 +4,15 @@ At a stop that passes, the final text of the agent is its report, and the hook s
 
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
-from tools._lib import ROOT, STEP_EVIDENCE, active_plan, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, read, read_meta, run as shell, setup_root, write
+from tools._lib import ROOT, STEP_EVIDENCE, active_plan, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 
 USAGE = "usage: python -m tools.agent_report background | stop | selftest"
 REPORTS = "reports"
@@ -157,12 +159,102 @@ def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
     return None
 
 
+RUN_LOG = "agent-runs.jsonl"
+# the provider takes the effort of each agent from this variable, before a binding and before an agent start
+EFFORT_VARIABLE = "CLAUDE_CODE_EFFORT_LEVEL"
+
+
+def run_usage(lines):
+    """The model, the tokens and the seconds of an agent run from the lines of its transcript. A message that the
+    transcript holds twice counts once."""
+    models, usage, stamps = Counter(), {}, []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        if isinstance(entry.get("timestamp"), str):
+            stamps.append(entry["timestamp"])
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if message.get("model"):
+            models[message["model"]] += 1
+        if isinstance(message.get("usage"), dict):
+            usage[message.get("id") or len(usage)] = message["usage"]
+    seconds = 0
+    try:
+        times = [datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")) for stamp in stamps]
+        seconds = int((max(times) - min(times)).total_seconds()) if times else 0
+    except (ValueError, TypeError):
+        pass
+
+    def total(key):
+        return sum(int(item.get(key) or 0) for item in usage.values())
+
+    return {
+        "model": models.most_common(1)[0][0] if models else "",
+        "input": total("input_tokens"),
+        "output": total("output_tokens"),
+        "cache_read": total("cache_read_input_tokens"),
+        "cache_write": total("cache_creation_input_tokens"),
+        "seconds": seconds,
+    }
+
+
+def run_effort(tier, project, environment):
+    """The effort of an agent run and where it comes from. The variable of the provider wins over the binding. An
+    effort of the agent start itself is not visible to the hook, so the source says what the record rests on."""
+    if environment.get(EFFORT_VARIABLE):
+        return environment[EFFORT_VARIABLE], "environment"
+    value = project.get("models", {}).get("claude", {}).get(tier)
+    if isinstance(value, dict) and value.get("effort"):
+        return value["effort"], "binding"
+    return "", "unknown"
+
+
+def run_place(root):
+    """The plan and the step in progress of a worktree, from its branch and the last start record of its plan."""
+    code, name = shell(["git", "-C", str(root), "branch", "--show-current"])
+    name = name.strip() if code == 0 else ""
+    if not name.startswith("plan/"):
+        return "", ""
+    plan, step = name.removeprefix("plan/"), ""
+    for path in (Path(root) / "docs" / "plans").glob(f"{plan}-*/problems.md"):
+        for line in read(path).split("\n"):
+            if line.startswith("- step started "):
+                step = line.split()[3]
+    return plan, step
+
+
+def record_run(data, agent):
+    """Adds the run of a setup agent to the run log of the milestone. A failure never holds the stop."""
+    try:
+        lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
+        root = setup_root(data.get("cwd") or ".")
+        plan, step = run_place(root) if root is not None else ("", "")
+        path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
+        tier = read_meta(read(path), path.name).get("tier") if path.exists() else None
+        effort, source = run_effort(tier, load_project(), os.environ)
+        row = {"date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "agent": agent, "plan": plan, "step": step, "effort": effort, "effort_source": source, **run_usage(lines)}
+        folder = milestone_logs()
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / RUN_LOG, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+
+
 def hook(refusal):
     data = hook_input()
     message = refusal(data, agents())
     if message:
         print(message, file=sys.stderr)
         return 2
+    if data.get("agent_transcript_path") and data.get("agent_type") in agents():
+        record_run(data, data["agent_type"])
     return 0
 
 
@@ -280,6 +372,25 @@ def selftest():
         found = stop_refusal({**stop, "agent_type": "reviewer", "agent_id": "a6"}, names, builds=[], root_of=lambda path: root, temporary={"reviewer"})
         if found:
             errors.append(f"the stop of an agent that writes only in the temporary folders must pass a dirty worktree: {found}")
+    turn = {"role": "assistant", "model": "small", "id": "m1", "usage": {"input_tokens": 10, "output_tokens": 4, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}}
+    lines = [
+        json.dumps({"timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user"}}),
+        json.dumps({"timestamp": "2026-01-01T10:00:30Z", "message": turn}),
+        json.dumps({"timestamp": "2026-01-01T10:01:00Z", "message": turn}),
+        json.dumps({"timestamp": "2026-01-01T10:02:00Z", "message": {**turn, "id": "m2"}}),
+        "no json",
+    ]
+    checks += 4
+    found = run_usage(lines)
+    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 120}:
+        errors.append(f"a run counts each message once, with its model and its seconds: {found}")
+    bound = {"models": {"claude": {"deep": {"model": "large", "effort": "high"}, "light": "small"}}}
+    if run_effort("deep", bound, {}) != ("high", "binding"):
+        errors.append("the effort of a run comes from the binding of its tier")
+    if run_effort("deep", bound, {EFFORT_VARIABLE: "low"}) != ("low", "environment"):
+        errors.append("the variable of the provider wins over the binding")
+    if run_effort("light", bound, {}) != ("", "unknown"):
+        errors.append("a tier without a bound effort has an unknown effort")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")

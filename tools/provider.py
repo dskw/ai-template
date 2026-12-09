@@ -15,6 +15,7 @@ MANIFEST = SOURCE / ".generated" / "manifest.json"
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODULES = {"claude": claude, "codex": codex, "kilo": kilo, "antigravity": antigravity}
 PROVIDERS = tuple(MODULES)
 # the providers that have the hook event of a sub agent stop
@@ -103,7 +104,23 @@ def load_source():
         unknown = set(server) - {"name", "command", "url", "args", "env", "used_for"}
         if unknown:
             fail(f"{name}: unknown field {' '.join(sorted(unknown))}")
-    return {"skills": skills, "agents": agents, "hooks": hooks, "mcp": servers, "models": models()}
+    bound = models()
+    names = {provider: {tier: model_of(value) for tier, value in tiers.items()} for provider, tiers in bound.items()}
+    efforts = {provider: {tier: value["effort"] for tier, value in tiers.items() if isinstance(value, dict) and "effort" in value} for provider, tiers in bound.items()}
+    return {"skills": skills, "agents": agents, "hooks": hooks, "mcp": servers, "models": names, "efforts": efforts, "bound": bound}
+
+
+def model_of(value):
+    """The model of a tier binding: the binding is the model name, or a table with `model` and `effort`."""
+    return value["model"] if isinstance(value, dict) else value
+
+
+def valid_binding(value):
+    if isinstance(value, str):
+        return bool(value.strip())
+    if not isinstance(value, dict) or not set(value) <= {"model", "effort"}:
+        return False
+    return isinstance(value.get("model"), str) and bool(value["model"].strip()) and value.get("effort", EFFORTS[0]) in EFFORTS
 
 
 def models():
@@ -129,9 +146,9 @@ def binding_errors(project):
     for provider, tiers in table.items():
         if provider not in PROVIDERS:
             found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
-        elif not isinstance(tiers, dict) or set(tiers) != set(TIERS) or not all(isinstance(value, str) and value.strip() for value in tiers.values()):
-            found.append(f"tools/project.toml: [models.{provider}] maps each tier of {', '.join(TIERS)} to one model name")
-        elif provider == "antigravity" and not set(tiers.values()) <= set(antigravity.CLASSES):
+        elif not isinstance(tiers, dict) or set(tiers) != set(TIERS) or not all(valid_binding(value) for value in tiers.values()):
+            found.append(f"tools/project.toml: [models.{provider}] maps each tier of {', '.join(TIERS)} to one model name, or to a table with model and an effort of {', '.join(EFFORTS)}")
+        elif provider == "antigravity" and not {model_of(value) for value in tiers.values()} <= set(antigravity.CLASSES):
             found.append(f"tools/project.toml: [models.antigravity] takes a model class of {', '.join(antigravity.CLASSES)}")
     return found
 
@@ -187,7 +204,7 @@ def generate():
         for folder in folders:
             if not any(folder.iterdir()):
                 folder.rmdir()
-    write(MANIFEST, json.dumps({"source_hash": source_hash(source["models"]), "files": sorted(files)}, indent=2) + "\n")
+    write(MANIFEST, json.dumps({"source_hash": source_hash(source["bound"]), "files": sorted(files)}, indent=2) + "\n")
     print(f"generated {len(files)} provider files")
     if hooks_before is not None and hooks_before != hooks_file.read_bytes():
         print("Codex: the hooks changed, approve them again in /hooks")
@@ -267,6 +284,12 @@ def selftest():
         expect("the antigravity agent takes the class of its tier and its tools", "model: pro" in agent_head and "- read_file" in agent_head and "- send_message" in agent_head and "mainAgent: false" in agent_head)
         later = claude.generate(sample_source(folder, changed), matcher)[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
         expect("a new light model reaches the skill", "model: small-new" in head(later))
+        with_effort = {**sample_source(folder, bound), "efforts": {"claude": {"deep": "high", "standard": "medium"}, "codex": {"deep": "medium"}}}
+        effort_files = {**claude.generate(with_effort, matcher), **codex.generate(with_effort, matcher)}
+        expect("the claude agent takes the effort of its tier", "effort: high" in head(effort_files[".claude/agents/reviewer.md"]))
+        expect("the claude skill names the effort of an agent start", "tier `standard` (model `middle-a`, effort `medium`)" in effort_files[".claude/skills/sample-show/SKILL.md"].decode("utf-8"))
+        expect("the codex agent takes the bound effort", 'model_reasoning_effort = "medium"' in effort_files[".codex/agents/reviewer.toml"].split("\n"))
+        expect("an agent without a bound effort names none", not any(line.startswith("effort:") for line in head(files[".claude/agents/reviewer.md"])))
         unbound = {}
         for module in MODULES.values():
             unbound.update(module.generate(sample_source(folder, {}), matcher))
@@ -298,6 +321,9 @@ def selftest():
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)
+    tables = {"light": "a", "standard": {"model": "b", "effort": "high"}, "deep": {"model": "c"}}
+    expect("a binding with a model and an effort passes", binding_errors({"models": {"claude": tables}}) == [])
+    expect("an unknown effort fails", len(binding_errors({"models": {"claude": {**tables, "deep": {"model": "c", "effort": "huge"}}}})) == 1)
     expect("a model name in place of a class fails for antigravity", len(binding_errors({"models": {"antigravity": bound["claude"]}})) == 1)
     if failures:
         fail("provider selftest failed:\n" + "\n".join(failures))

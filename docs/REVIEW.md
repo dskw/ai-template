@@ -89,6 +89,8 @@ Fix: return before the division when points is empty
 - When the cause of a defect lies outside the step, post the problem with the step of the plan that owns the cause, or as `Pre-existing`. Never accept a local patch of its effect.
 - `Class` names every place where the same fix applies.
 - `Location`, `Trigger`, `Class` and `Fix` have 1 to 40 words each, with no limit per sentence.
+- An `Important` problem of a step ends with one further line `Cause:`. It says why the agent made the problem: `missing input`, `wrong input`, `input ignored`, `rule not followed`, `tool or procedure` or `capability`.
+- The input is the step text, the task, the conventions, the design and the research that the agent got. Take `capability` only when the input held the answer and no rule names the case.
 - A problem that names a bug that a run can show ends with one further line `Evidence:` after the cells. It names the log of the failing run in `tmp/logs/` of the plan folder, or holds the steps to reproduce the bug and the observed result.
 
 ## Out of scope

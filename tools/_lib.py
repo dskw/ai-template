@@ -37,7 +37,11 @@ STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"
 OLD_STEP_HEADER = [["Step", "Feature", "Text", "Verification"], ["Step", "Feature", "Text", "Verification", "Dependencies"]]
 FIX_HEADER = ["Step", "Feature", "Problem", "Text", "Verification"]
 PROGRESS_HEADER = ["Step", "Feature", "State", "Evidence", "Round"]
-PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Answer", "Check"]
+PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Cause", "Answer", "Check"]
+# a problems file from before the Cause column is read too; its next write adds the column
+EVIDENCE_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Answer", "Check"]
+# why the agent made an Important problem: the first, the second and the fifth cause lie in the setup
+CAUSES = ("missing input", "wrong input", "input ignored", "rule not followed", "tool or procedure", "capability")
 # a problems file from before the Topic column keeps its table
 OLD_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
 # a problems file from before the Evidence column is read too; its next write adds the column
@@ -928,7 +932,7 @@ class Problems:
                 return
             fail(f"{self.rel}: the file is missing")
         self.text = read(self.path)
-        self.rows = read_table(self.text, "Problems", PROBLEM_HEADER, self.rel, [OLD_PROBLEM_HEADER, TOPIC_PROBLEM_HEADER])
+        self.rows = read_table(self.text, "Problems", PROBLEM_HEADER, self.rel, [OLD_PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, EVIDENCE_PROBLEM_HEADER])
         lines = self.text.split("\n")
         if split_row(lines[table_span(lines, "Problems", self.rel)[0]]) == OLD_PROBLEM_HEADER:
             self.header = OLD_PROBLEM_HEADER
@@ -1003,6 +1007,8 @@ def row_errors(row, header=PROBLEM_HEADER):
         errors.append("D907: Topic must have one or two words")
     if row.get("Evidence") and not PROBLEM_EVIDENCE.match(row["Evidence"]):
         errors.append("D910: Evidence must be empty or 'evidence/<problem id>.<extension>'")
+    if row.get("Cause") and row["Cause"] not in CAUSES:
+        errors.append(f"docs/REVIEW.md, Problem format: Cause must be one of {', '.join(CAUSES)}")
     answer = row["Answer"]
     if answer and not (AGENT_ANSWER.match(answer) or answer == "reverted" or re.match(r"^(user \S.*|fix \S+)$", answer)):
         errors.append("D902: Answer must be 'fixed <commit>' or 'closed <wrong|intentional|prevented> <reason>'")

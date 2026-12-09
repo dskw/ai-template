@@ -370,7 +370,7 @@ stateDiagram-v2
 ## Problems file
 ```
 ## Problems
-| ID | Step | Round | Severity | Rule | Topic | Location | Trigger | Class | Fix | Evidence | Answer | Check |
+| ID | Step | Round | Severity | Rule | Topic | Location | Trigger | Class | Fix | Evidence | Cause | Answer | Check |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | N01 | S01 | 1 | Important | C002 | empty input | src/route/draw.py:88 | A route with zero points | Every caller of draw() | Return when points is empty | evidence/N01.txt | fixed 3f2a91c | confirmed |
 | N02 | S01 | 1 | Nit | C005 | helper | src/route/save.py:12 | The helper has one caller | save.py only | Move the helper inline | | closed intentional The design names the helper | confirmed |

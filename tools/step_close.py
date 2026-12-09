@@ -664,7 +664,7 @@ def add_problem(cells):
     plan, problems = problem_context()
     names = ["Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix"]
     row = {name: one_line(value, name) for name, value in zip(names, cells)}
-    row.update({"ID": next_id("N", [item["ID"] for item in problems.rows]), "Evidence": "", "Answer": "", "Check": ""})
+    row.update({"ID": next_id("N", [item["ID"] for item in problems.rows]), "Evidence": "", "Cause": "", "Answer": "", "Check": ""})
     errors = problem_row_errors(plan, problems, row)
     if errors:
         fail("the problem is not added:\n" + "\n".join(errors))
@@ -688,7 +688,7 @@ def problem_blocks(text):
         name, colon, value = line.partition(":")
         if name == "Severity":
             blocks.append({})
-        if not colon or name not in BLOCK_CELLS + ("Evidence",) or not blocks or name in blocks[-1]:
+        if not colon or name not in BLOCK_CELLS + ("Evidence", "Cause") or not blocks or name in blocks[-1]:
             errors.append(f"line {number}: '{line[:40]}' is no new cell of a problem block")
             continue
         blocks[-1][name] = value.strip()
@@ -699,6 +699,8 @@ def block_errors(plan, problems, cells, row):
     """The errors of one problem block against the limits of the problem format of docs/REVIEW.md."""
     errors = [f"the cell {name} is missing" for name in BLOCK_CELLS if name not in cells]
     errors += [error for name, value in cells.items() if (error := line_error(value, name))]
+    if cells.get("Severity") == "Important" and not cells.get("Cause"):
+        errors.append("the line Cause is missing: an Important problem names its cause")
     if errors:
         return errors
     return problem_row_errors(plan, problems, row)
@@ -719,7 +721,7 @@ def imported_rows(plan, problems, step_id, round_number, text):
     rows, evidence, ids = [], [], [item["ID"] for item in problems.rows]
     for number, cells in enumerate(blocks, 1):
         row = {name: " ".join(cells.get(name, "").split()) for name in BLOCK_CELLS}
-        row.update({"ID": next_id("N", ids), "Step": step_id, "Round": round_number, "Evidence": "", "Answer": "", "Check": ""})
+        row.update({"ID": next_id("N", ids), "Step": step_id, "Round": round_number, "Evidence": "", "Cause": cells.get("Cause", ""), "Answer": "", "Check": ""})
         ids.append(row["ID"])
         found = block_errors(plan, problems, cells, row)
         if cells.get("Evidence") and not found:
@@ -1132,7 +1134,7 @@ def import_cases():
     plan = {"id": "P", "steps": [{"Step": "S01"}], "fixes": []}
     sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
     sample.rows = [{"ID": "N01"}]
-    good = "2 problems\n\n" + SAMPLE_BLOCK.format(severity="Important", fix="return early") + "\n" + SAMPLE_BLOCK.format(severity="Nit", fix="name it")
+    good = "2 problems\n\n" + SAMPLE_BLOCK.format(severity="Important", fix="return early") + "Cause: missing input\n\n" + SAMPLE_BLOCK.format(severity="Nit", fix="name it")
     rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good)
     found = [] if not errors and [(row["ID"], row["Severity"], row["Round"]) for row in rows] == [("N02", "Important", "1"), ("N03", "Nit", "1")] else [f"a file with two blocks: {rows} {errors}"]
     long = good.replace("Fix: name it", "Fix: " + " ".join(["word"] * (TEXT_LIMITS["problem-cell"][1] + 1)))
@@ -1142,7 +1144,15 @@ def import_cases():
     rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good.replace("Rule: C002\n", "", 1) + "Note: free text\n")
     if len(errors) != 2 or not any("Rule is missing" in error for error in errors):
         found.append(f"a file with a missing cell and a free line: {errors}")
-    return found, 3
+    if rows and rows[0].get("Cause") != "missing input":
+        found.append(f"the cause of an Important problem reaches its row: {rows[0]}")
+    rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good.replace("Cause: missing input\n", ""))
+    if len(errors) != 1 or "Cause is missing" not in errors[0]:
+        found.append(f"an Important problem without a cause: {errors}")
+    rows, evidence, errors = imported_rows(plan, sample, "S01", "1", good.replace("Cause: missing input", "Cause: bad luck"))
+    if len(errors) != 1 or "Cause must be one of" not in errors[0]:
+        found.append(f"a problem with an unknown cause: {errors}")
+    return found, 6
 
 
 def tier_cases():

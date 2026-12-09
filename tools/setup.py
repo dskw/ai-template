@@ -1,5 +1,7 @@
 import hashlib
 import os
+import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -24,9 +26,43 @@ def add_hook_line(path, line):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+# the program of each provider, and the least version that a rule of tools/PROVIDER.md needs
+PROGRAMS = {"claude": "claude", "codex": "codex", "kilo": "kilo", "antigravity": "agy"}
+MINIMUMS = {"claude": ((2, 1, 292), "the effort of an agent start")}
+
+
+def version_line(provider, output, minimums=None):
+    """The line on the installed version of a provider, a warning below its minimum, or None without a version."""
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", output or "")
+    if not match:
+        return None
+    found, least = tuple(int(part) for part in match.groups()), (MINIMUMS if minimums is None else minimums).get(provider)
+    name = ".".join(match.groups())
+    if least and found < least[0]:
+        return f"warning: {provider} {name} is below {'.'.join(str(part) for part in least[0])}, which {least[1]} needs"
+    return f"{provider} {name}"
+
+
+def selftest():
+    least = {"sample": ((2, 1, 292), "the effort of an agent start")}
+    cases = [
+        ("a version below the minimum warns", (version_line("sample", "2.1.201 (Sample)", least) or "").startswith("warning: sample 2.1.201 is below 2.1.292")),
+        ("a version at the minimum passes", version_line("sample", "2.1.292", least) == "sample 2.1.292"),
+        ("a later minor version passes", version_line("sample", "v2.2.0", least) == "sample 2.2.0"),
+        ("a provider without a minimum prints its version", version_line("other", "other 0.4.1", least) == "other 0.4.1"),
+        ("an output without a version gives no line", version_line("sample", "not found", least) is None),
+    ]
+    failures = [title for title, passed in cases if not passed]
+    if failures:
+        fail("setup selftest failed:\n" + "\n".join(failures))
+    print(f"setup selftest passed: {len(cases)} checks")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     if args:
-        fail("usage: python -m tools.setup")
+        fail("usage: python -m tools.setup [selftest]")
     if not git_ok("rev-parse", "--is-inside-work-tree"):
         if not git_ok("init", "-b", "main"):
             git("init")
@@ -62,6 +98,11 @@ def run(args):
         if code != 0:
             fail(f"python -m tools.{name} failed:\n{output}")
         step(output.strip().splitlines()[-1])
+    for provider, program in PROGRAMS.items():
+        found = shutil.which(program)
+        line = version_line(provider, shell([found, "--version"])[1]) if found else None
+        if line:
+            step(line)
     step("Codex: trust this project, then approve the hooks in /hooks")
     step("Kilo: keep the Claude Code compatibility off")
     step("Antigravity: open this folder as the workspace, then check the hooks in /hooks")

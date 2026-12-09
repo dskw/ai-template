@@ -24,13 +24,13 @@ def restrictions(agent):
     return "\n".join(lines)
 
 
-def agent_file(agent, models):
+def agent_file(agent, models, efforts=None):
     model = f"model = {text(models[agent['tier']])}\n" if agent["tier"] in models else ""
     return (
         f"name = {text(agent['name'])}\n"
         f"description = {text(agent['description'])}\n"
         f"{model}"
-        f"model_reasoning_effort = {text(EFFORT[agent['tier']])}\n"
+        f"model_reasoning_effort = {text((efforts or {}).get(agent['tier'], EFFORT[agent['tier']]))}\n"
         f"developer_instructions = {block(agent['body'].rstrip() + chr(10) + restrictions(agent))}\n"
     )
 
@@ -54,7 +54,8 @@ def config(source):
 
 def generate(source, matcher):
     models = source["models"].get("codex", {})
-    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, models) for agent in source["agents"]}
+    efforts = source.get("efforts", {}).get("codex", {})
+    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, models, efforts) for agent in source["agents"]}
     files[".codex/config.toml"] = config(source)
     hooks = {}
     for hook in source["hooks"]:

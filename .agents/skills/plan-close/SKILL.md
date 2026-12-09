@@ -38,4 +38,5 @@ Follow the section Several plans in one session of `step-run`. Run the tools of 
 ## Rules
 - When the agent recommends no tuning change, it applies none and does not mention tuning to the user.
 - One plan is in close at a time. Finish part 2 of a plan before the merge of the next plan.
+- For a trial plan, stop after part 1 on user request. The plan branch stays as the result. In its worktree, `python -m tools.review_yield models` reports its runs per model.
 - Add a feature of an approved extension with the type and the milestone that the user gives.
