@@ -1031,8 +1031,15 @@ def worktree_target(path):
     return root, f"worktree: {root.as_posix()}\nbranch: {name.strip() or 'detached'}\nhead: {commit_id.strip()}"
 
 
-def review_worktree(review, worktree, here=None):
-    """The worktree of a run: a review run without --worktree runs the main repository, which holds the start code."""
+# a run that `run_in_worktree` started stays in the root of its worktree
+IN_WORKTREE = "SETUP_TEST_IN_WORKTREE"
+
+
+def review_worktree(review, worktree, here=None, chosen=None):
+    """The worktree of a run: a review run without --worktree runs the main repository, which holds the start code.
+    A run that `run_in_worktree` started in a named worktree stays there."""
+    if os.environ.get(IN_WORKTREE) if chosen is None else chosen:
+        return worktree
     from tools import agent_guard
 
     main = agent_guard.main_root().resolve()
@@ -1051,7 +1058,7 @@ def run_in_worktree(path, args):
     # a review run prints the worktree line in the run of the worktree itself
     if "--review" not in args:
         print(header, flush=True)
-    return subprocess.run([sys.executable, "-m", "tools.test", *args], cwd=root).returncode
+    return subprocess.run([sys.executable, "-m", "tools.test", *args], cwd=root, env={**os.environ, IN_WORKTREE: "1"}).returncode
 
 
 def worktree_cases():
@@ -1077,8 +1084,10 @@ def worktree_cases():
         (True, worktree, main, worktree),
         (False, None, Path(worktree), None),
     ):
-        if review_worktree(review, given, here) != wanted:
-            errors.append(f"the worktree of a run with review {review}, --worktree {given} in {here}: {review_worktree(review, given, here)}, expected {wanted}")
+        if review_worktree(review, given, here, False) != wanted:
+            errors.append(f"the worktree of a run with review {review}, --worktree {given} in {here}: {review_worktree(review, given, here, False)}, expected {wanted}")
+    if review_worktree(True, None, Path(worktree), True) is not None:
+        errors.append("a review run that a run with --worktree started must stay in its worktree")
     for command, allowed in (
         (f"python -m tools.test --review --worktree {worktree} route_save", True),
         (f'python -m tools.test --review --worktree "{worktree}" "TEST route_save passes"', True),
