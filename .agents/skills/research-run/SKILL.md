@@ -13,7 +13,7 @@ The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research 
 4. Start the `researcher` agent with the question, the path of the file and the worktree of step 3. Name the design sections and the code paths that the question touches.
 5. Read its report, not its sources.
 6. Start the `reviewer` agent with the effort `medium`, the scope document review, the path of the file and the worktree of step 3. Name the question.
-7. When the review posted a problem, start the `researcher` agent with the problems. Run a further review only after an `Important` problem, on the tier `standard`. Follow the section Document review of `docs/DOCS_CONVENTIONS.md`: count the rounds, stop a round that does not converge, and run the short check after the last round.
+7. When the review posted a problem, start the `researcher` agent with the problems. Start the `reviewer` agent again only after an `Important` problem, on the tier `standard`. Follow the section Document review of `docs/DOCS_CONVENTIONS.md`: count the rounds, stop a round that does not converge, and run the short check after the last round.
 8. Run `python -m tools.research commit <id>` only when the short check confirmed each fix of an `Important` problem.
 9. Tell the user the recommendation and the open points. When a fact contradicts a design document, ask the user how the design changes.
 

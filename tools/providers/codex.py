@@ -1,5 +1,7 @@
 import json
 
+from tools._lib import agent_bindings
+
 EFFORT = {"light": "low", "standard": "medium", "deep": "high"}
 EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse"}
 
@@ -53,9 +55,7 @@ def config(source):
 
 
 def generate(source, matcher):
-    models = source["models"].get("codex", {})
-    efforts = source.get("efforts", {}).get("codex", {})
-    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, models, efforts) for agent in source["agents"]}
+    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, *agent_bindings(source, "codex", agent["name"])) for agent in source["agents"]}
     files[".codex/config.toml"] = config(source)
     hooks = {}
     for hook in source["hooks"]:

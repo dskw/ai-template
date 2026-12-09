@@ -2,6 +2,7 @@ import json
 
 import yaml
 
+from tools._lib import agent_bindings
 from tools.providers.codex import restrictions
 
 # the documentation names no search tool, and an unknown tool name can hang a sub agent: such an agent searches
@@ -69,8 +70,7 @@ def servers(source):
 
 
 def generate(source, matcher):
-    models = source["models"].get("antigravity", {})
-    files = {f".agents/agents/{agent['name']}.md": agent_file(agent, models) for agent in source["agents"]}
+    files = {f".agents/agents/{agent['name']}.md": agent_file(agent, agent_bindings(source, "antigravity", agent["name"])[0]) for agent in source["agents"]}
     files[".agents/hooks.json"] = hooks_file(source, matcher)
     files[".agents/mcp_config.json"] = json.dumps({"mcpServers": servers(source)}, indent=2) + "\n"
     return files

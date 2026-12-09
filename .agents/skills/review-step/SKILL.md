@@ -9,7 +9,7 @@ The problem format is in `docs/REVIEW.md`, the project rules in `docs/PROJECT_RU
 ## Procedure
 1. Run `python -m tools.step_close review <step>`. It prints the review round. It opens a further round after a round that posted an `Important` problem or re-raised a problem. When each fix since the last round changes only documents, it opens no round. Then read the changed lines yourself and write `confirmed` or `re-raised <trigger>` with `check-problem`. It prints the tier of the round, the start commit, the evidence file and the dependency sources. In round 1 it also prints the security scope of the start commit.
 2. Take these values from that output. Search no other place for them.
-3. Start the `reviewer` agent in a fresh context with the scope step review, on the printed tier.
+3. Start the `reviewer` agent in a fresh context with the scope step review, on the printed tier. Pass the model and the effort that the tool printed for the provider of the session.
 4. When round 1 prints `security review: yes`, also start a `reviewer` agent on the tier `deep` with the scope security review, the start commit and that scope output. Its problems belong to the same round.
 5. The reviewer of step 3 gets the plan folder, the step id and the start commit. It also gets the evidence file, the notes of the implementor and the round.
 6. Name the design sections that the step touches, not whole documents. Name the test command and its duration. Name the worktree of the plan: a rerun of a test names it with `--worktree`.

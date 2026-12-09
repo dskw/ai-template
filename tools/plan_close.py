@@ -1,4 +1,5 @@
 import collections
+import json
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ from tools import licenses, memory_lint, progress, security, test
 from tools._lib import (
     EXTENSION_HEADER,
     MAX_ROUNDS,
+    PARK_BRANCH,
     PLANS,
     RECORD_WORDS,
     TOOL_COMMIT,
@@ -36,7 +38,9 @@ from tools._lib import (
     load_plan,
     load_project,
     main,
+    main_root,
     merging,
+    milestone_logs,
     missing_command,
     milestone_branch,
     milestones,
@@ -891,6 +895,100 @@ def input_cases():
     return errors, len(cases)
 
 
+def park_worktree(repository, old, new, branch, kept, base, config=()):
+    """Moves a worktree to `new` and renames its branch to `kept`, then creates the branch and the worktree again at
+    `base` under the first names. Returns the error of the first Git command that fails, or None."""
+    steps = (
+        ["worktree", "move", str(old), str(new)],
+        ["branch", "-m", branch, kept],
+        ["branch", branch, base],
+        ["worktree", "add", "-q", str(old), branch],
+    )
+    for args in steps:
+        code, output = shell(["git", *config, *args], cwd=repository)
+        if code != 0:
+            return f"git {' '.join(args)} failed:\n{output.strip()}"
+    return None
+
+
+def labelled_runs(text, plan_id, label):
+    """The run log with the label on each line of the plan that has none yet."""
+    lines = []
+    for line in text.split("\n"):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            row = None
+        if isinstance(row, dict) and row.get("plan") == plan_id and not row.get("run"):
+            line = json.dumps({**row, "run": label})
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def park(plan_id, label):
+    """Keeps the result of a plan run under a label and gives the plan a new worktree at the commit of its first step
+    start, for a second run. The parked worktree takes no part in a later plan close."""
+    require_main()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", label):
+        fail("the label has lower case letters, digits and hyphens")
+    old, new = worktree_path(plan_id), worktree_path(f"{plan_id}-{label}")
+    name, kept = plan_branch(plan_id), f"{PARK_BRANCH}/{label}/{plan_id}"
+    if not old.exists() or not git_ok("rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+        fail(f"{plan_id} has no worktree")
+    if new.exists() or git_ok("rev-parse", "--verify", "--quiet", f"refs/heads/{kept}"):
+        fail(f"the label {label} is in use for {plan_id}")
+    if dirty_files(old):
+        fail(f"the worktree {old} has uncommitted changes")
+    code, output = shell([sys.executable, "-m", "tools.progress", "status"], cwd=old)
+    if code != 0 or "no open step" not in output:
+        fail(f"{plan_id} has an open step. Park a plan after part 1 of its close")
+    starts = [line.split()[4] for path in (old / "docs" / "plans").glob(f"{plan_id}-*/problems.md") for line in read(path).split("\n") if line.startswith("- step started ") and len(line.split()) > 4]
+    base = starts[0] if starts else git("log", "--format=%H", "-1", f"--grep=^Plan created: {plan_id}$", name)
+    if not base:
+        fail(f"{plan_id} has no start commit")
+    error = park_worktree(main_root(), old, new, name, kept, base)
+    if error:
+        fail(error + "\nClose the programs in the worktree. Then finish the steps that the output names by hand")
+    log = milestone_logs() / "agent-runs.jsonl"
+    if log.exists():
+        log.write_text(labelled_runs(read(log), plan_id, label), encoding="utf-8", newline="\n")
+    print(f"parked: {new} on the branch {kept}")
+    print(f"worktree: {old} on the branch {name} at {base}")
+
+
+def park_cases():
+    """A parked plan keeps its commits under the label, and its new worktree starts at the base without them. The run
+    log lines of the plan take the label once."""
+    config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
+    errors = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        repository, old, new = Path(folder) / "repository", Path(folder) / "plan", Path(folder) / "plan-small"
+        repository.mkdir()
+        (repository / "a.txt").write_text("start\n", encoding="utf-8")
+        for args in (["init", "-q", "-b", "milestone"], ["add", "."], ["commit", "-q", "-m", "start"], ["worktree", "add", "-q", "-b", "plan/P", str(old)]):
+            shell(["git", *config, *args], cwd=repository)
+        base = shell(["git", "rev-parse", "HEAD"], cwd=repository)[1].strip()
+        (old / "a.txt").write_text("first run\n", encoding="utf-8")
+        shell(["git", *config, "commit", "-q", "-am", "first run"], cwd=old)
+        error = park_worktree(repository, old, new, "plan/P", "trial/small/P", base, config)
+        kept = (new / "a.txt").read_text(encoding="utf-8") if (new / "a.txt").exists() else None
+        fresh = (old / "a.txt").read_text(encoding="utf-8") if (old / "a.txt").exists() else None
+        if error or kept != "first run\n" or fresh != "start\n":
+            errors.append(f"a parked plan: {error}, parked {kept!r}, new {fresh!r}")
+        names = shell(["git", "branch", "--format=%(refname:short)"], cwd=repository)[1].split()
+        if sorted(names) != ["milestone", "plan/P", "trial/small/P"]:
+            errors.append(f"the branches of a parked plan: {names}")
+        if park_worktree(repository, old, new, "plan/P", "trial/small/P", base, config) is None:
+            errors.append("a second park under the same label must fail")
+        for path in (old, new):
+            shell(["git", "worktree", "remove", "--force", str(path)], cwd=repository)
+    text = "\n".join([json.dumps({"plan": "P", "agent": "a"}), json.dumps({"plan": "P", "agent": "a", "run": "first"}), json.dumps({"plan": "Q", "agent": "a"}), ""])
+    found = [json.loads(line).get("run") for line in labelled_runs(text, "P", "small").split("\n") if line]
+    if found != ["small", "first", None] or not labelled_runs(text, "P", "small").endswith("\n"):
+        errors.append(f"the labels of the run log: {found}")
+    return errors, 4
+
+
 def run_cases():
     """A plan merge runs the whole suite first, then each command of the Verification section that is not on demand.
     An on-demand check gets a skip line."""
@@ -962,6 +1060,9 @@ def selftest():
     found, count = setup_cases()
     errors += found
     inputs += count
+    found, count = park_cases()
+    errors += found
+    inputs += count
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         repository, worktree = Path(folder) / "repository", Path(folder) / "worktree"
         repository.mkdir()
@@ -1009,6 +1110,8 @@ def run(args):
         return verify_bug(rest[0])
     if command == "merge" and len(rest) == 1:
         return merge(rest[0])
+    if command == "park" and len(rest) == 2:
+        return park(*rest)
     if command == "unblock":
         return unblock(rest, answer)
     if command == "stop" and not rest:
@@ -1017,7 +1120,7 @@ def run(args):
     if command in simple and not rest:
         return simple[command]()
     fail(
-        "usage: python -m tools.plan_close [close | merge <plan> | tuning"
+        "usage: python -m tools.plan_close [close | merge <plan> | park <plan> <label> | tuning"
         " | check [<id> --answer yes|no [--by agent]] | verify-bug <bug>]\n"
         "in the worktree of the plan: python -m tools.plan_close <sync | reviewed | review-passed | check [<name>] | block"
         ' | unblock <accept | drop <id>> --answer "<reason of the user>" | stop --answer "<reason of the user>">'

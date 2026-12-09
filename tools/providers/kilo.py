@@ -2,6 +2,8 @@ import json
 
 import yaml
 
+from tools._lib import agent_bindings
+
 PERMISSIONS = {
     "read": ["read", "list"],
     "edit": ["edit"],
@@ -81,8 +83,7 @@ def server_entry(server):
 
 
 def generate(source, matcher):
-    models = source["models"].get("kilo", {})
-    files = {f".kilo/agents/{agent['name']}.md": agent_file(agent, models) for agent in source["agents"]}
+    files = {f".kilo/agents/{agent['name']}.md": agent_file(agent, agent_bindings(source, "kilo", agent["name"])[0]) for agent in source["agents"]}
     hooks = [
         {"event": EVENTS[hook["event"]], "matcher": matcher(hook, "kilo"), "command": hook["command"], "timeout": hook["timeout"]}
         for hook in source["hooks"]

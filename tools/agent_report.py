@@ -12,7 +12,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from tools._lib import ROOT, STEP_EVIDENCE, active_plan, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
+from tools._lib import ASKED_FILE, PARK_BRANCH, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, profile_project, active_plan, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 
 USAGE = "usage: python -m tools.agent_report background | stop | selftest"
 REPORTS = "reports"
@@ -166,8 +166,10 @@ EFFORT_VARIABLE = "CLAUDE_CODE_EFFORT_LEVEL"
 
 def run_usage(lines):
     """The model, the tokens and the seconds of an agent run from the lines of its transcript. A message that the
-    transcript holds twice counts once."""
-    models, usage, stamps = Counter(), {}, []
+    transcript holds twice counts once. The seconds count the time that the model worked: the time from the line
+    before to each line of the model. The run of a tool and the wait for the user end with a line that is not of the
+    model, so they stay out."""
+    models, usage, seconds, before = Counter(), {}, 0.0, None
     for line in lines:
         try:
             entry = json.loads(line)
@@ -175,21 +177,21 @@ def run_usage(lines):
             continue
         if not isinstance(entry, dict):
             continue
-        if isinstance(entry.get("timestamp"), str):
-            stamps.append(entry["timestamp"])
+        try:
+            stamp = datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+        except (KeyError, AttributeError, ValueError, TypeError):
+            stamp = None
         message = entry.get("message")
-        if not isinstance(message, dict) or message.get("role") != "assistant":
+        own = isinstance(message, dict) and message.get("role") == "assistant"
+        if own and stamp and before:
+            seconds += max((stamp - before).total_seconds(), 0)
+        before = stamp or before
+        if not own:
             continue
         if message.get("model"):
             models[message["model"]] += 1
         if isinstance(message.get("usage"), dict):
             usage[message.get("id") or len(usage)] = message["usage"]
-    seconds = 0
-    try:
-        times = [datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")) for stamp in stamps]
-        seconds = int((max(times) - min(times)).total_seconds()) if times else 0
-    except (ValueError, TypeError):
-        pass
 
     def total(key):
         return sum(int(item.get(key) or 0) for item in usage.values())
@@ -200,33 +202,37 @@ def run_usage(lines):
         "output": total("output_tokens"),
         "cache_read": total("cache_read_input_tokens"),
         "cache_write": total("cache_creation_input_tokens"),
-        "seconds": seconds,
+        "seconds": int(seconds),
     }
 
 
-def run_effort(tier, project, environment):
+def run_effort(tier, project, environment, agent=None):
     """The effort of an agent run and where it comes from. The variable of the provider wins over the binding. An
     effort of the agent start itself is not visible to the hook, so the source says what the record rests on."""
     if environment.get(EFFORT_VARIABLE):
         return environment[EFFORT_VARIABLE], "environment"
-    value = project.get("models", {}).get("claude", {}).get(tier)
-    if isinstance(value, dict) and value.get("effort"):
-        return value["effort"], "binding"
-    return "", "unknown"
+    effort = model_and_effort(bound_tiers(profile_in_use(project, "claude")[1], agent).get(tier))[1]
+    return (effort, "binding") if effort else ("", "unknown")
 
 
 def run_place(root):
-    """The plan and the step in progress of a worktree, from its branch and the last start record of its plan."""
+    """The plan, the step in progress, the label of a parked run and the plan folder of a worktree, from its branch
+    and the last start record of its plan."""
     code, name = shell(["git", "-C", str(root), "branch", "--show-current"])
-    name = name.strip() if code == 0 else ""
-    if not name.startswith("plan/"):
-        return "", ""
-    plan, step = name.removeprefix("plan/"), ""
+    parts = name.strip().split("/") if code == 0 else []
+    if len(parts) == 2 and parts[0] == "plan":
+        plan, label = parts[1], ""
+    elif len(parts) == 3 and parts[0] == PARK_BRANCH:
+        label, plan = parts[1], parts[2]
+    else:
+        return "", "", "", None
+    step, folder = "", None
     for path in (Path(root) / "docs" / "plans").glob(f"{plan}-*/problems.md"):
+        folder = path.parent
         for line in read(path).split("\n"):
             if line.startswith("- step started "):
                 step = line.split()[3]
-    return plan, step
+    return plan, step, label, folder
 
 
 def record_run(data, agent):
@@ -234,11 +240,29 @@ def record_run(data, agent):
     try:
         lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
         root = setup_root(data.get("cwd") or ".")
-        plan, step = run_place(root) if root is not None else ("", "")
+        plan, step, label, folder = run_place(root) if root is not None else ("", "", "", None)
         path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
         tier = read_meta(read(path), path.name).get("tier") if path.exists() else None
-        effort, source = run_effort(tier, load_project(), os.environ)
-        row = {"date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "agent": agent, "plan": plan, "step": step, "effort": effort, "effort_source": source, **run_usage(lines)}
+        try:
+            tier = json.loads(read(folder / "tmp" / ASKED_FILE)).get(agent) or tier
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        project = profile_project()
+        profile, table = profile_in_use(project, "claude")
+        effort, source = run_effort(tier, project, os.environ, agent)
+        row = {
+            "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "agent": agent,
+            "plan": plan,
+            "step": step,
+            "run": label,
+            "profile": profile,
+            "tier": tier or "",
+            "asked_model": model_and_effort(bound_tiers(table, agent).get(tier))[0],
+            "effort": effort,
+            "effort_source": source,
+            **run_usage(lines),
+        }
         folder = milestone_logs()
         folder.mkdir(parents=True, exist_ok=True)
         with open(folder / RUN_LOG, "a", encoding="utf-8", newline="\n") as handle:
@@ -377,13 +401,14 @@ def selftest():
         json.dumps({"timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user"}}),
         json.dumps({"timestamp": "2026-01-01T10:00:30Z", "message": turn}),
         json.dumps({"timestamp": "2026-01-01T10:01:00Z", "message": turn}),
+        json.dumps({"timestamp": "2026-01-01T10:01:10Z", "message": {"role": "user"}}),
         json.dumps({"timestamp": "2026-01-01T10:02:00Z", "message": {**turn, "id": "m2"}}),
         "no json",
     ]
     checks += 4
     found = run_usage(lines)
-    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 120}:
-        errors.append(f"a run counts each message once, with its model and its seconds: {found}")
+    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 110}:
+        errors.append(f"a run counts each message once, and its seconds leave the time before a tool result out: {found}")
     bound = {"models": {"claude": {"deep": {"model": "large", "effort": "high"}, "light": "small"}}}
     if run_effort("deep", bound, {}) != ("high", "binding"):
         errors.append("the effort of a run comes from the binding of its tier")

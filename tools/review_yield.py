@@ -4,7 +4,7 @@ became of them, next to the bugs that the milestones fixed later."""
 import json
 from collections import Counter
 
-from tools._lib import CAUSES, CHANGELOG, Problems, main, milestone_logs, plans, read
+from tools._lib import CAUSES, CHANGELOG, EVIDENCE_PROBLEM_HEADER, OLD_PROBLEM_HEADER, PLANS, PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, Problems, main, milestone_logs, plans, read, read_table, worktree_path
 
 KINDS = ("step review", "plan review")
 ROUNDS = ("1", "2", "3")
@@ -113,51 +113,73 @@ def run_rows(text):
     return rows
 
 
+def plan_problems(plan_id, label):
+    """The problem rows and the step of each review round of one run of a plan. A parked run lies in its parked
+    worktree. The run in progress lies in the worktree of the plan, and a merged plan in this work tree."""
+    folders = [worktree_path(f"{plan_id}-{label}" if label else plan_id) / "docs" / "plans"] + ([] if label else [PLANS, PLANS / "archive"])
+    for folder in folders:
+        for path in sorted(folder.glob(f"{plan_id}-*/problems.md")):
+            text = read(path)
+            rows = read_table(text, "Problems", PROBLEM_HEADER, path.name, [OLD_PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, EVIDENCE_PROBLEM_HEADER])
+            return rows, [line.split()[3] for line in text.split("\n") if line.startswith("- step reviewed ") and len(line.split()) > 3]
+    return [], []
+
+
 def model_report(runs, found):
-    """Two tables: the runs, the tokens and the minutes per agent, model and effort, and per model and effort of the
-    implementor the steps with their review rounds and their problems per severity and cause. `found` maps a plan id
-    to its problem rows and its record lines."""
-    key = lambda row: (row.get("model") or "?", row.get("effort") or "?")
-    lines = ["| Agent | Model | Effort | Runs | Tokens in | Tokens out | Cache read | Minutes |", "|---|---|---|---|---|---|---|---|"]
-    groups = sorted({(row["agent"], *key(row)) for row in runs})
-    for group in groups:
-        own = [row for row in runs if (row["agent"], *key(row)) == group]
+    """Two tables. The first one holds the runs, the tokens and the minutes of the model per run label, profile,
+    agent, model and effort. The second one holds the steps per run label, profile, model and effort of the
+    implementor, with their review rounds and their problems per severity and cause. A step counts for the first
+    implementor run of it. `found` maps a plan id and a run label to the problem rows and the reviewed steps."""
+
+    def key(row):
+        return (row.get("run") or "-", row.get("profile") or "-", row.get("model") or "?", row.get("effort") or "?")
+
+    def group_of(row):
+        return (*key(row)[:2], row["agent"], *key(row)[2:])
+
+    lines = ["| Run | Profile | Agent | Model | Effort | Runs | Tokens in | Tokens out | Cache read | Model minutes |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for group in sorted({group_of(row) for row in runs}):
+        own = [row for row in runs if group_of(row) == group]
         total = lambda name: sum(int(row.get(name) or 0) for row in own)
         lines.append(f"| {' | '.join(group)} | {len(own)} | {total('input') + total('cache_write')} | {total('output')} | {total('cache_read')} | {total('seconds') // 60} |")
-    steps = {}
+    owner = {}
     for row in runs:
         if row["agent"] == "implementor" and row.get("plan") and row.get("step"):
-            steps.setdefault(key(row), set()).add((row["plan"], row["step"].removesuffix("-fix")))
-    lines += ["", "| Implementor model | Effort | Steps | Review rounds | Important | Nit | " + " | ".join(CAUSES) + " |", "|---|---|---|---|---|---|" + "---|" * len(CAUSES)]
-    for group, own in sorted(steps.items()):
-        rows = [row for plan, step in own for row in found.get(plan, ([], []))[0] if row["Step"] == step]
-        rounds = sum(1 for plan, step in own for record in found.get(plan, ([], []))[1] if record["type"] == "step reviewed" and record["ids"][:1] == [step])
+            owner.setdefault((row["plan"], row.get("run") or "", row["step"].removesuffix("-fix")), key(row))
+    lines += ["", "| Run | Profile | Implementor model | Effort | Steps | Review rounds | Important | Nit | " + " | ".join(CAUSES) + " |", "|---|---|---|---|---|---|---|---|" + "---|" * len(CAUSES)]
+    for group in sorted(set(owner.values())):
+        own = [place for place, value in owner.items() if value == group]
+        rows = [row for plan, label, step in own for row in found.get((plan, label), ([], []))[0] if row["Step"] == step]
+        rounds = sum(found.get((plan, label), ([], []))[1].count(step) for plan, label, step in own)
         causes = Counter(row.get("Cause", "") for row in rows)
         severity = Counter(row["Severity"] for row in rows)
-        lines.append(f"| {group[0]} | {group[1]} | {len(own)} | {rounds} | {severity['Important']} | {severity['Nit']} | " + " | ".join(str(causes[cause]) for cause in CAUSES) + " |")
+        lines.append(f"| {' | '.join(group)} | {len(own)} | {rounds} | {severity['Important']} | {severity['Nit']} | " + " | ".join(str(causes[cause]) for cause in CAUSES) + " |")
     return "\n".join(lines)
 
 
 def selftest():
+    first = {"agent": "implementor", "plan": "M999-P001", "step": "S01", "run": "small", "profile": "small", "model": "small", "effort": "xhigh", "input": 10, "output": 5, "cache_read": 7, "cache_write": 2, "seconds": 120}
     runs = run_rows(
         "\n".join(
             [
-                json.dumps({"agent": "implementor", "plan": "M999-P001", "step": "S01", "model": "small", "effort": "high", "input": 10, "output": 5, "cache_read": 7, "cache_write": 2, "seconds": 120}),
-                json.dumps({"agent": "implementor", "plan": "M999-P001", "step": "S02", "model": "large", "effort": "", "input": 20, "output": 9, "seconds": 60}),
-                json.dumps({"agent": "reviewer", "plan": "M999-P001", "step": "S01", "model": "large", "effort": "medium", "input": 4, "output": 1, "seconds": 30}),
+                json.dumps(first),
+                json.dumps({**first, "effort": "medium", "seconds": 60}),
+                json.dumps({"agent": "implementor", "plan": "M999-P001", "step": "S01", "profile": "large", "model": "large", "effort": "", "input": 20, "output": 9, "seconds": 60}),
+                json.dumps({"agent": "reviewer", "plan": "M999-P001", "step": "S01", "profile": "large", "model": "large", "effort": "medium", "input": 4, "output": 1, "seconds": 30}),
                 "no json",
             ]
         )
     )
     problem = {"Step": "S01", "Severity": "Important", "Cause": "missing input"}
-    records = [{"type": "step reviewed", "ids": ["S01"]}, {"type": "step reviewed", "ids": ["S01"]}, {"type": "step reviewed", "ids": ["S02"]}]
-    text = model_report(runs, {"M999-P001": ([problem, {"Step": "S02", "Severity": "Nit", "Cause": ""}], records)})
+    found = {("M999-P001", "small"): ([problem, {"Step": "S02", "Severity": "Nit", "Cause": ""}], ["S01", "S01", "S02"]), ("M999-P001", ""): ([{"Step": "S01", "Severity": "Nit"}], ["S01"])}
+    text = model_report(runs, found)
     cases = [
-        ("a line without JSON is left out", len(runs) == 3),
-        ("the runs of one agent, model and effort add up", "| implementor | small | high | 1 | 12 | 5 | 7 | 2 |" in text),
-        ("a run without an effort shows a question mark", "| implementor | large | ? | 1 | 20 | 9 | 0 | 1 |" in text),
-        ("the steps of a model count their rounds, problems and causes", "| small | high | 1 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |" in text),
-        ("a step of another model counts for that model", "| large | ? | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |" in text),
+        ("a line without JSON is left out", len(runs) == 4),
+        ("the runs of one label, profile, agent, model and effort add up", "| small | small | implementor | small | xhigh | 1 | 12 | 5 | 7 | 2 |" in text),
+        ("a run without a label and an effort shows the marks", "| - | large | implementor | large | ? | 1 | 20 | 9 | 0 | 1 |" in text),
+        ("a step counts for its first implementor run, with the rounds and the causes of its run", "| small | small | small | xhigh | 1 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |" in text),
+        ("a later run of the same step on another effort counts no step", "| small | small | small | medium | 1 |" not in text.split("\n\n")[1]),
+        ("the same step of another run counts for that run", "| - | large | large | ? | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |" in text),
     ]
     failures = [title for title, passed in cases if not passed]
     if failures:
@@ -170,8 +192,9 @@ def run(args):
         return selftest()
     if args == ["models"]:
         log = milestone_logs() / "agent-runs.jsonl"
-        found = {plan["id"]: (Problems(plan).rows, Problems(plan).records) for plan in plans()}
-        print(model_report(run_rows(read(log)) if log.exists() else [], found))
+        runs = run_rows(read(log)) if log.exists() else []
+        found = {(row["plan"], row.get("run") or ""): None for row in runs if row.get("plan")}
+        print(model_report(runs, {key: plan_problems(*key) for key in found}))
         return None
     if args:
         raise SystemExit("usage: python -m tools.review_yield [models|selftest]")

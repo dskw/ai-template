@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from tools._lib import PROJECT_FILE, ROOT, fail, main, read, words, write
+from tools._lib import PROJECT_FILE, ROOT, agent_bindings, fail, main, profile_in_use, read, words, write
 from tools.providers import antigravity, claude, codex, kilo
 
 SOURCE = ROOT / ".agents"
@@ -105,8 +105,9 @@ def load_source():
         if unknown:
             fail(f"{name}: unknown field {' '.join(sorted(unknown))}")
     bound = models()
-    names = {provider: {tier: model_of(value) for tier, value in tiers.items()} for provider, tiers in bound.items()}
-    efforts = {provider: {tier: value["effort"] for tier, value in tiers.items() if isinstance(value, dict) and "effort" in value} for provider, tiers in bound.items()}
+    tiers_of = {provider: {tier: value for tier, value in table.items() if tier in TIERS} for provider, table in bound.items()}
+    names = {provider: {tier: model_of(value) for tier, value in tiers.items()} for provider, tiers in tiers_of.items()}
+    efforts = {provider: {tier: value["effort"] for tier, value in tiers.items() if isinstance(value, dict) and "effort" in value} for provider, tiers in tiers_of.items()}
     return {"skills": skills, "agents": agents, "hooks": hooks, "mcp": servers, "models": names, "efforts": efforts, "bound": bound}
 
 
@@ -124,18 +125,45 @@ def valid_binding(value):
 
 
 def models():
-    """The model of each tier per provider from [models] of the bindings. A provider without a table runs each tier on
-    the model of the session."""
+    """The table in use per provider from [models] and [profiles] of the bindings: the binding of each tier, and a
+    table of tiers per agent. A provider without a table runs each tier on the model of the session."""
     if not PROJECT_FILE.exists():
         return {}
     try:
-        table = tomllib.loads(read(PROJECT_FILE)).get("models", {})
+        project = tomllib.loads(read(PROJECT_FILE))
     except tomllib.TOMLDecodeError as error:
         fail(f"tools/project.toml: {error}")
-    errors = binding_errors({"models": table})
+    errors = binding_errors(project)
     if errors:
         fail("\n".join(errors))
-    return table
+    return {provider: profile_in_use(project, provider)[1] for provider in project.get("models", {})}
+
+
+def table_errors(tiers, place, provider):
+    own = {key: value for key, value in tiers.items() if key not in TIERS} if isinstance(tiers, dict) else {}
+    if not isinstance(tiers, dict) or not set(TIERS) <= set(tiers) or not all(valid_binding(tiers[tier]) for tier in TIERS):
+        return [f"tools/project.toml: {place} maps each tier of {', '.join(TIERS)} to one model name, or to a table with model and an effort of {', '.join(EFFORTS)}"]
+    if not all(isinstance(table, dict) and table and set(table) <= set(TIERS) and all(valid_binding(value) for value in table.values()) for table in own.values()):
+        return [f"tools/project.toml: {place} takes a further key only as the name of an agent, with a table that binds tiers of {', '.join(TIERS)}"]
+    values = [tiers[tier] for tier in TIERS] + [value for table in own.values() for value in table.values()]
+    if provider == "antigravity" and not {model_of(value) for value in values} <= set(antigravity.CLASSES):
+        return [f"tools/project.toml: {place} takes a model class of {', '.join(antigravity.CLASSES)}"]
+    return []
+
+
+def set_profile(provider, name):
+    """Sets the profile in use of a provider in the bindings and generates the provider files."""
+    text = read(PROJECT_FILE)
+    pattern = re.compile(rf'(\[models\.{re.escape(provider)}\]\nprofile = ")[^"\n]*(")')
+    if not pattern.search(text):
+        fail(f"tools/project.toml: [models.{provider}] names no profile in its first line")
+    changed = pattern.sub(lambda match: match.group(1) + name + match.group(2), text)
+    errors = binding_errors(tomllib.loads(changed))
+    if errors:
+        fail("\n".join(errors))
+    write(PROJECT_FILE, changed)
+    generate()
+    print(f"profile of {provider}: {name}. Commit tools/project.toml and the generated files on the milestone branch")
 
 
 def binding_errors(project):
@@ -146,10 +174,15 @@ def binding_errors(project):
     for provider, tiers in table.items():
         if provider not in PROVIDERS:
             found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
-        elif not isinstance(tiers, dict) or set(tiers) != set(TIERS) or not all(valid_binding(value) for value in tiers.values()):
-            found.append(f"tools/project.toml: [models.{provider}] maps each tier of {', '.join(TIERS)} to one model name, or to a table with model and an effort of {', '.join(EFFORTS)}")
-        elif provider == "antigravity" and not {model_of(value) for value in tiers.values()} <= set(antigravity.CLASSES):
-            found.append(f"tools/project.toml: [models.antigravity] takes a model class of {', '.join(antigravity.CLASSES)}")
+        elif isinstance(tiers, dict) and "profile" in tiers:
+            name, profiles = tiers["profile"], project.get("profiles")
+            table = profiles.get(name, {}).get(provider) if set(tiers) == {"profile"} and isinstance(name, str) and isinstance(profiles, dict) and isinstance(profiles.get(name), dict) else None
+            if table is None:
+                found.append(f"tools/project.toml: [models.{provider}] names a profile only, and the profile needs the table [profiles.{name}.{provider}]")
+            else:
+                found += table_errors(table, f"[profiles.{name}.{provider}]", provider)
+        else:
+            found += table_errors(tiers, f"[models.{provider}]", provider)
     return found
 
 
@@ -227,8 +260,10 @@ def run(args):
         print("provider ok")
     elif not args:
         generate()
+    elif len(args) == 3 and args[0] == "profile":
+        set_profile(args[1], args[2])
     else:
-        fail("usage: python -m tools.provider [check|selftest]")
+        fail("usage: python -m tools.provider [check | selftest | profile <provider> <name>]")
 
 
 SAMPLE_SKILL = """---
@@ -321,6 +356,20 @@ def selftest():
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)
+    profiles = {"small": {"claude": {"light": "a", "standard": "b", "deep": {"model": "b", "effort": "xhigh"}, "reviewer": {"standard": {"model": "b", "effort": "high"}}}}}
+    project = {"models": {"claude": {"profile": "small"}}, "profiles": profiles}
+    expect("a profile with a table of an agent passes", binding_errors(project) == [])
+    expect("a profile without its table fails", len(binding_errors({"models": {"claude": {"profile": "other"}}, "profiles": profiles})) == 1)
+    expect("a table of an agent with an unknown tier fails", len(binding_errors({"models": {"claude": {**profiles["small"]["claude"], "reviewer": {"huge": "a"}}}})) == 1)
+    with tempfile.TemporaryDirectory() as folder:
+        table = profile_in_use(project, "claude")[1]
+        own = {**sample_source(Path(folder), {"claude": {"light": "a", "standard": "b", "deep": "b"}}), "efforts": {"claude": {"deep": "xhigh"}}, "bound": {"claude": table}}
+        own["agents"].append({"name": "implementor", "description": "Implements.", "tier": "deep", "tools": ["read"], "body": "You implement.\n"})
+        made = claude.generate(own, matcher)
+        skill = made[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
+        expect("the skill names the binding of the agent that its line starts", "the `reviewer` agent on the tier `standard` (model `b`, effort `high`)" in skill)
+        expect("the agent file takes the binding of its tier", "effort: xhigh" in head(made[".claude/agents/reviewer.md"]))
+        expect("the models and the efforts of an agent hold its own tiers", agent_bindings(own, "claude", "reviewer")[1] == {"deep": "xhigh", "standard": "high"})
     tables = {"light": "a", "standard": {"model": "b", "effort": "high"}, "deep": {"model": "c"}}
     expect("a binding with a model and an effort passes", binding_errors({"models": {"claude": tables}}) == [])
     expect("an unknown effort fails", len(binding_errors({"models": {"claude": {**tables, "deep": {"model": "c", "effort": "huge"}}}})) == 1)

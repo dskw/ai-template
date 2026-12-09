@@ -3,7 +3,7 @@ import re
 
 import yaml
 
-from tools._lib import TOOL_COMMIT
+from tools._lib import TOOL_COMMIT, agent_bindings
 
 TOOLS = {
     "read": ["Read"],
@@ -57,10 +57,11 @@ def agent_file(agent, models, efforts=None):
     return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=1000) + "---\n\n" + agent["body"]
 
 
-def skill_file(text, tier, models, efforts=None):
+def skill_file(text, tier, models, efforts=None, own=None):
     """The skill copy names the model of its tier in place of the tier, and the model and the bound effort next to
-    each tier of an agent start."""
-    efforts = efforts or {}
+    each tier of an agent start. `own` maps an agent to its models and efforts: a tier takes those of the last agent
+    that its line names before it."""
+    efforts, own = efforts or {}, own or {}
     head, separator, body = text.partition("\n---\n")
     head = re.sub(r"\ntier: \w+", "", head)
     if tier in models:
@@ -68,10 +69,13 @@ def skill_file(text, tier, models, efforts=None):
 
     def named(match):
         name = match.group(1)
-        if name not in models:
+        line = body[body.rfind("\n", 0, match.start()) + 1 : match.start()]
+        place, agent = max(((line.rfind(f"`{agent}`"), agent) for agent in own), default=(-1, ""))
+        tier_models, tier_efforts = own[agent] if place >= 0 else (models, efforts)
+        if name not in tier_models:
             return match.group(0)
-        effort = f", effort `{efforts[name]}`" if name in efforts else ""
-        return f"{match.group(0)} (model `{models[name]}`{effort})"
+        effort = f", effort `{tier_efforts[name]}`" if name in tier_efforts else ""
+        return f"{match.group(0)} (model `{tier_models[name]}`{effort})"
 
     return head + separator + re.sub(r"tier `(\w+)`", named, body)
 
@@ -92,16 +96,17 @@ def server_entry(server):
 def generate(source, matcher):
     models = source["models"].get("claude", {})
     efforts = source.get("efforts", {}).get("claude", {})
+    own = {agent["name"]: agent_bindings(source, "claude", agent["name"]) for agent in source["agents"]}
     files = {"CLAUDE.md": "@AGENTS.md\n"}
     for skill in source["skills"]:
         for path in sorted(skill["dir"].rglob("*")):
             if path.is_file():
                 content = path.read_bytes()
                 if path == skill["dir"] / "SKILL.md":
-                    content = skill_file(content.decode("utf-8"), skill["tier"], models, efforts).encode("utf-8")
+                    content = skill_file(content.decode("utf-8"), skill["tier"], models, efforts, own).encode("utf-8")
                 files[f".claude/skills/{skill['name']}/{path.relative_to(skill['dir']).as_posix()}"] = content
     for agent in source["agents"]:
-        files[f".claude/agents/{agent['name']}.md"] = agent_file(agent, models, efforts)
+        files[f".claude/agents/{agent['name']}.md"] = agent_file(agent, *own[agent["name"]])
     hooks = {}
     for hook in source["hooks"]:
         group = {"hooks": [command_hook(hook["command"], hook["timeout"])]}

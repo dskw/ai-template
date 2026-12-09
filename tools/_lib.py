@@ -432,6 +432,88 @@ def worktree_path(plan_id):
     return main_root() / ".worktrees" / plan_id
 
 
+MODEL_TIERS = ("light", "standard", "deep")
+# the branch of a parked plan is trial/<label>/<plan id>
+PARK_BRANCH = "trial"
+ASKED_FILE = "asked.json"
+
+
+def profile_in_use(project, provider):
+    """The name of the profile in use of a provider and its table. The table binds each tier, and it can hold one
+    table of tiers per agent. A tier table without a profile has no name."""
+    table = project.get("models", {}).get(provider)
+    table = table if isinstance(table, dict) else {}
+    if "profile" not in table:
+        return "", table
+    profiles = project.get("profiles")
+    found = profiles.get(table["profile"], {}).get(provider) if isinstance(profiles, dict) else None
+    return str(table["profile"]), found if isinstance(found, dict) else {}
+
+
+def bound_tiers(table, agent=None):
+    """The binding of each tier for one agent: a tier of the table of the agent wins over the tier of the profile."""
+    tiers = {tier: table[tier] for tier in MODEL_TIERS if tier in table}
+    own = table.get(agent) if agent and agent not in MODEL_TIERS else None
+    if isinstance(own, dict):
+        tiers.update(own)
+    return tiers
+
+
+def model_and_effort(value):
+    """The model and the effort of a tier binding. The binding is a model name, or a table with both."""
+    if isinstance(value, dict):
+        return value.get("model", ""), value.get("effort", "")
+    return value or "", ""
+
+
+def agent_bindings(source, provider, agent):
+    """The models and the efforts per tier that a provider file of one agent takes from the generation source."""
+    models = dict(source["models"].get(provider, {}))
+    efforts = dict(source.get("efforts", {}).get(provider, {}))
+    own = source.get("bound", {}).get(provider, {}).get(agent)
+    if isinstance(own, dict) and agent not in MODEL_TIERS:
+        for tier, value in own.items():
+            models[tier], effort = model_and_effort(value)
+            efforts.pop(tier, None)
+            if effort:
+                efforts[tier] = effort
+    return models, efforts
+
+
+def profile_project():
+    """The bindings of the main repository. Each worktree asks for the profile that the main repository names, so one
+    switch there holds for each plan."""
+    path = main_root() / "tools" / "project.toml"
+    try:
+        return tomllib.loads(read(path)) if path.exists() else {}
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def asked_lines(agent, tier, project):
+    """One line per provider with a binding: the model and the effort that an agent start on this tier asks for."""
+    lines = []
+    for provider in project.get("models", {}):
+        name, table = profile_in_use(project, provider)
+        model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
+        if model:
+            lines.append(f"{provider}: model {model}" + (f", effort {effort}" if effort else "") + (f", profile {name}" if name else ""))
+    return lines
+
+
+def asked(plan_dir, agent, tier):
+    """The lines of `asked_lines` for the next start of an agent. The tier goes into a file of the temporary folder of
+    the plan, where the stop hook of the agent reads it for the run log."""
+    try:
+        path = Path(plan_dir) / "tmp" / ASKED_FILE
+        found = json.loads(read(path)) if path.exists() else {}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({**found, agent: tier}) + "\n", encoding="utf-8", newline="\n")
+    except (OSError, ValueError):
+        pass
+    return asked_lines(agent, tier, profile_project())
+
+
 def require_main():
     if in_worktree():
         fail(f"run this command in the main repository: {main_root()}")

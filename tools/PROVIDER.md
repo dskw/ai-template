@@ -35,7 +35,7 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 | Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | `.kilo/agents/*.md` | `.agents/agents/*.md` |
 | Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.kilo/plugin/setup-hooks.ts` | `.agents/hooks.json`, each command behind `antigravity_hook` |
 | MCP servers | `.mcp.json` | `.codex/config.toml` | `kilo.jsonc` | `.agents/mcp_config.json` |
-| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding. `effort` of the agent when bound, and next to the model in the skill copy | `model` when bound. The bound effort as reasoning effort, else `low`, `medium`, `high` by tier | `model` when bound, else the model of the session | model class `flash` or `pro` when bound, else `inherit` |
+| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding. `effort` of the agent when bound, and next to the model in the skill copy. A tier in a skill line takes the binding of the agent that the line names before it | `model` when bound. The bound effort as reasoning effort, else `low`, `medium`, `high` by tier | `model` when bound, else the model of the session | model class `flash` or `pro` when bound, else `inherit` |
 | Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | stated in the prompt only | `permission` map | `tools` list, the rest stated in the prompt |
 
 | ID | Rule |
@@ -54,7 +54,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Claude Code: hook input in a subagent | `agent_type` and `agent_id` since 2.1.290. A project hook runs inside each subagent. |
 | Claude Code: hook of a subagent stop | `SubagentStop` with `agent_type`, `agent_transcript_path` and `stop_hook_active`. Exit code 2 keeps the subagent working with the error text. Read in the documentation, not run. |
 | Claude Code: effort of an agent | The field `effort` of the agent definition, with `low`, `medium`, `high`, `xhigh` or `max`. An effort of the agent start overrides it since 2.1.292. The variable `CLAUDE_CODE_EFFORT_LEVEL` overrides both. Read in the documentation of December 2026. |
-| Claude Code: run log of an agent | The stop hook reads the model, the tokens and the times from `agent_transcript_path` and adds one line to `agent-runs.jsonl` of the milestone logs. An effort of the agent start is not in the hook input. |
+| Claude Code: run log of an agent | The stop hook reads the model, the tokens and the times from `agent_transcript_path` and adds one line to `agent-runs.jsonl` of the milestone logs. The seconds count the time from the line before to each line of the model. An effort of the agent start is not in the hook input. |
 | Claude Code: environment variable in `.mcp.json` | `${NAME}` in `command`, `args`, `env`, `url` and `headers`. |
 | Claude Code: provider memory | `autoMemoryEnabled: false` in `.claude/settings.json`. |
 | Claude Code: question tool | `AskUserQuestion`, one to four questions, two to four options, multiple select. |

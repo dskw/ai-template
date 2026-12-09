@@ -11,7 +11,7 @@ Change the directory to the worktree of the plan right before each agent start, 
 1. Run `python -m tools.progress status` in the worktree of the plan. Take the step that it prints.
 2. Run `python -m tools.step_close start <step>` before the first write to a source or test file. The pre-commit check rejects code of a step that has not started.
 3. Read the step row in `plan.md`. The implementor reads the design sections and the dependency rows of the step itself.
-4. Start the `implementor` agent with the worktree, the plan folder, the step id and the task. Start it on the tier that the step start printed: the tier `light`, the tier `standard` or the tier `deep`. It implements the step, runs the verification and the tests whose files it changes, and commits.
+4. Start the `implementor` agent with the worktree, the plan folder, the step id and the task. Start it on the tier that the step start printed: the tier `light`, the tier `standard` or the tier `deep`. Pass the model and the effort that it printed for the provider of the session. It implements the step, runs the verification and the tests whose files it changes, and commits.
 5. Read its report. Answer each open question with the user when the report names one.
 6. Run `review-step` with the notes of the report.
 7. Start the `implementor` agent with the problem ids for the fixes, on the tier `standard` when each problem of the round is a `Nit`. It commits each fix and answers each problem with `python -m tools.step_close answer-problem`, a fix with `--fixed-by HEAD`. A new answer to a re-raised problem takes `--replace`.

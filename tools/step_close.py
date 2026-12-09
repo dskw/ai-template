@@ -5,6 +5,7 @@ from pathlib import Path
 from tools import docs_lint, progress, security, test
 from tools._lib import (
     AGENT_ANSWER,
+    asked,
     changed_since,
     plan_changes,
     plan_diff,
@@ -118,7 +119,8 @@ def start(step_id):
     if plan["meta"]["status"] != "in progress":
         fail(f"plan {plan['id']} is blocked")
     step = find_step(plan, step_id)
-    started = f"step {step_id} is in progress, implementor tier {step.get('Tier') or default_tier(step, milestone)}"
+    tier = step.get("Tier") or default_tier(step, milestone)
+    started = "\n".join([f"step {step_id} is in progress, implementor tier {tier}", *asked(plan["dir"], "implementor", tier)])
     if row["State"] == "in progress":
         print(started)
         return
@@ -155,7 +157,7 @@ def review(step_id):
     commit(subject, step_commit_paths(plan, step_id, [problems.path]))
     print(f"review round {count + 1} of step {step_id}")
     scope = security.scope(base) if count == 0 else None
-    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope)))
+    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
 
 
 def code_folders(project=None):
@@ -210,7 +212,8 @@ def short_check(subject_id):
     if documents_only(plan_changes(since), code_folders()):
         print(f"tier: none, {DOCUMENT_FIXES}")
         return
-    print(f"tier: {review_tier(changed_since(since), code_folders(), False)}")
+    tier = review_tier(changed_since(since), code_folders(), False)
+    print("\n".join([f"tier: {tier}", *asked(plan["dir"], "reviewer", tier)]))
 
 
 def own_diff(subject_id):
