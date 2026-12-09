@@ -38,7 +38,7 @@ Follow the section Several plans in one session of `step-run`. Run the tools of 
 ## Rules
 - When the agent recommends no tuning change, it applies none and does not mention tuning to the user.
 - One plan is in close at a time. Finish part 2 of a plan before the merge of the next plan.
-- For a trial plan, stop after part 1 on user request and run `python -m tools.plan_close park <plan> <label>` in the main repository. It keeps the result as `.worktrees/<plan>-<label>` and creates the worktree of the plan again at its first step start.
+- For a trial plan, stop after part 1, or earlier, on user request and run `python -m tools.plan_close park <plan> <label>` in the main repository. It keeps the result as `.worktrees/<plan>-<label>` and creates the worktree of the plan again at its first step start.
 - Start the second run of a parked plan in a new session, after `python -m tools.provider profile <provider> <name>` set its profile. After both runs, start one `reviewer` agent per result with the scope plan review, on the model that the user names.
 - `python -m tools.review_yield models` reports the runs per profile. The user chooses the result that part 2 merges.
 - Add a feature of an approved extension with the type and the milestone that the user gives.

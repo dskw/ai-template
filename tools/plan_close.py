@@ -939,9 +939,6 @@ def park(plan_id, label):
         fail(f"the label {label} is in use for {plan_id}")
     if dirty_files(old):
         fail(f"the worktree {old} has uncommitted changes")
-    code, output = shell([sys.executable, "-m", "tools.progress", "status"], cwd=old)
-    if code != 0 or "no open step" not in output:
-        fail(f"{plan_id} has an open step. Park a plan after part 1 of its close")
     starts = [line.split()[4] for path in (old / "docs" / "plans").glob(f"{plan_id}-*/problems.md") for line in read(path).split("\n") if line.startswith("- step started ") and len(line.split()) > 4]
     base = starts[0] if starts else git("log", "--format=%H", "-1", f"--grep=^Plan created: {plan_id}$", name)
     if not base:
