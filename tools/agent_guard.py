@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tomllib
 
-from tools._lib import PROJECT_FILE, ROOT, any_match, fail, hook_input, main, main_root, read, read_meta, setup_root, split_hook
+from tools._lib import PROJECT_FILE, ROOT, TOOL_COMMIT, any_match, fail, hook_input, main, main_root, read, read_meta, setup_root, split_hook
 
 SHELL_OPERATORS = (";", "&", "|", "<", ">", "`", "$(", "\n")
 # a share has a server name and a share name; an escaped line break of a text, for example \\n\\n, is no share
@@ -139,6 +139,8 @@ def work_root(command):
 ANSWER = re.compile(r"(?:^|\s)--answer(?:\s|=|$)")
 CONFIRMED = re.compile(r"--confirmed(?![\w-])")
 APPROVAL = re.compile(r"-m\s+tools\.approve\b")
+# the variable of a tool commit in each form: VAR=1 cmd, export VAR, set VAR, $env:VAR, also inside quotes
+TOOL_COMMIT_NAME = re.compile(rf"(?<!\w){re.escape(TOOL_COMMIT)}(?!\w)", re.IGNORECASE)
 # the values of the binding `confirm_step_close`; the guard below acts the same for each of them
 CONFIRM_STEP_CLOSE = ("prompt", "agent")
 
@@ -159,7 +161,7 @@ def answer_refusal(agent, command):
     """The refusal of a command that passes an answer of the user, or None. A command with `--answer` runs alone, so
     the prompt shows only the user key. Only the main session passes `--confirmed`, the yes of the user in the chat;
     the flag counts also inside quotes, so no shell form hides it. Only the main session runs an approval with an
-    answer. The rules hold for each value of
+    answer. An agent never names the variable of a tool commit, in no form. The rules hold for each value of
     `confirm_step_close`."""
     if answer_chain(command):
         return (
@@ -170,6 +172,11 @@ def answer_refusal(agent, command):
         return f"The agent {agent} never passes --confirmed. Only the main session passes the yes of the user"
     if agent and APPROVAL.search(command) and ANSWER.search(command):
         return f"The agent {agent} never runs an approval. Only the main session passes the answer of the user"
+    if agent and TOOL_COMMIT_NAME.search(command):
+        return (
+            f"The agent {agent} never names the variable {TOOL_COMMIT}. The tool of the file makes the commit;"
+            " commit the other files and report the file"
+        )
     return None
 
 
@@ -241,6 +248,12 @@ ANSWER_CASES = [
     ("a confirmed step close of a subagent in a folder", "implementor", "cd .worktrees/sample && python -m tools.step_close close S03 --confirmed", {"prompt": True, "agent": True}),
     ("a quoted confirmed flag of a subagent", "reviewer", 'python -m tools.step_close close S03 "--confirmed"', {"prompt": True, "agent": True}),
     ("a step close without the flag of a subagent", "implementor", "python -m tools.step_close close S03", {"prompt": False, "agent": False}),
+    ("a tool commit variable of a subagent", "implementor", f"{TOOL_COMMIT}=1 git commit -m x", {"prompt": True, "agent": True}),
+    ("an exported tool commit variable of a subagent", "implementor", f"export {TOOL_COMMIT}=1 && git commit -m x", {"prompt": True, "agent": True}),
+    ("a quoted tool commit variable of a subagent", "reviewer", f'env "{TOOL_COMMIT}=1" git commit -m x', {"prompt": True, "agent": True}),
+    ("a set tool commit variable of a subagent", "implementor", f"set {TOOL_COMMIT}=1 && git commit -m x", {"prompt": True, "agent": True}),
+    ("a PowerShell tool commit variable of a subagent", "implementor", f'$env:{TOOL_COMMIT}="1"; git commit -m x', {"prompt": True, "agent": True}),
+    ("a tool commit variable of the main session", None, f"{TOOL_COMMIT}=1 git commit -m x", {"prompt": False, "agent": False}),
 ]
 
 
