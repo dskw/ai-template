@@ -7,8 +7,8 @@ description: Shows the progress of the open milestone with one feature line and 
 The rules of the plan states and the step states are in `docs/DOCS_CONVENTIONS.md`, sections Plan file and Plan progress file.
 
 ## Procedure
-1. Run `python -m tools.progress overview --file`. It writes the overview into the temporary folder of the milestones and prints the path of the file.
-2. Name the file to the user as a link. Add max three lines of your own.
+1. Run `python -m tools.progress overview`.
+2. Show its output to the user unchanged in one code block, so the bars keep their width. Add max three lines of your own.
 
 ## Rules
 - The tool computes each line. Never compute, retype or change a line, a percentage, a bar or a feature character.

@@ -350,11 +350,8 @@ def plan_line(name, finished, total, closed):
     return f"{name}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
 
 
-OVERVIEW = MILESTONES / "tmp" / "overview.md"
-
-
-def overview(to_file=False):
-    """Prints the overview, or with `--file` writes it into the temporary folder of the milestones and prints the path."""
+def overview():
+    """Prints the overview of the open milestone."""
     milestone = open_milestone()
     if not milestone:
         print("no open milestone")
@@ -365,16 +362,7 @@ def overview(to_file=False):
             continue
         finished, total = plan_steps(plan, milestone)
         lines.append(plan_line(plan["id"].split("-")[1], finished, total, plan["meta"]["status"] == "closed"))
-    if to_file:
-        write_overview(lines, OVERVIEW)
-        print(rel(OVERVIEW))
-    else:
-        print("\n".join(lines))
-
-
-def write_overview(lines, path):
-    """Writes the overview lines as a code block, so the bars keep their width."""
-    write(path, "```\n" + "\n".join(lines) + "\n```\n")
+    print("\n".join(lines))
 
 
 def check_text(text, limit, name):
@@ -810,14 +798,7 @@ def overview_cases():
     ):
         if plan_line(*args) != wanted:
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "milestones" / "tmp" / "overview.md"
-        write_overview(["Current Milestone: M001", "P001:  50% x."], path)
-        if path.read_text(encoding="utf-8") != "```\nCurrent Milestone: M001\nP001:  50% x.\n```\n":
-            errors.append(f"the overview file: {path.read_text(encoding='utf-8')!r}")
-    if not OVERVIEW.is_relative_to(MILESTONES / "tmp"):
-        errors.append(f"the overview file {OVERVIEW} lies outside the temporary folder of the milestones")
-    return errors, 7
+    return errors, 5
 
 
 def setup_acceptance_cases():
@@ -862,8 +843,8 @@ def run(args):
         print("progress ok")
     elif command == "status":
         status()
-    elif command == "overview" and rest in ([], ["--file"]):
-        overview(rest == ["--file"])
+    elif command == "overview" and not rest:
+        overview()
     elif command == "add-feature" and len(rest) == 4:
         add_feature(*rest)
     elif command == "drop-feature" and len(rest) == 1:
@@ -884,7 +865,7 @@ def run(args):
         drop_bug(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
     else:
         fail(
-            "usage: python -m tools.progress [check | status | overview [--file] | selftest"
+            "usage: python -m tools.progress [check | status | overview | selftest"
             ' | add-feature <milestone> <new|update|refactor> "<text>" "<acceptance>"'
             ' | drop-feature <feature> --answer "<reason of the user>"'
             ' | set-feature <feature> "<text>" --answer yes|no'

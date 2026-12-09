@@ -137,6 +137,38 @@ def final_text(data):
     return found
 
 
+PLACE = re.compile(r"""(?:\bcd|\bgit\s+-C)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'&;|)]+))""")
+
+
+def agent_root(data, root_of=setup_root):
+    """The worktree of an agent: the root that holds most of the paths of its transcript, the paths of its file
+    calls and the targets of its `cd` and `git -C`. The field `cwd` of the hook input is the directory of the main
+    session, which can stand in the worktree of another plan. It counts only for a transcript without such a path."""
+    roots = Counter()
+    try:
+        lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, TypeError):
+        lines = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        content = message.get("content") if isinstance(message, dict) and message.get("role") == "assistant" else None
+        for item in content if isinstance(content, list) else []:
+            values = item.get("input") if isinstance(item, dict) and item.get("type") == "tool_use" else None
+            if not isinstance(values, dict):
+                continue
+            paths = [values.get(key) for key in ("file_path", "path", "notebook_path")]
+            paths += ["".join(found) for found in PLACE.findall(str(values.get("command") or ""))]
+            for path in paths:
+                root = root_of(path) if isinstance(path, str) and os.path.isabs(path) else None
+                if root is not None:
+                    roots[str(root)] += 1
+    return Path(roots.most_common(1)[0][0]) if roots else root_of(data.get("cwd") or ".")
+
+
 def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
     """The refusal of the stop of a setup agent: its worktree has an active run or an uncommitted change. An
     uncommitted change does not count for an agent of `temporary`, which writes only in the temporary folders. A stop
@@ -145,7 +177,7 @@ def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
     agent = data.get("agent_type")
     if agent not in names:
         return None
-    root = root_of(data.get("cwd") or ".")
+    root = agent_root(data, root_of)
     if not data.get("stop_hook_active") and root is not None:
         temporary = temporary_agents() if temporary is None else temporary
         found = refusals(root, builds, dirty=agent not in temporary)
@@ -239,7 +271,7 @@ def record_run(data, agent):
     """Adds the run of a setup agent to the run log of the milestone. A failure never holds the stop."""
     try:
         lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
-        root = setup_root(data.get("cwd") or ".")
+        root = agent_root(data)
         plan, step, label, folder = run_place(root) if root is not None else ("", "", "", None)
         path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
         tier = read_meta(read(path), path.name).get("tier") if path.exists() else None
@@ -416,6 +448,21 @@ def selftest():
         errors.append("the variable of the provider wins over the binding")
     if run_effort("light", bound, {}) != ("", "unknown"):
         errors.append("a tier without a bound effort has an unknown effort")
+    checks += 2
+    with tempfile.TemporaryDirectory() as folder:
+        first, second = os.path.join(folder, "first"), os.path.join(folder, "second")
+        calls = [
+            {"type": "tool_use", "input": {"file_path": os.path.join(second, "a.txt")}},
+            {"type": "tool_use", "input": {"command": f'cd "{second}" && run; git -C {second} status; cd {first}'}},
+        ]
+        script = Path(folder) / "agent.jsonl"
+        script.write_text(json.dumps({"message": {"role": "assistant", "content": calls}}) + "\n", encoding="utf-8")
+        root_of = lambda path: next((Path(base) for base in (first, second) if str(path).startswith(base)), None)
+        found = agent_root({"cwd": first, "agent_transcript_path": str(script)}, root_of)
+        if found != Path(second):
+            errors.append(f"an agent that works in another worktree than the session has that worktree as its root: {found}")
+        if agent_root({"cwd": first, "agent_transcript_path": ""}, root_of) != Path(first):
+            errors.append("an agent without a path in its transcript has the directory of the session as its root")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")

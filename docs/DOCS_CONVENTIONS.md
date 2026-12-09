@@ -824,7 +824,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `security` | Prints the security scope of a plan and runs the dependency audit. |
 
 The formats of the provider source, the provider generation and the bootstrap are in `tools/PROVIDER.md`. Rules D2700 to D2702 and D2800 to D2802 are in `tools/PROVIDER.md`.
-The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2941 are in `.agents/skills/project-init/BINDINGS.md`.
+The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2942 are in `.agents/skills/project-init/BINDINGS.md`.
 
 ## User involvement
 | ID | Rule |
