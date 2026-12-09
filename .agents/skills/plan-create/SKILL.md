@@ -5,7 +5,7 @@ tier: standard
 ---
 # plan-create
 
-The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, sections Plan file, Bugs and Dependencies file.
+The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, sections Plan file and Bugs. The rules of the architecture file are in `docs/ARCHITECTURE_CONVENTIONS.md`.
 
 ## Procedure
 1. Run `python -m tools.progress status` in the main repository. Stop when no milestone is open, or when each open feature and each bug has an active plan.
@@ -13,15 +13,15 @@ The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, secti
 3. Choose the ids of the plan under the rules of the section Ids.
 4. Choose a short name in lower case with hyphens.
 5. Run `python -m tools.plan_create start <feature|fix|refactor> <name>`. It creates the draft folder.
-6. Read the milestone file, `docs/design/`, `docs/DEPENDENCIES.md` and the code that the ids touch.
+6. Read the milestone file, `docs/design/`, `docs/ARCHITECTURE.md` and the code that the ids touch.
 7. Check each id against the section Research. Run `research-run` first when the cut of the steps depends on the answer.
 8. Write the ids into the field `features` or `bugs` of `plan.md`.
 9. Read `docs/TEST_CONVENTIONS.md`. Write the step rows. Each step names its id, a text and one verification check. Check each step text with `python -m tools.docs_lint text "<text>" --kind step`. The steps of one feature share the test of that feature. Leave the `Tier` cell empty: `plan_create commit` writes the tier of D624. Write a tier only when a step needs a different one.
 10. Cut each step as one increment that the user can see. The verification must pass after that step alone. A plan of a tool with several outputs names them in the field `outputs`. Its first step defines their data model under D625 and D626.
-11. Compare each step with the `Trigger` column of the dependencies file. Write the id of each row that the step meets into its `Dependencies` cell, or `none`. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature.
-12. When a step adds one more instance of a type, check it against the row `DEP-01`. When the instance would repeat knowledge of the type in another place, stop and tell the user that a refactor comes first.
+11. Compare each step with the `Trigger` column of the dependency rows of the architecture file. Write the id of each row that the step meets into its `Dependencies` cell, or `none`. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature.
+12. When a step adds one more instance of a type, check it against AR002. When the instance would repeat knowledge of the type in another place, stop and tell the user that a refactor comes first.
 13. Write the checks of the plan into the `Verification` section, one check per list line. List the checks of the steps and the validation of each named dependency that is a check.
-14. A fix plan needs no document review: continue at step 16. Run `python -m tools.plan_create reviewed`. Start the `reviewer` agent with the effort `medium`, the scope document review and the path of `plan.md`. Name `docs/TEST_CONVENTIONS.md` and `docs/DEPENDENCIES.md` as further rule sources.
+14. A fix plan needs no document review: continue at step 16. Run `python -m tools.plan_create reviewed`. Start the `reviewer` agent with the effort `medium`, the scope document review and the path of `plan.md`. Name `docs/TEST_CONVENTIONS.md`, `docs/ARCHITECTURE_CONVENTIONS.md` and `docs/ARCHITECTURE.md` as further rule sources.
 15. Fix each problem in the draft. When the review posted an `Important` problem, run step 14 again for the answers and the changed lines only, up to three reviews. Follow the section Document review of `docs/DOCS_CONVENTIONS.md`.
 16. Run `python -m tools.plan_create commit`. Fix each item that it names and run it again. It creates the branch and the worktree of the plan and prints the folder.
 17. Tell the user the folder of the worktree. A session that works in that folder runs the steps of the plan.

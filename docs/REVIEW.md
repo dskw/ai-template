@@ -15,7 +15,7 @@ The reviewer reads this file before each review. The reviewer edits no file outs
 A step review posts no wiki problem. The plan close updates the wiki, and the plan review checks it once.
 
 ## Procedure
-1. Run the `Validation` of each row of `docs/DEPENDENCIES.md` that the step names. Then check the failure patterns and the project patterns.
+1. Run the `Validation` of each dependency row of `docs/ARCHITECTURE.md` that the step names. Then check the failure patterns and the project patterns.
 2. Compare the diff with the `Trigger` of each other row. Post an `Important` problem when the step meets a trigger that its cell does not name.
 3. Collect candidates. Each candidate maps to a rule id of a conventions file or to a criterion of `plan.md`.
 4. Try to disprove each candidate. Find the input, the code path or the condition that produces the failure.
@@ -36,7 +36,7 @@ A step review posts no wiki problem. The plan close updates the wiki, and the pl
 ## Audit review
 1. Read each file of the batch whole. Read a long file in parts until you have read each line.
 2. When the provider has no read hook, run `python -m tools.audit record <file>` after each file that you read whole.
-3. Check each file against the failure patterns, the project patterns, the audit patterns and the `Trigger` of each row of `docs/DEPENDENCIES.md`.
+3. Check each file against the failure patterns, the project patterns, the audit patterns and the `Trigger` of each dependency row of `docs/ARCHITECTURE.md`.
 4. Follow the steps 3 to 7 and 9 of the procedure. A candidate maps to a rule id of a conventions file or to a pattern.
 5. Post each problem as `Important` or `Nit`. `Location` names the file and the line. The nit cap does not apply.
 
@@ -66,7 +66,7 @@ A milestone review answers four questions. Read the diff of a file only where a 
 | Does each new dependency, asset and copied code pattern of the change have a license of the free list, or a row in `docs/LICENSES.md`? | C014 |
 | For a fix step and for each answer `fixed`: does the change remove the cause, or does it hide the effect? | C013, T205 |
 | Does the change set a budget, a warmup, a sample, a tolerance or an expected value of a check without a decision of the user? | C013 |
-| Does one hidden decision sit in 2 modules? Does the change add a forwarding public function, a module cycle or an extension point with 1 user? Does it touch a module that the step text does not explain? | C011, C012, C015 |
+| Does one hidden decision sit in 2 modules? Does the change add a forwarding public function, a module cycle or an extension point with 1 user? Does a new instance repeat knowledge of its type outside its own places? Does it touch a module that the step text does not explain? | AR001, AR002, AR003 |
 
 ## Problem format
 ```
@@ -122,6 +122,7 @@ The step gate counts only the changes of the plan itself: its commits of the ste
 | AGENTS.md |
 | docs/REVIEW.md |
 | docs/CODE_CONVENTIONS.md |
+| docs/ARCHITECTURE_CONVENTIONS.md |
 | docs/TEST_CONVENTIONS.md |
 | docs/DOCS_CONVENTIONS.md |
 | .vale.ini |
@@ -138,7 +139,7 @@ A change to one of these paths needs an approval record of the user. A path of t
 | Path |
 |---|
 | tools/project.toml |
-| docs/DEPENDENCIES.md |
+| docs/ARCHITECTURE.md |
 | docs/PROJECT_RULES.md |
 | DEPLOYMENT.md |
 

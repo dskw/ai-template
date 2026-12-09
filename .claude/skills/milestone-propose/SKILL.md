@@ -4,7 +4,7 @@ description: Proposes the next milestone from the done features, the design docu
 ---
 # milestone-propose
 
-The rules of a milestone are in `docs/DOCS_CONVENTIONS.md`, section Milestone file. The ideas file is in the section Ideas file. The rules of a type and its instances are in the section Dependencies file.
+The rules of a milestone are in `docs/DOCS_CONVENTIONS.md`, section Milestone file. The ideas file is in the section Ideas file. The rules of a type and its instances are in `docs/ARCHITECTURE_CONVENTIONS.md`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. When a milestone is open, propose a later milestone only on user request. It becomes a draft.

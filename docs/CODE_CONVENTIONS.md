@@ -1,6 +1,6 @@
 # Code conventions
 
-Each rule has an id. A review problem names the id.
+Each rule has an id. A review problem names the id. The architecture rules are in `docs/ARCHITECTURE_CONVENTIONS.md`.
 
 ## Baseline rules
 | ID | Rule |
@@ -15,11 +15,8 @@ Each rule has an id. A review problem names the id.
 | C008 | No narrative comments. Tool-directed annotations only. |
 | C009 | UI text follows `docs/design/`. A label is max 3 words. A tooltip is max 12 words. |
 | C010 | Prefer the word type for a category in names, comments and rule texts. Use the word kind only when type already has a meaning in the same context. |
-| C011 | Well designed: the wiki page of each module names in one sentence the decision that the module hides. The code holds no such sentence and no reference to a document. A change of that decision that the design or the open milestone names touches one module. A public function does not only forward its arguments to one other function. The dependencies between modules hold no cycle. |
-| C012 | Extensible: a new instance of a type follows the row `DEP-01` of `docs/DEPENDENCIES.md`. An extension point has at least 2 users in the code or in the open milestone. Examples are a generic parameter, an interface, a registry or a switch. |
 | C013 | A fix removes the cause of a defect. A longer limit, a retry, a tolerance or a delay is not a fix. A changed budget, warmup, sample, tolerance or expected value of a check is not a fix either. Such a change needs a decision of the user, and the report of the agent asks for it as an open question. |
 | C014 | A step that adds an outside library, asset or code pattern checks its license against the free list of `tools/project.toml`. A license outside the list adds a row to `docs/LICENSES.md` in the same step. A license that the license answers of the bindings forbid blocks the step. |
-| C015 | Maintainable: the reviewer names each touched module that the step text does not explain. Each module has a test that calls it through its public interface only. One fact lives in one definition, and each user reuses it under C003. |
 | C016 | When an external program resolves a path against the wrong folder, each call of it goes through a wrapper tool. The wrapper turns each path argument into an absolute path in the worktree of the caller. It refuses a path outside that worktree. The agent guard refuses a direct call of the program. |
 
 ## Security rules

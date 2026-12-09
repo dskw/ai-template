@@ -35,8 +35,8 @@ The caller gives you:
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Read `docs/REVIEW.md` and `docs/PROJECT_RULES.md`. Follow its procedure for the given scope.
-4. Read the step text or the plan in `plan.md` of the plan folder, and `docs/DEPENDENCIES.md`.
+3. Read `docs/REVIEW.md`, `docs/ARCHITECTURE_CONVENTIONS.md` and `docs/PROJECT_RULES.md`. Follow its procedure for the given scope.
+4. Read the step text or the plan in `plan.md` of the plan folder, and `docs/ARCHITECTURE.md`.
 5. Read the diff of the plan itself with `python -m tools.step_close diff plan`, and for a step review the diff of the step with `python -m tools.step_close diff <step>`. Neither holds the content of a sync.
 6. Check the duplication candidates and the fit candidates against the diff of the plan. Read the license of each new dependency, asset and copied code pattern at its source.
 7. Read the conventions file of each rule that a candidate maps to.

@@ -3,7 +3,7 @@ import shlex
 import shutil
 import subprocess
 
-from tools import approve, build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
+from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
@@ -181,7 +181,7 @@ SIZES_HEAD = """# Setup sizes
 Written by `python -m tools.check sizes --record <label>`. Each record holds the date, a label and the bytes of each conventions file, skill and agent definition, and the sum per group.
 """
 SIZE_GROUPS = [
-    ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/DEPENDENCIES.md", "AGENTS.md"]),
+    ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/ARCHITECTURE.md", "AGENTS.md"]),
     ("skills", [".agents/skills/**"]),
     ("agents", [".agents/agents/*.md"]),
     ("tools", ["tools/**"]),
@@ -335,6 +335,8 @@ def run(args):
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
         checks.append(("rule ids", lambda: (rule_ids.check_errors(), [])))
+    if touches(files, ["docs/ARCHITECTURE.md"]):
+        checks.append(("architecture", lambda: (architecture.check_errors(), [])))
     if touches(files, ["docs/MEMORY.md", "docs/memories/**"]):
         checks.append(("memory lint", memory_lint.lint))
     if touches(files, [".agents/**", "AGENTS.md"]):

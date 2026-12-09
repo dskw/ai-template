@@ -11,7 +11,7 @@ The format and the rules of a milestone file are in `docs/DOCS_CONVENTIONS.md`, 
 2. Choose a short name in lower case with hyphens.
 3. Run `python -m tools.milestone_create draft <name>`. It writes the draft file with the next milestone id and creates no branch.
 4. A draft can stand beside the open milestone and beside other drafts. A feature of the draft can build on a feature of the open milestone or of an earlier draft. Its text names that feature with the milestone id.
-5. Read `docs/design/`, `docs/DEPENDENCIES.md` and the user request.
+5. Read `docs/design/`, `docs/ARCHITECTURE.md` and the user request.
 6. Write the `Goal`, the feature rows and the `Out of scope` list into the draft file.
 7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`. Check each feature text with `python -m tools.docs_lint text "<text>" --kind feature`.
    A feature that another feature needs stands above it in the table. The text of the dependent feature names it.
@@ -24,9 +24,9 @@ The format and the rules of a milestone file are in `docs/DOCS_CONVENTIONS.md`, 
     When no milestone is open and no earlier draft waits, run `python -m tools.milestone_create open <id>`. It creates the milestone branch and opens the milestone.
     Else stop after the commit and tell the user that the draft waits for the close of the open milestone.
 14. Run `idea-remove` for each idea of the ideas file that the milestone plans, with the milestone id as reason.
-15. When the design gives the milestone a system that later work must respect, run `dependency-add` for it with the milestone id as source.
+15. When the design gives the milestone a system that later work must respect, run `architecture-add` for it with the milestone id as source.
 16. When a feature adds one more instance of a type, name it to the user. A feature of the type `refactor` comes first when the instance would repeat knowledge of the type outside its own places.
-   A feature that another feature needs gives a dependency row only when the rules of the section Dependencies file hold.
+   A feature that another feature needs gives a dependency row only when the rules of the section Architecture file of `docs/ARCHITECTURE_CONVENTIONS.md` hold.
 
 ## Change of a draft
 A draft stays editable until it opens. Use this section when the user changes a feature, the goal or the out of scope list of a draft.

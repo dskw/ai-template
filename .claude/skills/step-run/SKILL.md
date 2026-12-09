@@ -41,7 +41,7 @@ An agent waits for its own build or test run in the foreground with the `wait` m
 ## Work outside the step
 The implementor implements no need that the step text does not cover. It adds a row with the next id to `extensions.md` of the plan, with `Decision` and `Detail` empty.
 A worktree holds no write to a shared file of the milestone. A fact for the memory becomes a row of `extensions.md` with the prefix `Memory:`, a setup finding one with the prefix `Setup:`. The plan close saves them in the main repository.
-A report or a review can name a row of `docs/DEPENDENCIES.md` whose trigger the step meets and that its `Dependencies` cell does not name. Run `python -m tools.step_close set-dependencies <step> "<ids>"` with each id that the step meets. It adds the validation of each row that is a check to the verification of the plan.
+A report or a review can name a dependency row of `docs/ARCHITECTURE.md` whose trigger the step meets and that its `Dependencies` cell does not name. Run `python -m tools.step_close set-dependencies <step> "<ids>"` with each id that the step meets. It adds the validation of each row that is a check to the verification of the plan.
 
 ## Rare cases
 - An `Important` problem stays open after round 3: run the skill `step-retry`.

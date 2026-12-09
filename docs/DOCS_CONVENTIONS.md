@@ -50,12 +50,13 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /[project_tools]/                              (tools of the project, outside the setup)
 /.worktrees/[PLAN ID]/                         (worktree of an active plan, not committed)
 /docs/CODE_CONVENTIONS.md                      (how to write code)
+/docs/ARCHITECTURE_CONVENTIONS.md              (general architecture rules and the rules of the architecture file)
 /docs/TEST_CONVENTIONS.md                      (how to test)
 /docs/DOCS_CONVENTIONS.md                      (how to plan, record and write, and the AI setup)
 /docs/REVIEW.md                                (reviewer instructions)
 /docs/PROJECT_RULES.md                         (rules and review patterns of the project)
 /docs/ai-setup-adjustments.md                  (findings about the AI setup and the instructions to apply them)
-/docs/DEPENDENCIES.md                          (structural dependencies of the project, written by tools.dependency)
+/docs/ARCHITECTURE.md                          (layers and structural dependencies of the project, written by tools.architecture)
 /docs/setup-sizes.md                           (size records of the setup, written by tools.check sizes --record)
 /docs/MEMORY.md                                (memory index, generated)
 /docs/LICENSES.md                              (outside items with a license outside the free list)
@@ -128,7 +129,7 @@ flowchart TD
 | D207 | Each active plan has the branch `plan/<plan id>` and the worktree `.worktrees/<plan id>/`. `python -m tools.plan_create commit` creates both. |
 | D208 | The main repository holds the milestone branch. The milestone skills, the plan creation and the plan close run there, one at a time. |
 | D209 | Each step, its reviews and the plan review run in the worktree of the plan. One agent writes in one worktree. One session can run the agents of several plans. |
-| D210 | Only a session in the main repository writes the shared files. They are the milestone files, `PROGRESS.md`, the ideas file, the memory, the adjustments document and the dependencies file. |
+| D210 | Only a session in the main repository writes the shared files. They are the milestone files, `PROGRESS.md`, the ideas file, the memory, the adjustments document and the architecture file. |
 | D211 | A need of a step for a shared file waits for the plan close. It goes to `extensions.md`: a new need as it is, a fact for the memory with the prefix `Memory:`, a setup finding with the prefix `Setup:`. |
 | D212 | Each stage has a skill. The skill calls the tools. A tool makes each state change. Do not call a tool to skip the procedure of its skill. |
 | D213 | Start only the step that `python -m tools.progress status` prints in the worktree of the plan. |
@@ -288,8 +289,8 @@ closed:
 | D601 | A refactor plan holds features of the type `refactor` only. A feature plan can hold a feature of the type `refactor`, and its steps stand before the steps of the other features. |
 | D602 | A step of a feature of the type `refactor` is a refactor step. Its checks are existing tests of the changed code. |
 | D603 | A refactor step that adds the first instance of a structure has the new test of the feature acceptance as a further check. |
-| D604 | A refactor step adds no instance, so the row `DEP-01` does not apply to it. |
-| D605 | `Dependencies` holds the id of each row of `docs/DEPENDENCIES.md` whose trigger the step meets, or `none`. The tools refuse an empty cell. |
+| D604 | A refactor step adds no instance, so the instance rule of AR002 does not apply to it. |
+| D605 | `Dependencies` holds the id of each dependency row of `docs/ARCHITECTURE.md` whose trigger the step meets, or `none`. The tools refuse an empty cell. |
 | D606 | The `Verification` section of the plan lists the validation of each dependency that a step names, when it is a check. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature. |
 | D607 | `python -m tools.step_close set-dependencies` writes the `Dependencies` cell of a step and the validations of D606. A cell that drops a named row needs `--answer`. |
 | D608 | `status` is `draft`, `in progress`, `blocked` or `closed`. |
@@ -512,7 +513,7 @@ flowchart TD
 | ID | Rule |
 |---|---|
 | D1200 | The implementor owns the tuning. Run `python -m tools.plan_close tuning` in the main repository after the merge. |
-| D1201 | The tuning prints a topic only when three plans or more of the open milestone hold it as an `Important` problem. For such a topic, first weigh a change of a present rule. Then weigh a review pattern under D1206, a dependency or a research on the cause. A refactor feature is a possible result of that research. |
+| D1201 | The tuning prints a topic only when three plans or more of the open milestone hold it as an `Important` problem. For such a topic, first decide whether it is a rule on how to work or a coupling of two systems under AR010. Only a coupling can become a dependency. Then weigh a change of a present rule, a review pattern under D1206, a dependency or a research on the cause. A refactor feature is a possible result of that research. |
 | D1202 | A rule id closed as `wrong` or `intentional` twice and confirmed: remove the pattern, or add the intent to a rule, under D1206. |
 | D1204 | A bug with the source `user` in a `done` feature: add one review pattern under D1206. |
 | D1205 | Show the tuning changes to the user with the extension decisions. Apply them after the user agrees. |
@@ -584,7 +585,8 @@ The tools make these commits. The agent never makes them by hand.
 | `Approval recorded: M003-P002 S01`, `Approval recorded: M003-P002 edit` | `approve` |
 | `Step closed: M003-P002 S01` | `step_close close` |
 | `Feature added: M003 F06`, `Feature dropped: M003 F06 <reason>`, `Feature changed: M003 F06` | `progress add-feature`, `progress drop-feature`, `progress set-feature` |
-| `Dependency added: DEP-02`, `Dependency changed: DEP-02`, `Dependency removed: DEP-02 M003-P002` | `dependency add`, `dependency change`, `dependency remove` |
+| `Dependency added: DEP-02`, `Dependency changed: DEP-02`, `Dependency removed: DEP-02 M003-P002` | `architecture add`, `architecture change`, `architecture remove` |
+| `Layer added: core`, `Layer changed: core`, `Layer removed: core M003-P002` | `architecture layer`, `architecture remove` |
 | `Bug reported: M003 B01` | `progress add-bug` |
 | `Bug fixed: M003 B01` | `plan_close` |
 | `Bug dropped: M003 B02 <reason>` | `progress drop-bug` |
@@ -700,40 +702,8 @@ A document review checks a milestone file, a plan file, a research file or a dep
 | D2100 | Count the new `Important` problems of each round. A round converges when it posts fewer than half of the round before. When a round does not converge, stop the review by reading. Run a spike on the open question, or cut the scope of the document. |
 | D2101 | A document with unchecked fixes of `Important` problems is not committed. One short check of these fixes runs after the last round. It confirms or re-raises them and posts nothing new. |
 
-## Dependencies file
-`docs/DEPENDENCIES.md` holds the structural dependencies of the project.
-
-```
-## Dependencies
-| ID | Trigger | Action | Validation |
-|---|---|---|---|
-| DEP-01 | A step adds one more instance of a type that the project already has, such as a data file, a message or a handler. | Add only the own places of the instance. When it repeats knowledge of the type in another place, stop and record a structural extension. | The reviewer names each place outside the instance that repeats knowledge of the type as Shotgun Surgery, or states that there is none. |
-| DEP-02 | A step adds state of a running session | Carry it through each restart path | TEST session_restart passes |
-
-## Records
-- added DEP-01 template 2026-11-08
-- added DEP-02 M003 2026-11-10
-- changed DEP-01 user 2026-11-12
-```
-
-| ID | Rule |
-|---|---|
-| D2200 | An id is `DEP-` and a number of two digits, from `DEP-01` on. An id is never used again, also after the removal of its row. |
-| D2201 | A dependency names a system of the project, not a detail of the code. |
-| D2202 | A miss of the dependency breaks something that the tests of the step do not cover. |
-| D2203 | A row is not allowed when a conventions rule or one test can express it. |
-| D2204 | The file holds max 9 rows. A further row needs a removal first. |
-| D2205 | `Validation` is a check that a tool or the reviewer can run. |
-| D2206 | `Trigger` names the kinds of change that meet the row, not only the kinds of state that it guards. |
-| D2207 | Only `python -m tools.dependency` writes the file. Each add, change and removal writes one record line with the source or the reason. |
-| D2208 | `python -m tools.dependency change` writes new cells into a row on a decision of the user. The row keeps its id. |
-| D2209 | `dependency-add` proposes a row at two times only: at the milestone creation from the design, and at the plan close for a topic that came back. The user decides. |
-| D2210 | `dependency-remove` removes a row only in the close of a refactor plan, and only when the reviewer agrees that the row has no value any more. |
-| D2211 | The row `DEP-01` belongs to the setup. Each other row belongs to the project. |
-| D2212 | A type is a group of things that the project already has and that share one structure. |
-| D2213 | Knowledge of a type is a fact that holds for each instance, such as where its files lie or how a program loads it. |
-| D2214 | The own places of an instance are its code, its data, its tests and its registration. A registration names the instance where the project lists the instances of its type. |
-| D2215 | The reviewer names a place by its unit: a function, a method, a data structure, a constant, or a file without such units. |
+## Architecture file
+The rules of `docs/ARCHITECTURE.md` and the general architecture rules are in `docs/ARCHITECTURE_CONVENTIONS.md`.
 
 ## Local memory
 ```
@@ -772,7 +742,7 @@ Index line: `- [feedback] [implementor reviewer] MEM-use-pnpm: Use pnpm, not npm
 | D2403 | `start/` holds `setup.md` and `repository-tour.md`. `architecture/` holds `overview.md` and one page per further subject of the architecture. `systems/` holds one page per system of the product. `working/` holds `build-and-run.md`, `testing.md` and one page per recurring task. |
 | D2404 | A project adds groups for its domain, for example for its content and for its tuning values. No group uses the folder `assets/`. |
 | D2405 | A system page has these sections in this order: `What it does`, `How it works`, `Where the code is`, `How to change or extend it`, `Gotchas`. |
-| D2406 | `Where the code is` is a table of roles and paths. Each row names in one sentence the decision that its module hides (C011). `How to change or extend it` has one task per paragraph, with its steps. |
+| D2406 | `Where the code is` is a table of roles and paths. Each row names in one sentence the decision that its module hides (AR001). `How to change or extend it` has one task per paragraph, with its steps. |
 | D2407 | `README.md` is the overview: what the product does, its parts, its principles, its core words and the page map. The page map is a table with one row per page and what the page holds. It is the specification of the wiki of the project. |
 | D2408 | `_sidebar.md` lists each page once under its group. Its paths start at the root of the wiki, with `/`. |
 | D2409 | A wiki page names a constant or a data field, says what it means and what a change of it does. It never states the value. The value lives only in a data file or in the code. A table of tuned values holds the name, the meaning and the file of each value. A wiki update removes a value instead of changing it. A line that quotes a design rule with its source may hold the value of that rule. `python -m tools.docs_lint` warns on a number with a unit in a wiki page. |
@@ -837,7 +807,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `milestone_close` | Closes, merges or migrates a milestone. |
 | `approve` | Writes an approval record of the user. |
 | `test` | Runs the suite, named tests or a check line, writes evidence and logs, and waits for a detached run. |
-| `dependency` | Adds, changes and removes a row of `docs/DEPENDENCIES.md`. |
+| `architecture` | Adds, changes and removes a layer row or a dependency row of `docs/ARCHITECTURE.md`, and checks the file. |
 | `audit` | Hands out the audit batches, records the reads and checks the audit. |
 | `memory_index`, `memory_lint` | Writes and checks the memory index and the entries. |
 | `licenses` | Checks the license of each dependency against the free list. |

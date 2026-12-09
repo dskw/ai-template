@@ -316,7 +316,7 @@ def tuning():
     active = [other for other in plans() if other["meta"]["status"] != "draft"]
     rows = {other["id"]: Problems(other).rows for other in active if other["meta"]["milestone"] == milestone["id"]}
     lines = [
-        f"tune topic {topic}: Important in {' '.join(sorted(ids))}. First weigh a change of a present rule, then a review pattern, a dependency or a research on the cause"
+        f"tune topic {topic}: Important in {' '.join(sorted(ids))}. First decide: a rule on how to work, or a coupling of two systems. Only a coupling can become a dependency row. Then weigh a change of a present rule, a review pattern or a research on the cause"
         for topic, ids in sorted(repeated_topics(rows).items())
     ]
     for rule in closed_rules([row for other in active for row in Problems(other).rows]):

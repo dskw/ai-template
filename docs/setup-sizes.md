@@ -219,3 +219,48 @@ Written by `python -m tools.check sizes --record <label>`. Each record holds the
 | group skills | 87877 |
 | group agents | 13331 |
 | group tools | 575964 |
+
+## 2026-12-09 after A210-A210
+| Item | Bytes |
+|---|---|
+| .agents/agents/implementor.md | 4997 |
+| .agents/agents/researcher.md | 3355 |
+| .agents/agents/reviewer.md | 5062 |
+| .agents/skills/architecture-add | 2597 |
+| .agents/skills/architecture-remove | 1440 |
+| .agents/skills/audit | 2400 |
+| .agents/skills/bug-fix | 1086 |
+| .agents/skills/bug-report | 2058 |
+| .agents/skills/idea-add | 791 |
+| .agents/skills/idea-edit | 737 |
+| .agents/skills/idea-remove | 496 |
+| .agents/skills/memory-consolidate | 1059 |
+| .agents/skills/memory-save | 1738 |
+| .agents/skills/milestone-close | 3835 |
+| .agents/skills/milestone-create | 4865 |
+| .agents/skills/milestone-propose | 2894 |
+| .agents/skills/plan-close | 6962 |
+| .agents/skills/plan-create | 6805 |
+| .agents/skills/plan-replan | 1316 |
+| .agents/skills/progress-show | 730 |
+| .agents/skills/project-init | 20293 |
+| .agents/skills/project-update | 1085 |
+| .agents/skills/research-consolidate | 1926 |
+| .agents/skills/research-run | 4083 |
+| .agents/skills/review-pattern | 2340 |
+| .agents/skills/review-plan | 4805 |
+| .agents/skills/review-step | 3601 |
+| .agents/skills/step-manual | 2116 |
+| .agents/skills/step-retry | 1779 |
+| .agents/skills/step-run | 5137 |
+| AGENTS.md | 6565 |
+| docs/ARCHITECTURE.md | 413 |
+| docs/ARCHITECTURE_CONVENTIONS.md | 4849 |
+| docs/CODE_CONVENTIONS.md | 5722 |
+| docs/DOCS_CONVENTIONS.md | 68357 |
+| docs/REVIEW.md | 11605 |
+| docs/TEST_CONVENTIONS.md | 6383 |
+| group conventions | 103894 |
+| group skills | 88974 |
+| group agents | 13414 |
+| group tools | 585115 |

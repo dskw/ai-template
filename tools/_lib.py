@@ -44,7 +44,9 @@ OLD_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Location", "Tr
 TOPIC_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
 EXTENSION_HEADER = ["ID", "Extension", "Decision", "Detail"]
 MILESTONE_HEADER = ["Milestone", "Features", "Done", "Bugs", "Status"]
-DEPENDENCY_HEADER = ["ID", "Trigger", "Action", "Validation"]
+DEPENDENCY_HEADER = ["ID", "Systems", "Trigger", "Action", "Validation"]
+# a dependencies table from before the Systems column is read too; its next write adds the column
+OLD_DEPENDENCY_HEADER = ["ID", "Trigger", "Action", "Validation"]
 DEPENDENCY_ID = re.compile(r"^DEP-\d{2}$")
 PLAN_TYPES = ("feature", "fix", "refactor")
 # a step with this verification is a research step: it adds a research file and changes no source or test file
@@ -81,7 +83,7 @@ TOOL_OWNED = [
     "docs/plans/*/evidence/**",
     "docs/milestones/evidence/**",
     "docs/IDEAS.md",
-    "docs/DEPENDENCIES.md",
+    "docs/ARCHITECTURE.md",
     "docs/setup-sizes.md",
 ]
 # the tool that writes each file of a tool, for the message of a refused work tree
@@ -92,7 +94,7 @@ WRITERS = [
     ("docs/plans/*/evidence/**", "python -m tools.test, or python -m tools.step_close add-evidence"),
     ("docs/milestones/evidence/**", "python -m tools.progress add-bug"),
     ("docs/IDEAS.md", "python -m tools.ideas"),
-    ("docs/DEPENDENCIES.md", "python -m tools.dependency"),
+    ("docs/ARCHITECTURE.md", "python -m tools.architecture"),
     ("docs/setup-sizes.md", "python -m tools.check sizes --record"),
     ("docs/milestones/**", "python -m tools.progress or a milestone tool"),
     ("docs/MEMORY.md", "python -m tools.memory_index"),
@@ -108,7 +110,7 @@ SHARED = [
     "docs/memories/**",
     "docs/MEMORY.md",
     "docs/ai-setup-adjustments.md",
-    "docs/DEPENDENCIES.md",
+    "docs/ARCHITECTURE.md",
 ]
 # a tool sets this variable for its own commit, so the commit check accepts a tool-owned file
 TOOL_COMMIT = "SETUP_TOOL_COMMIT"
@@ -863,22 +865,22 @@ def require_plan():
 
 
 def dependency_rows():
-    """The rows of the dependencies file, or no row when the project has no such file."""
-    path = DOCS / "DEPENDENCIES.md"
+    """The dependency rows of the architecture file, or no row when the project has no such file."""
+    path = DOCS / "ARCHITECTURE.md"
     if not path.exists():
         return []
-    return read_table(read(path), "Dependencies", DEPENDENCY_HEADER, rel(path))
+    return read_table(read(path), "Dependencies", DEPENDENCY_HEADER, rel(path), OLD_DEPENDENCY_HEADER)
 
 
 def dependency_errors(cell, name):
-    """The errors of the Dependencies cell of a step: it holds `none` or ids of the dependencies file."""
+    """The errors of the Dependencies cell of a step: it holds `none` or dependency ids of the architecture file."""
     known = {row["ID"] for row in dependency_rows()}
     ids = cell.split()
     if not ids:
         return [f"{name}: the Dependencies cell is empty, write the ids or 'none'"]
     if ids == ["none"]:
         return []
-    return [f"{name}: {item} is not an id of docs/DEPENDENCIES.md" for item in ids if item not in known]
+    return [f"{name}: {item} is not a dependency id of docs/ARCHITECTURE.md" for item in ids if item not in known]
 
 
 def all_steps(plan):

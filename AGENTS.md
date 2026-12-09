@@ -5,11 +5,12 @@ Not initialized. Run the `project-init` skill. The design documents are in `docs
 
 ## Conventions
 - `docs/CODE_CONVENTIONS.md`: read it before you write or review code.
+- `docs/ARCHITECTURE_CONVENTIONS.md`: read it before you write a plan, or write or review code.
 - `docs/TEST_CONVENTIONS.md`: read it before you write, change or review a test.
 - `docs/DOCS_CONVENTIONS.md`: read it before you write a document, run a skill or change the setup.
 - `docs/REVIEW.md`: read it before you review a change or change a protected path.
 - `docs/PROJECT_RULES.md`: read it with the conventions. It holds the rules and the review patterns of this project.
-- `docs/DEPENDENCIES.md`: read it before you write a plan or implement a step.
+- `docs/ARCHITECTURE.md`: read it before you write a plan or implement a step.
 - `docs/ai-setup-adjustments.md`: add a finding when the AI setup causes a problem. Keep it independent of the project.
 
 ## Status
@@ -43,8 +44,8 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `idea-remove`: removes planned or dropped ideas. `milestone-create` calls it.
 - `memory-save`: creates or updates a memory.
 - `memory-consolidate`: reviews, merges and deletes memories. `plan-close` calls it.
-- `dependency-add`: adds a structural dependency of the project. `milestone-create` and `plan-close` call it.
-- `dependency-remove`: removes a dependency after a refactor. `plan-close` calls it.
+- `architecture-add`: adds a layer or a structural dependency of the project. `milestone-create` and `plan-close` call it.
+- `architecture-remove`: removes a layer or a dependency after a refactor. `plan-close` calls it.
 - `review-pattern`: adds, changes or removes a failure pattern of the review rules. `plan-close` calls it for a tuning change.
 
 ## Agents

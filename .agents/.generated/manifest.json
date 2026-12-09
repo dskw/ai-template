@@ -1,15 +1,15 @@
 {
-  "source_hash": "66bfb7b1c3ca0cc3be827db743247936d32db75a9cebd8dcdbe6d9fa72a2564e",
+  "source_hash": "6a3d3a49b2e5998ed5c222ef523e7cb2ad47025d3f4494f24eb58006c65b62dc",
   "files": [
     ".claude/agents/implementor.md",
     ".claude/agents/researcher.md",
     ".claude/agents/reviewer.md",
     ".claude/settings.json",
+    ".claude/skills/architecture-add/SKILL.md",
+    ".claude/skills/architecture-remove/SKILL.md",
     ".claude/skills/audit/SKILL.md",
     ".claude/skills/bug-fix/SKILL.md",
     ".claude/skills/bug-report/SKILL.md",
-    ".claude/skills/dependency-add/SKILL.md",
-    ".claude/skills/dependency-remove/SKILL.md",
     ".claude/skills/idea-add/SKILL.md",
     ".claude/skills/idea-edit/SKILL.md",
     ".claude/skills/idea-remove/SKILL.md",
