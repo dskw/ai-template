@@ -183,7 +183,7 @@ Written by `python -m tools.check sizes --record <label>`. Each record holds the
 SIZE_GROUPS = [
     ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/ARCHITECTURE.md", "AGENTS.md"]),
     ("skills", [".agents/skills/**"]),
-    ("agents", [".agents/agents/*.md"]),
+    ("agents", [".agents/source/agents/*.md"]),
     ("tools", ["tools/**"]),
 ]
 
@@ -283,15 +283,15 @@ def selftest():
     groups = group_sizes({"docs/A_CONVENTIONS.md": 3, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, "src/a.rs": 9})
     if groups != {"conventions": 3, "skills": 7, "agents": 0, "tools": 0}:
         raise Fail(f"check selftest failed: the size groups are {groups}")
-    sizes = {"docs/A_CONVENTIONS.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/agents/r.md": 4}
+    sizes = {"docs/A_CONVENTIONS.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/source/agents/r.md": 4}
     items = size_items(sizes)
     text = record_text("", "first", items, "2026-01-01")
-    label, previous = last_record(record_text(text, "second", {**items, ".agents/agents/r.md": 3}, "2026-01-02"))
+    label, previous = last_record(record_text(text, "second", {**items, ".agents/source/agents/r.md": 3}, "2026-01-02"))
     grown = size_lines({**items, ".agents/skills/a": 9}, previous)
     cases = [
         ("the items of a skill folder and the groups", items[".agents/skills/a"] == 7 and items["group conventions"] == 900000),
-        ("the last record is read", label == "2026-01-02 second" and previous[".agents/agents/r.md"] == 3),
-        ("a grown file shows its difference", ".agents/skills/a: 9 bytes (+2, +28.6%)" in grown and ".agents/agents/r.md: 4 bytes (+1, +33.3%)" in grown),
+        ("the last record is read", label == "2026-01-02 second" and previous[".agents/source/agents/r.md"] == 3),
+        ("a grown file shows its difference", ".agents/skills/a: 9 bytes (+2, +28.6%)" in grown and ".agents/source/agents/r.md: 4 bytes (+1, +33.3%)" in grown),
         ("a large file prints a line and fails nothing", "docs/A_CONVENTIONS.md: 900000 bytes" in grown),
         ("a gone item", "gone.md: gone" in size_lines(items, {**previous, "gone.md": 1})),
     ]

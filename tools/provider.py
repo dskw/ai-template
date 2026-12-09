@@ -8,17 +8,20 @@ from pathlib import Path
 import yaml
 
 from tools._lib import PROJECT_FILE, ROOT, fail, main, read, words, write
-from tools.providers import claude, codex, kilo
+from tools.providers import antigravity, claude, codex, kilo
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
-PROVIDERS = ("claude", "codex", "kilo")
+MODULES = {"claude": claude, "codex": codex, "kilo": kilo, "antigravity": antigravity}
+PROVIDERS = tuple(MODULES)
 # the providers that have the hook event of a sub agent stop
 SUBAGENT_STOP = ("claude",)
-OUTPUT_ROOTS = (".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc")
+# the generated files of a provider that reads the source folder itself
+SOURCE_OUTPUTS = (".agents/agents/", ".agents/hooks.json", ".agents/mcp_config.json")
+OUTPUT_ROOTS = (".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc", *SOURCE_OUTPUTS)
 
 
 def split(path):
@@ -52,7 +55,7 @@ def load_source():
         if "tier" in meta and meta["tier"] not in TIERS:
             fail(f"{name}: tier must be one of {', '.join(TIERS)}")
         skills.append({"name": folder.name, "dir": folder, "tier": meta.get("tier")})
-    for path in sorted((SOURCE / "agents").glob("*.md")):
+    for path in sorted((SOURCE / "source" / "agents").glob("*.md")):
         name, meta, body = split(path)
         if meta.get("name") != path.stem or not meta.get("description"):
             fail(f"{name}: name must equal the file name and description is necessary")
@@ -128,6 +131,8 @@ def binding_errors(project):
             found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
         elif not isinstance(tiers, dict) or set(tiers) != set(TIERS) or not all(isinstance(value, str) and value.strip() for value in tiers.values()):
             found.append(f"tools/project.toml: [models.{provider}] maps each tier of {', '.join(TIERS)} to one model name")
+        elif provider == "antigravity" and not set(tiers.values()) <= set(antigravity.CLASSES):
+            found.append(f"tools/project.toml: [models.antigravity] takes a model class of {', '.join(antigravity.CLASSES)}")
     return found
 
 
@@ -146,6 +151,7 @@ def source_hash(bound=None):
     digest = hashlib.sha256()
     digest.update(json.dumps(models() if bound is None else bound, sort_keys=True).encode("utf-8"))
     files = [path for path in SOURCE.rglob("*") if path.is_file() and ".generated" not in path.parts]
+    files = [path for path in files if not path.relative_to(ROOT).as_posix().startswith(SOURCE_OUTPUTS)]
     for path in sorted(files + [ROOT / "AGENTS.md"], key=lambda item: item.relative_to(ROOT).as_posix()):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(path.read_bytes())
@@ -161,7 +167,7 @@ def generate():
     if (ROOT / ".kilo" / "kilo.jsonc").exists():
         fail(".kilo/kilo.jsonc exists and wins over the generated kilo.jsonc, remove it")
     files = {}
-    for name, module in zip(PROVIDERS, (claude, codex, kilo)):
+    for name, module in MODULES.items():
         files.update(module.generate(provider_source(source, name), matcher))
     hooks_file = ROOT / ".codex" / "hooks.json"
     hooks_before = hooks_file.read_bytes() if hooks_file.exists() else None
@@ -176,7 +182,7 @@ def generate():
                 path.write_bytes(content)
         elif not path.exists() or read(path) != content:
             write(path, content)
-    for root in (".claude", ".codex", ".kilo"):
+    for root in (".claude", ".codex", ".kilo", ".agents/agents"):
         folders = sorted((path for path in (ROOT / root).rglob("*") if path.is_dir()), reverse=True)
         for folder in folders:
             if not any(folder.iterdir()):
@@ -233,6 +239,7 @@ def selftest():
         "claude": {"light": "small-a", "standard": "middle-a", "deep": "large-a"},
         "codex": {"light": "small-b", "standard": "middle-b", "deep": "large-b"},
         "kilo": {"light": "p/small-c", "standard": "p/middle-c", "deep": "p/large-c"},
+        "antigravity": {"light": "flash", "standard": "pro", "deep": "pro"},
     }
     changed = {**bound, "claude": {**bound["claude"], "light": "small-new"}}
     failures, checks = [], []
@@ -247,7 +254,7 @@ def selftest():
 
     with tempfile.TemporaryDirectory() as folder:
         files = {}
-        for module in (claude, codex, kilo):
+        for module in MODULES.values():
             files.update(module.generate(sample_source(folder, bound), matcher))
         skill = files[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
         expect("the claude skill names the model of its tier", "model: small-a" in head(skill) and "tier: light" not in head(skill))
@@ -256,15 +263,18 @@ def selftest():
         codex_agent = files[".codex/agents/reviewer.toml"].split("\n")
         expect("the codex agent takes the model and the effort of its tier", 'model = "large-b"' in codex_agent and 'model_reasoning_effort = "high"' in codex_agent)
         expect("the kilo agent takes the model of its tier", "model: p/large-c" in head(files[".kilo/agents/reviewer.md"]))
+        agent_head = head(files[".agents/agents/reviewer.md"])
+        expect("the antigravity agent takes the class of its tier and its tools", "model: pro" in agent_head and "- read_file" in agent_head and "- send_message" in agent_head and "mainAgent: false" in agent_head)
         later = claude.generate(sample_source(folder, changed), matcher)[".claude/skills/sample-show/SKILL.md"].decode("utf-8")
         expect("a new light model reaches the skill", "model: small-new" in head(later))
         unbound = {}
-        for module in (claude, codex, kilo):
+        for module in MODULES.values():
             unbound.update(module.generate(sample_source(folder, {}), matcher))
         expect("an unbound claude agent inherits the model of the session", "model: inherit" in head(unbound[".claude/agents/reviewer.md"]))
         expect("an unbound claude skill names no model", not any(line.startswith("model:") for line in head(unbound[".claude/skills/sample-show/SKILL.md"].decode("utf-8"))))
         expect("an unbound codex agent names no model", not any(line.startswith("model =") for line in unbound[".codex/agents/reviewer.toml"].split("\n")))
         expect("an unbound kilo agent names no model", not any(line.startswith("model:") for line in head(unbound[".kilo/agents/reviewer.md"])))
+        expect("an unbound antigravity agent inherits the model of the session", "model: inherit" in head(unbound[".agents/agents/reviewer.md"]))
     expect("a change of [models] makes the provider files stale", source_hash(bound) != source_hash(changed))
     read_hook = {"hooks": [{"event": "post_tool_use", "matcher": {"claude": "Read", "kilo": "read"}, "command": "python -m tools.audit record", "timeout": 10}]}
     expect("a hook without a key of a provider is left out for it", provider_source(read_hook, "codex")["hooks"] == [] and len(provider_source(read_hook, "claude")["hooks"]) == 1)
@@ -272,14 +282,23 @@ def selftest():
         stop_hook = {"event": "subagent_stop", "matcher": {"claude": ".*"}, "command": "python -m tools.agent_report stop", "timeout": 60}
         stop_source = {**sample_source(folder, {}), "hooks": [stop_hook]}
         stop_files = {}
-        for name, module in zip(PROVIDERS, (claude, codex, kilo)):
+        write_hook = {"event": "pre_tool_use", "matcher": {"claude": "Write", "antigravity": "write_file"}, "command": "python -m tools.pre_write", "timeout": 30}
+        token_server = {"name": "token", "url": "https://example.com/mcp", "env": ["TOKEN"], "used_for": "A sample"}
+        stop_source = {**stop_source, "hooks": [stop_hook, write_hook], "mcp": [{"name": "local", "command": "run", "used_for": "A sample"}, token_server]}
+        for name, module in MODULES.items():
             stop_files.update(module.generate(provider_source(stop_source, name), matcher))
+        own_hooks = json.loads(stop_files[".agents/hooks.json"])
+        own_write = own_hooks["setup-01"]["PreToolUse"][0]
+        expect("antigravity gets a hook behind its adapter", own_write["matcher"] == "write_file" and own_write["hooks"][0]["command"] == "python -m tools.antigravity_hook pre_write")
+        expect("antigravity gets the hook of the ask rule", own_hooks["setup-ask"]["PreToolUse"][0]["matcher"] == "run_command")
+        expect("antigravity leaves a server with an environment variable out", json.loads(stop_files[".agents/mcp_config.json"]) == {"mcpServers": {"local": {"command": "run", "args": []}}})
         stop_settings = json.loads(stop_files[".claude/settings.json"])["hooks"]
         expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
-        expect("codex and kilo leave the hook of a sub agent stop out", "agent_report" not in stop_files[".codex/hooks.json"] + stop_files[".kilo/plugin/setup-hooks.ts"])
+        expect("codex and kilo leave the hook of a sub agent stop out", "agent_report" not in stop_files[".codex/hooks.json"] + stop_files[".kilo/plugin/setup-hooks.ts"] + stop_files[".agents/hooks.json"])
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)
+    expect("a model name in place of a class fails for antigravity", len(binding_errors({"models": {"antigravity": bound["claude"]}})) == 1)
     if failures:
         fail("provider selftest failed:\n" + "\n".join(failures))
     print(f"provider selftest passed: {len(checks)} checks")

@@ -152,6 +152,9 @@ The reviewer skips these generated files.
 | .codex/** |
 | .kilo/** |
 | .agents/.generated/** |
+| .agents/agents/** |
+| .agents/hooks.json |
+| .agents/mcp_config.json |
 | CLAUDE.md |
 | .mcp.json |
 | kilo.jsonc |

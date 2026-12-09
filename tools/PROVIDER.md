@@ -6,14 +6,14 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 | File | Fields |
 |---|---|
 | `.agents/skills/[NAME]/SKILL.md` | Frontmatter: `name` equal to the folder name, `description`, optional `tier`. |
-| `.agents/agents/[NAME].md` | Frontmatter: `name` equal to the file name, `description`, `tier`, `tools`, optional `bash_allow`, optional `edit_allow`. The body is the prompt. |
+| `.agents/source/agents/[NAME].md` | Frontmatter: `name` equal to the file name, `description`, `tier`, `tools`, optional `bash_allow`, optional `edit_allow`. The body is the prompt. |
 | `.agents/hooks.yaml` | List of entries: `event`, `matcher`, `command`, `timeout` in seconds. |
 | `.agents/mcp.yaml` | List of entries: `name`, `command` or `url`, optional `args`, optional `env`, `used_for`. |
 
 | ID | Rule |
 |---|---|
 | D2700 | `tier` is `light`, `standard` or `deep`, as D2503 names it. A skill without `tier` runs on the model of the session. `tools` is a subset of `read edit write bash grep glob web agent`. The tool `agent` lets the agent start sub agents. `bash_allow` is a list of command prefixes. When the last word of an item holds `*`, each further word of the command matches that glob, and at least one follows. `edit_allow` is a list of globs. |
-| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Only Claude Code has `subagent_stop`, so its matcher has the key `claude` only and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex` and `kilo`. A provider without a key gets no such hook. |
+| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Only Claude Code has `subagent_stop`, so its matcher has the key `claude` only and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex`, `kilo` and `antigravity`. A provider without a key gets no such hook. |
 | D2702 | `env` holds names of environment variables, never a value. A `url` entry has max one name, the bearer token. `used_for` has max 12 words. |
 
 ```yaml
@@ -25,17 +25,18 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 ```
 
 ## Provider generation
-`.agents/` and `AGENTS.md` are the source. `python -m tools.provider` generates the files of Claude Code, Codex and Kilo. Commit the generated files.
+`.agents/` and `AGENTS.md` are the source. `python -m tools.provider` generates the files of Claude Code, Codex, Kilo and Antigravity. Commit the generated files.
+Antigravity reads `.agents/` itself, so its generated files lie there. It scans one level deep and never reads `.agents/source/`.
 
-| | Claude Code | Codex | Kilo |
-|---|---|---|---|
-| Instructions | `CLAUDE.md` with `@AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
-| Skills | copy in `.claude/skills/` | `.agents/skills/` | `.agents/skills/` |
-| Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | `.kilo/agents/*.md` |
-| Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.kilo/plugin/setup-hooks.ts` |
-| MCP servers | `.mcp.json` | `.codex/config.toml` | `kilo.jsonc` |
-| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding | `model` when bound, reasoning effort `low`, `medium`, `high` | `model` when bound, else the model of the session |
-| Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | stated in the prompt only | `permission` map |
+| | Claude Code | Codex | Kilo | Antigravity |
+|---|---|---|---|---|
+| Instructions | `CLAUDE.md` with `@AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
+| Skills | copy in `.claude/skills/` | `.agents/skills/` | `.agents/skills/` | `.agents/skills/` |
+| Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | `.kilo/agents/*.md` | `.agents/agents/*.md` |
+| Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.kilo/plugin/setup-hooks.ts` | `.agents/hooks.json`, each command behind `antigravity_hook` |
+| MCP servers | `.mcp.json` | `.codex/config.toml` | `kilo.jsonc` | `.agents/mcp_config.json` |
+| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding | `model` when bound, reasoning effort `low`, `medium`, `high` | `model` when bound, else the model of the session | model class `flash` or `pro` when bound, else `inherit` |
+| Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | stated in the prompt only | `permission` map | `tools` list, the rest stated in the prompt |
 
 | ID | Rule |
 |---|---|
@@ -44,6 +45,7 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 | D2802 | A provider change takes effect in the next session. Kilo needs `/reload`. |
 
 Provider facts, checked against the provider documentation in November 2026. The machines of the checks had Claude Code 2.1.201 and 2.1.322. They had no Codex and no Kilo.
+The Antigravity facts come from its documentation of December 2026. No session ran in Antigravity.
 
 | Subject | Result |
 |---|---|
@@ -69,7 +71,20 @@ Provider facts, checked against the provider documentation in November 2026. The
 | Kilo: plugin dependencies | The plugin has none. Kilo installs its own plugin package at startup. |
 | Kilo: question tool | Not verified. Ask in text when the session has no question tool. |
 | Codex and Kilo: the field `tier` of a skill | Not verified. They read the source skill, which names a tier and no model. The main session reads the model of the tier in `[models]`. |
-| Each provider: an agent that starts sub agents | Not verified. The tool `agent` maps to `Agent` in Claude Code and to the permission `task` in Kilo. The prompt of the agent holds the fallback. |
+| Antigravity: discovery | It reads `AGENTS.md` and `.agents/` of the workspace: `skills/<name>/SKILL.md`, `agents/<name>.md`, `hooks.json` and `mcp_config.json`. It scans each folder one level deep. |
+| Antigravity: model of an agent | The field `model` takes a class, `inherit`, `flash` or `pro`, never a model name. The provider resolves a class to its current model. The user picks the model of the session in the model selector. |
+| Antigravity: tools of an agent | The documentation names `read_file`, `edit_file`, `write_file`, `run_command`, `search_web`, `invoke_subagent` and `send_message`. It names no search tool, so `grep` and `glob` map to no tool. An unknown tool name can hang a sub agent. |
+| Antigravity: command policy of an agent | Not verified. The default `sandbox` of `commandExecutionPolicy` stays. Whether a build and a commit pass in it is open. |
+| Antigravity: hook input and answer | JSON with `hookEventName` and `toolCall` on the standard input. The answer is JSON on the standard output: `decision` with `deny` or `ask` before a tool call, `injectSteps` at a session start. `antigravity_hook` maps both. |
+| Antigravity: working directory of a hook | Not verified. The generated command needs the workspace root as the working directory. |
+| Antigravity: hook in a sub agent | Not verified. The hook input names no sub agent, so `agent_guard` cannot apply `bash_allow` and `edit_allow`. The prompt of the agent holds them. |
+| Antigravity: hook of a sub agent stop | No such event exists. |
+| Antigravity: message after a tool call | Not verified. The adapter injects the text of a failed check after a write as a system message. The documentation names `injectSteps` for other events only. |
+| Antigravity: ask rule | The workspace has no settings file. The hook `setup-ask` answers `ask` for a command of D1507. |
+| Antigravity: environment variable in `mcp_config.json` | No expansion is documented. The generation leaves a server with `env` out and prints its name. |
+| Antigravity: provider memory | Not verified. No configuration key is documented. |
+| Antigravity: question tool | `ask_question` with questions, options and multiple select. |
+| Each provider: an agent that starts sub agents | Not verified. The tool `agent` maps to `Agent` in Claude Code, to the permission `task` in Kilo and to `invoke_subagent` in Antigravity. The prompt of the agent holds the fallback. |
 
 ## Bootstrap
 `python -m tools.setup` runs once per machine and per copy of the repository.

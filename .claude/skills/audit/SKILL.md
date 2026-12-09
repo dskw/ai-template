@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Reviews each source file of the project with reviewer agents in batches, proves that a reviewer read each file whole, and ends in a milestone draft with one refactor feature or bug per problem group. Use it in the main repository when the user asks for an audit of the whole code.
+description: Reviews each source file of the project with reviewer agents in batches, proves that a reviewer read each file whole, and ends in a milestone draft with one feature per problem group. Use it in the main repository when the user asks for an audit of the whole code.
 ---
 # audit
 
@@ -15,8 +15,8 @@ The problem format and the audit review are in `docs/REVIEW.md`, the project pat
 6. After each agent reported, run `python -m tools.audit check`. For each file that it names, run `python -m tools.audit next --missing` and step 4 again. A batch with a missing or broken problems file gets a new agent with the output of step 3 for that batch.
 7. Continue only when `check` passes.
 8. Read the problems files. Merge the problems with the same rule and the same cause into one problem, and name each location in its `Class`.
-9. Group the problems by `Topic`. A group becomes one bug when its problems show a behavior that differs from the design or from a feature acceptance. Each other group becomes one feature of the type `refactor`.
-10. Run `milestone-create` with the bugs and the refactor features as the request. Each feature and each bug names its problems with their locations, so that a later plan finds them.
+9. Group the problems by `Topic`. A group becomes one feature of the type `update` when its problems show a behavior that differs from the design or from a feature acceptance. Each other group becomes one feature of the type `refactor`.
+10. Run `milestone-create` with the features as the request. Then run `research-run` with the question which problems belong to each feature. Its research file names each problem with its rule and its locations, so that a later plan finds them.
 11. Show the draft to the user with the count of files, problems and groups.
 
 ## Rules

@@ -1,6 +1,11 @@
 {
-  "source_hash": "6a3d3a49b2e5998ed5c222ef523e7cb2ad47025d3f4494f24eb58006c65b62dc",
+  "source_hash": "a23d130bb43e9c86d17358a233139bceba5ff864eb79ebfa763f13d0f484669c",
   "files": [
+    ".agents/agents/implementor.md",
+    ".agents/agents/researcher.md",
+    ".agents/agents/reviewer.md",
+    ".agents/hooks.json",
+    ".agents/mcp_config.json",
     ".claude/agents/implementor.md",
     ".claude/agents/researcher.md",
     ".claude/agents/reviewer.md",

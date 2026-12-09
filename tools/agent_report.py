@@ -20,7 +20,7 @@ RESEARCH = "docs/research/**"
 
 def agents():
     """The names of the agent definitions of the setup."""
-    return {path.stem for path in (ROOT / ".agents" / "agents").glob("*.md")}
+    return {path.stem for path in (ROOT / ".agents" / "source" / "agents").glob("*.md")}
 
 
 def temporary_only(meta):
@@ -32,8 +32,8 @@ def temporary_only(meta):
 
 def temporary_agents():
     """The names of the agent definitions that write only in the temporary folders."""
-    folder = ROOT / ".agents" / "agents"
-    return {path.stem for path in folder.glob("*.md") if temporary_only(read_meta(read(path), f".agents/agents/{path.name}"))}
+    folder = ROOT / ".agents" / "source" / "agents"
+    return {path.stem for path in folder.glob("*.md") if temporary_only(read_meta(read(path), f".agents/source/agents/{path.name}"))}
 
 
 def active_runs(root, builds=None):

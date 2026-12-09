@@ -64,6 +64,7 @@ def run(args):
         step(output.strip().splitlines()[-1])
     step("Codex: trust this project, then approve the hooks in /hooks")
     step("Kilo: keep the Claude Code compatibility off")
+    step("Antigravity: open this folder as the workspace, then check the hooks in /hooks")
     step("done. Run the project-init skill when tools/project.toml does not exist")
 
 

@@ -222,10 +222,10 @@ def bash_refusal(agent, command):
     outside = outside_paths(command)
     if outside:
         return f"The agent {agent} works only inside the repository: {', '.join(outside)}"
-    path = ROOT / ".agents" / "agents" / f"{agent}.md"
+    path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
     if not path.exists():
         return None
-    return allowed_refusal(agent, read_meta(read(path), f".agents/agents/{agent}.md"), command)
+    return allowed_refusal(agent, read_meta(read(path), f".agents/source/agents/{agent}.md"), command)
 
 
 # (title, agent or None for the main session, command, refused for `prompt` and for `agent`)
@@ -304,10 +304,10 @@ def run(args):
         code, paths = split_hook("agent_guard", args, data)
         if code:
             return code
-    path = ROOT / ".agents" / "agents" / f"{agent}.md"
+    path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
     if not path.exists():
         return 0
-    meta = read_meta(read(path), f".agents/agents/{agent}.md")
+    meta = read_meta(read(path), f".agents/source/agents/{agent}.md")
     if tool_type == "bash":
         refusal = allowed_refusal(agent, meta, command)
         if refusal:

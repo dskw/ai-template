@@ -23,8 +23,8 @@ from tools._lib import (
     write,
 )
 
-SCOPE = ["docs/**/*.md", "AGENTS.md", ".agents/**/*.md", "CHANGELOG.md"]
-AGNOSTIC = [".agents/skills/**", ".agents/agents/**"]
+SCOPE = ["docs/**/*.md", "AGENTS.md", ".agents/skills/**/*.md", ".agents/source/**/*.md", ".agents/cases/**/*.md", "CHANGELOG.md"]
+AGNOSTIC = [".agents/skills/**", ".agents/source/agents/**"]
 CONTENT = [
     (re.compile(r"\bM\d{3}(?:-P\d{3})?\b"), "a milestone or plan id"),
     (re.compile(r"\b[BN]\d{2}\b"), "a bug or problem id"),

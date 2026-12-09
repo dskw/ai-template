@@ -40,7 +40,9 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /CLAUDE.md, /.claude/, /.codex/, /.kilo/       (generated provider files)
 /.mcp.json, /kilo.jsonc                        (generated provider files)
 /.agents/skills/[NAME]/SKILL.md                (skills, the source for every provider)
-/.agents/agents/[NAME].md                      (agent definitions)
+/.agents/source/agents/[NAME].md               (agent definitions)
+/.agents/agents/, /.agents/hooks.json          (generated provider files)
+/.agents/mcp_config.json                       (generated provider files)
 /.agents/cases/[NAME].md                       (rare agent procedures that load on demand)
 /.agents/hooks.yaml                            (hook definitions)
 /.agents/mcp.yaml                              (approved MCP servers)
@@ -797,6 +799,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `pre_write`, `post_write` | Hook entries that block a protected write and check a changed file. |
 | `timing` | Hook entries that log the duration of each tool call, and their report. |
 | `agent_guard` | Hook entry that checks a call of an agent against `bash_allow` and `edit_allow`. |
+| `antigravity_hook` | Hook entry of Antigravity that maps its hook input and its answer for a hook tool. |
 | `project` | Validates and commits the bindings, and prints the path of the dependency sources. |
 | `progress` | Writes `PROGRESS.md`, the features, the bugs and the goal, and prints the status and the overview. |
 | `milestone_create` | Writes, commits, opens and removes a milestone draft. |

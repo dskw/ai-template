@@ -49,7 +49,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `review-pattern`: adds, changes or removes a failure pattern of the review rules. `plan-close` calls it for a tuning change.
 
 ## Agents
-Each agent of `.agents/agents/` follows this section. The main session skips it.
+Each agent of `.agents/source/agents/` follows this section. The main session skips it.
 - Worktree check: run `git rev-parse --show-toplevel` and compare it with the worktree or the repository that the task names.
 - When they differ and the task names a worktree, use the absolute paths of that worktree. Run git as `git -C <worktree>`, each other command as `cd <worktree> && <command>`.
 - When they differ and the task names no worktree, stop and report both paths.
