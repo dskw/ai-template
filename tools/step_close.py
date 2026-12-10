@@ -152,12 +152,34 @@ def review(step_id):
     if count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
         fail(DOCUMENT_FIXES)
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
+    if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
+        fail(error)
+    before = problems.path.read_bytes()
     problems.record("step reviewed", step_id)
     problems.save()
-    commit(subject, step_commit_paths(plan, step_id, [problems.path]))
+    try:
+        commit(subject, step_commit_paths(plan, step_id, [problems.path]))
+    except SystemExit:
+        # a failed commit leaves no half record: the next review start would count it as a held round
+        problems.path.write_bytes(before)
+        raise
     print(f"review round {count + 1} of step {step_id}")
     scope = security.scope(base) if count == 0 else None
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
+
+
+def missing_evidence_error(plan, step_id, verification):
+    """The error of a review start without the evidence file of the step, or None. The review start commits that file
+    with its record, so it checks the file before the write of the record."""
+    if test.evidence_path(plan, step_id).is_file():
+        return None
+    return f"the evidence file of {step_id} is missing: run python -m tools.test \"{verification}\" --step {step_id}"
+
+
+def needs_failing_run(plan, step):
+    """Whether the gate asks a step for a failing run before a passing run: the step of a bug shows that its test caught
+    the bug. A research step has no such test, and the gate checks its research file instead."""
+    return plan["field"] == "bugs" and step in plan["steps"] and step["Verification"] != RESEARCH_CHECK
 
 
 def code_folders(project=None):
@@ -486,8 +508,7 @@ def close(step_id, answer, by=None):
             errors.append(f"the tests {' '.join(names)} fail:\n{output}")
     if not test.evidence_path(plan, step_id).is_file():
         errors.append("the evidence file is missing")
-    # the step of a bug shows that its test caught the bug: a failing run before a passing run
-    if plan["field"] == "bugs" and step in plan["steps"] and (error := test.failing_run_error(plan, step_id, kind, name)):
+    if needs_failing_run(plan, step) and (error := test.failing_run_error(plan, step_id, kind, name)):
         errors.append(error)
     code, output = tool("check")
     if code != 0:
@@ -1118,7 +1139,26 @@ def commit_cases():
     for name, wanted in (("docs/plans/M001-P001-sample/evidence/S01-test.txt", True), ("docs/plans/M001-P001-sample/evidence/N01.txt", False)):
         if glob_match(name, STEP_EVIDENCE) != wanted:
             errors.append(f"the clean check of {name}: {not wanted}")
-    return errors, 4
+    with tempfile.TemporaryDirectory() as folder:
+        sample = {"dir": Path(folder)}
+        found = missing_evidence_error(sample, "S01", RESEARCH_CHECK)
+        if not found or f'"{RESEARCH_CHECK}" --step S01' not in found:
+            errors.append(f"a review start without the evidence file: {found}")
+        path = test.evidence_path(sample, "S01")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("run", encoding="utf-8")
+        if missing_evidence_error(sample, "S01", RESEARCH_CHECK):
+            errors.append("a review start with the evidence file is refused")
+    diagnosis, fix = {"Verification": RESEARCH_CHECK}, {"Verification": "TEST sample passes"}
+    bugs = {"field": "bugs", "steps": [diagnosis, fix]}
+    for name, plan, step, wanted in (
+        ("the diagnosis of a plan of bugs", bugs, diagnosis, False),
+        ("a test step of a plan of bugs", bugs, fix, True),
+        ("a test step of a feature plan", {"field": "features", "steps": [fix]}, fix, False),
+    ):
+        if needs_failing_run(plan, step) != wanted:
+            errors.append(f"the failing run of {name}: {not wanted}")
+    return errors, 9
 
 
 SAMPLE_BLOCK = """Severity: {severity}

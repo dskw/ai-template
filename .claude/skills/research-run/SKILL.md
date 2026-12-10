@@ -19,7 +19,7 @@ The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research 
 
 ## Research step of a plan
 1. The question is the text of the step. Run the procedure in the worktree of the plan after `python -m tools.step_close start <step>`. In the diagnosis of a fix plan, the task of the researcher names the evidence file of each bug that the step text names.
-2. The document review of step 6 is the review of the step. Run `python -m tools.step_close review <step>` before it. Import its problems file as `review-step` does.
+2. The document review of step 6 is the review of the step. Before it, run `python -m tools.test "COMMAND research_check passes" --step <step>` for the evidence of the step, then `python -m tools.step_close review <step>`. Import its problems file as `review-step` does.
 3. After the researcher fixed the problems of a round, run `python -m tools.research finish <step>`. It commits the research file and answers each open problem of the step with that commit.
 4. After the commit, compare the recommendation with each open step of the same feature.
 5. When a step no longer fits, check the new step text with `python -m tools.docs_lint text "<text>" --kind step`. Show the user the old and the new step text. Ask in the chat and wait for the answer; a request for a change is not its approval. After the approval, run `python -m tools.step_close set-text <step> "<text>" --answer yes` alone.
