@@ -91,7 +91,6 @@ TOOL_OWNED = [
     "docs/milestones/evidence/**",
     "docs/IDEAS.md",
     "docs/ARCHITECTURE.md",
-    "docs/setup-sizes.md",
 ]
 # the tool that writes each file of a tool, for the message of a refused work tree
 WRITERS = [
@@ -102,7 +101,6 @@ WRITERS = [
     ("docs/milestones/evidence/**", "python -m tools.progress add-bug"),
     ("docs/IDEAS.md", "python -m tools.ideas"),
     ("docs/ARCHITECTURE.md", "python -m tools.architecture"),
-    ("docs/setup-sizes.md", "python -m tools.check sizes --record"),
     ("docs/milestones/**", "python -m tools.progress or a milestone tool"),
     ("docs/MEMORY.md", "python -m tools.memory_index"),
     ("docs/wiki/index.html", "python -m tools.build_wiki_bundle"),

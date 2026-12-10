@@ -59,7 +59,6 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/PROJECT_RULES.md                         (rules and review patterns of the project)
 /docs/ai-setup-adjustments.md                  (findings about the AI setup and the instructions to apply them)
 /docs/ARCHITECTURE.md                          (layers and structural dependencies of the project, written by tools.architecture)
-/docs/setup-sizes.md                           (size records of the setup, written by tools.check sizes --record)
 /docs/MEMORY.md                                (memory index, generated)
 /docs/LICENSES.md                              (outside items with a license outside the free list)
 /docs/IDEAS.md                                 (ideas for later milestones)
@@ -785,7 +784,7 @@ Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000
 | D2605 | A fact about the project lives in `docs/design/`, `tools/project.toml`, a memory or a conventions file. The skill names that place. A skill names no mode, tool or argument of the project. |
 | D2606 | An agent prompt states the role, the input, the procedure and the output. It does not prescribe a decision that the agent can make. |
 | D2607 | `AGENTS.md` holds the sections Project, Conventions, Status, Skills, Agents, Memory and Language. A rule longer than one line moves to a conventions file. |
-| D2608 | A setup file has no size limit. `python -m tools.check sizes` prints the bytes of each conventions file, skill and agent definition, the sum per group and each difference against the last record of `docs/setup-sizes.md`. `--record <label>` adds a record. |
+| D2608 | A setup file has no size limit. `python -m tools.check sizes` prints the bytes of each conventions file, skill and agent definition, and the sum per group. `--since <commit>` prints each item whose bytes differ from that commit, for the body of the commit of a setup change. |
 
 ## Tools
 Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m <project_tools>.<name>`. Each tool prints its usage on a call with wrong arguments. The usage names the selftest of a tool.

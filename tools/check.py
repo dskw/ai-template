@@ -175,11 +175,6 @@ def markdown_only():
     return bool(names) and all(name.endswith(".md") for name in names)
 
 
-SIZES_FILE = ROOT / "docs" / "setup-sizes.md"
-SIZES_NAME = "docs/setup-sizes.md"
-SIZES_HEAD = """# Setup sizes
-Written by `python -m tools.check sizes --record <label>`. Each record holds the date, a label and the bytes of each conventions file, skill and agent definition, and the sum per group.
-"""
 SIZE_GROUPS = [
     ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/ARCHITECTURE.md", "AGENTS.md"]),
     ("skills", [".agents/skills/**"]),
@@ -224,59 +219,40 @@ def commit_sizes(ref):
     return sizes
 
 
-def last_record(text):
-    """The label and the bytes per item of the last record of the record file text."""
-    sections = text.split("\n## ")[1:]
-    if not sections:
-        return None, {}
-    lines = sections[-1].splitlines()
-    items = {}
-    for line in lines[1:]:
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) == 2 and cells[1].isdigit():
-            items[cells[0]] = int(cells[1])
-    return lines[0], items
-
-
-def size_lines(items, previous):
-    """One line per item with its difference against the previous record, and one line per item that is gone."""
+def size_lines(items, previous, changed_only=False):
+    """One line per item with its difference against `previous`, and one line per item that is gone. `changed_only`
+    leaves out each item whose bytes stay the same."""
     lines = []
     for name, size in items.items():
         if name not in previous:
             change = " (new)" if previous else ""
         else:
             delta = size - previous[name]
+            if changed_only and not delta:
+                continue
             share = f", {delta / previous[name]:+.1%}" if previous[name] else ""
             change = f" ({delta:+d}{share})" if delta else ""
         lines.append(f"{name}: {size} bytes{change}")
     return lines + [f"{name}: gone" for name in previous if name not in items]
 
 
-def record_text(text, label, items, day):
-    rows = "\n".join(f"| {name} | {size} |" for name, size in items.items())
-    return (text or SIZES_HEAD).rstrip("\n") + f"\n\n## {day} {label}\n| Item | Bytes |\n|---|---|\n{rows}\n"
-
-
 def print_sizes(args):
-    """Prints the sizes of the setup and each difference against the last record. `--record <label>` adds a record,
-    `--ref <commit>` takes the sizes of a commit, `--message <text>` names the commit of the record."""
+    """Prints the bytes of each setup item. `--since <commit>` prints only the items whose bytes differ from that
+    commit, for the body of the commit of a setup change. `--ref <commit>` takes the sizes of a commit, not the work
+    tree."""
     options = {}
     while args:
-        if args[0] not in ("--record", "--ref", "--message") or len(args) < 2:
-            raise Fail("usage: python -m tools.check sizes [--record <label>] [--ref <commit>] [--message <text>]")
+        if args[0] not in ("--since", "--ref") or len(args) < 2:
+            raise Fail("usage: python -m tools.check sizes [--since <commit>] [--ref <commit>]")
         options[args[0]] = args[1]
         args = args[2:]
     items = size_items(commit_sizes(options["--ref"]) if "--ref" in options else work_tree_sizes())
-    text = read(SIZES_FILE) if SIZES_FILE.is_file() else ""
-    label, previous = last_record(text)
-    if label:
-        print(f"difference against the record {label}")
-    print("\n".join(size_lines(items, previous)))
-    if "--record" in options:
-        write(SIZES_FILE, record_text(text, options["--record"], items, today()))
-        tool_git("add", "--", SIZES_NAME)
-        tool_git("commit", "-m", options.get("--message", f"Setup sizes recorded: {options['--record']}"))
-        print(f"recorded {options['--record']} in {SIZES_NAME}")
+    if "--since" not in options:
+        print("\n".join(size_lines(items, {})))
+        return
+    lines = size_lines(items, size_items(commit_sizes(options["--since"])), changed_only=True)
+    print(f"Setup sizes since {options['--since']}:")
+    print("\n".join(lines) if lines else "no size change")
 
 
 def selftest():
@@ -285,15 +261,16 @@ def selftest():
         raise Fail(f"check selftest failed: the size groups are {groups}")
     sizes = {"docs/A_CONVENTIONS.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/source/agents/r.md": 4}
     items = size_items(sizes)
-    text = record_text("", "first", items, "2026-01-01")
-    label, previous = last_record(record_text(text, "second", {**items, ".agents/source/agents/r.md": 3}, "2026-01-02"))
-    grown = size_lines({**items, ".agents/skills/a": 9}, previous)
+    previous = {**items, ".agents/source/agents/r.md": 3, "gone.md": 1}
+    del previous[".agents/skills/a"]
+    changed = size_lines(items, previous, changed_only=True)
     cases = [
         ("the items of a skill folder and the groups", items[".agents/skills/a"] == 7 and items["group conventions"] == 900000),
-        ("the last record is read", label == "2026-01-02 second" and previous[".agents/source/agents/r.md"] == 3),
-        ("a grown file shows its difference", ".agents/skills/a: 9 bytes (+2, +28.6%)" in grown and ".agents/source/agents/r.md: 4 bytes (+1, +33.3%)" in grown),
-        ("a large file prints a line and fails nothing", "docs/A_CONVENTIONS.md: 900000 bytes" in grown),
-        ("a gone item", "gone.md: gone" in size_lines(items, {**previous, "gone.md": 1})),
+        ("a grown item shows its difference", ".agents/source/agents/r.md: 4 bytes (+1, +33.3%)" in changed),
+        ("a new item", ".agents/skills/a: 7 bytes (new)" in changed),
+        ("a gone item", "gone.md: gone" in changed),
+        ("an unchanged item prints no line", not any(line.startswith("docs/A_CONVENTIONS.md") for line in changed)),
+        ("a large file prints a line and fails nothing", "docs/A_CONVENTIONS.md: 900000 bytes" in size_lines(items, {})),
     ]
     failures = [title for title, passed in cases if not passed]
     if failures:
