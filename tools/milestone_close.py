@@ -2,7 +2,7 @@ import datetime
 import os
 import shutil
 
-from tools import licenses, milestone_create, progress, test
+from tools import licenses, milestone_create, progress, security, test
 from tools._lib import (
     CHANGELOG,
     LOG_FOLDER,
@@ -127,6 +127,7 @@ def gate(milestone, migrate):
         errors.append("open bugs: " + " ".join(row["ID"] for row in milestone["bugs"]))
     errors += progress.check_errors()
     errors += licenses.errors()
+    errors += security.audit_errors(security.project_binding())
     if errors:
         fail("milestone gate:\n" + "\n".join(errors))
     for row in milestone["features"]:
@@ -259,6 +260,9 @@ def merge():
         fail("the merge has files with a conflict, resolve them and run git add")
     message = summary(name)
     if conflicts_file.exists():
+        errors = security.audit_errors(security.project_binding())
+        if errors:
+            fail("\n".join(errors))
         for check in ("check", "test"):
             code, output = tool(check)
             if code != 0:

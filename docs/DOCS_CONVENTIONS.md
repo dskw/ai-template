@@ -60,7 +60,7 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /tools/setup.lock                             (the template revision of an installation)
 /docs/ARCHITECTURE.md                          (layers and structural dependencies of the project, written by tools.architecture)
 /docs/MEMORY.md                                (memory index, generated)
-/docs/LICENSES.md                              (outside items with a license outside the free list)
+/docs/LICENSES.md                              (outside items, their terms and their source)
 /docs/IDEAS.md                                 (ideas for later milestones)
 /docs/memories/MEM-[NAME].md                   (one memory per file)
 /docs/design/                                  (design documents of the user)
@@ -678,20 +678,21 @@ version: 1.12.0
 | D1805 | `python -m tools.ideas edit` writes the new text of an idea. The id, the time and the source stay. |
 
 ## Licenses file
-`docs/LICENSES.md` lists each outside item of the project whose license is not on the free list of `tools/project.toml`.
+`docs/LICENSES.md` records sources, versions and terms. See `tools/LICENSES.md` for the inventory format and notice checks.
+The tool accepts older six-column files and reports unknown scope, use and payment.
 
 ```
-| Item | Source | License | Author | Attribution | Condition |
-|---|---|---|---|---|---|
-| map-tiles | https://example.org/map-tiles | CC-BY-4.0 | Example Maps | Map data by Example Maps | |
+| Item | Source | License | Author | Attribution | Condition | Version | Scope | Use | Paid |
+|---|---|---|---|---|---|---|---|---|---|
+| map-tiles | https://example.org/map-tiles | CC-BY-4.0 | Example Maps | Map data by Example Maps | | 1 | game | commercial | no |
 ```
 
 | ID | Rule |
 |---|---|
 | D1900 | An outside item is a library, an asset or a code pattern that the project did not make. `Item` is its name in the manifest, or its path. |
-| D1901 | A row exists only for an item with a license outside the free list: an attribution, a copyleft, a paid license or another condition. |
+| D1901 | Record each item outside the free list and each asset in the configured globs. Record other items with credits or conditions too. |
 | D1902 | `Attribution` holds the text that the license asks for. `Condition` holds each other condition of the license or of the terms. |
-| D1903 | An asset that the project builds itself needs no row. Each source of its data needs a license check: a generator model, a texture, a font or a reference image. |
+| D1903 | Check each generator, model and input where the generation runs. Record the terms that apply to the output in the project that ships it. |
 | D1904 | The terms of a model or a tool can set a condition beyond the license name. An example is a free license that ends above a limit of revenue or users. A source with such a condition counts as outside the free list. Its row holds the condition. |
 | D1905 | `python -m tools.licenses` reads the license of each dependency of the manifests. It lists each dependency with a license outside the free list that has no row. |
 | D1906 | The plan gate and the milestone gate run the license tool. An item that it lists gets its row, or the user removes the item. |

@@ -652,7 +652,7 @@ def gate(plan, milestone, problems):
     errors += [f"memory lint: {error}" for error in memory_lint.errors(strict=True)]
     errors += progress.check_errors()
     errors += licenses.errors()
-    errors += security.audit_errors(security.project_binding(), git("diff", "--name-only", f"{base}^", base).splitlines())
+    errors += security.audit_errors(security.project_binding(), security.changed_paths(f"{base}^", base))
     if errors:
         fail("plan gate:\n" + "\n".join(errors))
     # the tests of the plan passed on this tree at the merge, and no source or test file changed since
