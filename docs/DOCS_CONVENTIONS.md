@@ -302,7 +302,7 @@ closed:
 | D610 | `python -m tools.plan_close` writes `done`: the ids whose acceptance check passed at plan close. |
 | D611 | The archive holds files with content only. `plan_close` removes the empty plan files. |
 | D612 | A step names the feature id or the bug id that it serves. |
-| D613 | A step text has max 40 words. The verification is one check in the form of an acceptance. |
+| D613 | A step text has at most 40 words and each sentence has at most 25 words. The verification is one check in the form of an acceptance. |
 | D614 | The verification passes after that step alone. Cut a step as one increment that the user can see. |
 | D615 | In a fix plan each bug has one step. The verification is the acceptance of the bug. |
 | D616 | A fix plan with a bug without a cause starts with a diagnosis. It is a research step with the question `What causes these bugs, and which bugs share a cause?`. Its step text and the task of its agent name the evidence file of each bug. The diagnosis names per bug the cause and the section of the design or of a research that the fix follows. The session then writes the fix steps with `set-text` and the user key. |

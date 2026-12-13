@@ -253,13 +253,16 @@ def text_errors(text, kind):
     of them keeps the limit."""
     low, high = TEXT_LIMITS[kind]
     errors = []
-    parts = [part for part in SENTENCE_END.split(text.strip()) if part] if kind == "sentence" else [text]
-    for part in parts or [""]:
-        count = words(part)
-        if not low <= count <= high:
-            label = f"the sentence '{part}'" if kind == "sentence" else f"the {kind} text"
-            errors.append(f"{label} has {count} words, the limit is {low} to {high}")
-    if "\n" in text.strip() or "|" in text:
+    count = words(text)
+    if kind != "sentence" and not low <= count <= high:
+        errors.append(f"the {kind} text has {count} words, the limit is {low} to {high}")
+    if kind in ("sentence", "step") and not errors:
+        low, high = TEXT_LIMITS["sentence"]
+        for part in SENTENCE_END.split(text.strip()):
+            count = words(part)
+            if not low <= count <= high:
+                errors.append(f"the sentence '{part}' has {count} words, the limit is {low} to {high}")
+    if "|" in text or "\n" in text.strip() or (kind == "step" and re.search(r"[\x00-\x08\x0a-\x1f\x7f]", text)):
         errors.append(f"the {kind} text must be one line without '|'")
     found = "".join(sorted({char for char in text if not char.isascii()}))
     if found:

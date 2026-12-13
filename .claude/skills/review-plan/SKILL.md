@@ -27,7 +27,7 @@ Include all deferrals in the full plan review under Risk in `docs/REVIEW.md`. Th
 
 ## Fix step
 1. Find the step that the location of the problem belongs to.
-2. Run `python -m tools.step_close add-fix <problem> <step>`.
+2. Run `python -m tools.step_close add-fix <problem> <step>`. If a sentence exceeds 25 words, split it without changing the fix. Run `python -m tools.step_close rewrite-problem <problem> Fix "<text>"` and retry `add-fix` before considering a block.
 3. Run `step-run` for the fix step.
 4. Start again at step 1 of the procedure.
 5. When the tool refuses the fix step, or the fix step has the state `blocked`, follow the section Blocked plan.

@@ -14,9 +14,9 @@ from tools._lib import (
     PROBLEM_HEADER,
     RESEARCH_CHECK,
     STEP_HEADER,
-    TEXT_LIMITS,
     Fail,
     active_plans,
+    all_steps,
     commit,
     dependency_errors,
     fail,
@@ -35,6 +35,7 @@ from tools._lib import (
     require_main,
     save_plan,
     table_lines,
+    text_errors,
     words,
     write,
     write_table,
@@ -154,15 +155,14 @@ def validate(plan, milestone, running=False):
         errors.append(f"{name}: the Steps table is empty")
     if plan["fixes"] and not running:
         errors.append(f"{name}: the Fix steps table must be empty")
+    for step in all_steps(plan):
+        errors += [f"{name}: {step['Step']}: {error}" for error in text_errors(step["Text"], "step")]
     acceptance = {row["ID"]: row["Acceptance"] for row in milestone["bugs"]}
     for number, step in enumerate(plan["steps"], 1):
         if step["Step"] != f"S{number:02d}":
             errors.append(f"{name}: step row {number} must have the id S{number:02d}")
         if step["Feature"] not in plan["ids"]:
             errors.append(f"{name}: {step['Step']}: {step['Feature']} is not in the field '{plan['field']}'")
-        low, high = TEXT_LIMITS["step"]
-        if not low <= words(step["Text"]) <= high:
-            errors.append(f"{name}: {step['Step']}: the step text must have {low} to {high} words")
         if not parse_check(step["Verification"]):
             errors.append(f"{name}: {step['Step']}: the verification must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
         elif plan["field"] == "bugs" and (step["Feature"] in acceptance or not running) and step["Verification"] not in (acceptance.get(step["Feature"]), RESEARCH_CHECK):
@@ -297,6 +297,7 @@ def selftest():
         ("three outputs without the data model step", ("Add the first output", *rows), ["alpha", "beta", "gamma"], MODEL_STEP),
         ("three outputs with the data model step last", (*rows, model), ["alpha", "beta", "gamma"], MODEL_STEP),
         ("one output without the data model step", ("Add the first output",), ["alpha"], None),
+        ("a long step sentence", (docs_lint.sample_text(26),), [], "sentence"),
         ("no outputs field", ("Add the first output",), [], None),
         ("an output of two words", (model,), ["alpha beta", "gamma"], "one word"),
     ):
@@ -341,7 +342,7 @@ def selftest():
         case.unlink(missing_ok=True)
     if errors:
         fail("plan_create selftest failed:\n" + "\n".join(errors))
-    print("plan_create selftest passed: 14 checks")
+    print("plan_create selftest passed: 15 checks")
 
 
 def run(args):

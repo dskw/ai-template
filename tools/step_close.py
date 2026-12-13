@@ -69,8 +69,10 @@ from tools._lib import (
     save_plan,
     settled,
     take_option,
+    text_errors,
     today,
     tool,
+    tool_git,
     unclean,
     user_reason,
     words,
@@ -356,11 +358,10 @@ def last_record(problems, step_id):
 
 
 def step_text(text):
-    text = " ".join(text.split())
-    low, high = TEXT_LIMITS["step"]
-    if not low <= words(text) <= high or "|" in text:
-        fail(f"the step text must have {low} to {high} words and no '|'")
-    return text
+    errors = text_errors(text, "step")
+    if errors:
+        fail("\n".join(errors))
+    return " ".join(text.split())
 
 
 def set_text(step_id, text, answer):
@@ -374,13 +375,25 @@ def set_text(step_id, text, answer):
     old = step["Text"]
     if not ask(f"Change the text of {step_id} from '{old}' to '{text}': did the user approve it?", answer):
         fail("the user did not approve the new text")
+    if old == text:
+        if git("status", "--porcelain", "--", rel(plan["path"]), problems.rel):
+            fail("uncommitted step edit: compare the plan and problem record with HEAD before retrying")
+        print(f"step {step_id} already has the new text")
+        return
     step["Text"] = text
     heading, header, rows = ("Fix steps", FIX_HEADER, plan["fixes"]) if step in plan["fixes"] else ("Steps", STEP_HEADER, plan["steps"])
-    plan["text"] = write_table(plan["text"], heading, header, rows, plan["rel"])
-    save_plan(plan)
+    updated = write_table(plan["text"], heading, header, rows, plan["rel"])
     problems.record("text changed", step_id, "old:", old, "new:", text)
-    problems.save()
-    commit(f"Step changed: {plan['id']} {step_id}", [plan["dir"]])
+    before = {path: path.read_bytes() for path in (plan["path"], problems.path)}
+    try:
+        write(plan["path"], updated)
+        problems.save()
+        tool_git("commit", "--only", "-m", f"Step changed: {plan['id']} {step_id}", "--", rel(plan["path"]), problems.rel)
+    except (Fail, OSError):
+        for path, data in before.items():
+            if not path.exists() or path.read_bytes() != data:
+                write_bytes(path, data)
+        raise
     print(f"step {step_id} has the new text")
 
 
@@ -636,12 +649,10 @@ def add_fix(problem_id, step_id):
     problem = rows[0]
     if any(row["Rule"] == problem["Rule"] and row["Answer"].startswith("fix ") for row in problems.rows):
         fail(f"the rule {problem['Rule']} has a fix step in this plan close: run python -m tools.plan_close block")
-    low, high = TEXT_LIMITS["problem-cell"]
-    if not low <= words(problem["Fix"]) <= high:
-        fail(f"the Fix cell of {problem_id} must have {low} to {high} words")
+    text = step_text(problem["Fix"])
     fix_id = next_id("S", [step["Step"] for step in all_steps(plan)]) + "-fix"
     plan["fixes"].append(
-        {"Step": fix_id, "Feature": origin["Feature"], "Problem": problem_id, "Text": problem["Fix"], "Verification": origin["Verification"]}
+        {"Step": fix_id, "Feature": origin["Feature"], "Problem": problem_id, "Text": text, "Verification": origin["Verification"]}
     )
     plan["progress"].append({"Step": fix_id, "Feature": origin["Feature"], "State": "open", "Evidence": "", "Round": ""})
     plan["meta"]["status"] = "in progress"

@@ -5,12 +5,14 @@ import time
 from tools._lib import (
     DRAFT_ONLY,
     GENERATED,
+    PARK_BRANCH,
     ROOT,
     SHARED,
     TOOL_OWNED,
     Fail,
     any_match,
     common_dir,
+    git,
     hook_input,
     in_worktree,
     lifted_files,
@@ -35,7 +37,7 @@ def outside_allowed(name):
     return any(path.startswith(os.path.normcase(os.path.abspath(root)) + os.sep) for root in roots)
 
 
-def block_reason(name, kind, lifted=()):
+def block_reason(name, kind, lifted=(), reviewer=False):
     """The refusal of a write, or None. `lifted` holds the files of an approved edit: they take a write until the next
     commit."""
     if outside(name):
@@ -43,6 +45,10 @@ def block_reason(name, kind, lifted=()):
     if any_match(name, GENERATED):
         return GENERATED_MESSAGE
     if any_match(name, SHARED) and in_worktree():
+        if (reviewer and kind == "write" and name.startswith("docs/milestones/tmp/")
+                and (ROOT / name).resolve().is_relative_to(ROOT / "docs/milestones/tmp")
+                and not git("branch", "--show-current").startswith(("plan/", f"{PARK_BRANCH}/"))):
+            return None
         return f"Shared file of the milestone. Write it in the main repository: {main_root()}"
     if name in lifted and kind == "write":
         return None
@@ -94,8 +100,9 @@ def run(args):
     data = {} if args else hook_input()
     code, paths = split_hook("pre_write", [], data, args)
     lifted = lifted_files()[1] if any(any_match(name, TOOL_OWNED + DRAFT_ONLY) for name, _ in paths) else []
+    reviewer = data.get("agent_type") == "reviewer" and bool(data.get("agent_id"))
     for name, kind in paths:
-        reason = block_reason(name, kind, lifted) or (None if outside(name) else agent_reason(data))
+        reason = block_reason(name, kind, lifted, reviewer) or (None if outside(name) else agent_reason(data))
         if reason:
             print(f"{name}: {reason}", file=sys.stderr)
             code = 2

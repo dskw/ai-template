@@ -370,6 +370,8 @@ def sync():
     if merging():
         if git("diff", "--name-only", "--diff-filter=U"):
             fail("the merge has files with a conflict, resolve them and run git add")
+        if unstaged := git("diff", "--name-only"):
+            fail(f"The merge has unstaged changes in:\n{unstaged}\nCheck the changes and stage the intended resolution before running sync again.")
         withdraw(plan)
         tool_git("commit", "-m", f"Plan synced with conflicts: {plan['id']}")
         print(f"Plan synced with conflicts: {plan['id']}. The plan needs a plan review of this state")

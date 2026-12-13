@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -35,7 +36,7 @@ lint = ""
 
 def recovery_cases():
     errors, count = [], 0
-    for mode in ("full", "default", "boundary", "stale", "revert", "deferred"):
+    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text"):
         found, extra = review_cases(mode)
         errors += found
         count += extra
@@ -64,8 +65,8 @@ def review_cases(mode):
             if any(value not in output for value in wanted):
                 errors.append(f"expected {wanted}, got {output}")
 
-        def tool(name, *args, refused="", cwd=tree):
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace")
+        def tool(name, *args, refused="", cwd=tree, data=None):
+            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, input=json.dumps(data) if data else None, capture_output=True, encoding="utf-8", errors="replace")
             output = result.stdout + result.stderr
             if (refused and (not result.returncode or refused not in output)) or (not refused and result.returncode):
                 fail(f"{name} {args}, expected {refused or 'success'}, got {output}")
@@ -98,7 +99,12 @@ def review_cases(mode):
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))
         write(root / plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
         guide = "docs/guide/routes.md"
-        if mode != "full":
+        if mode == "guards":
+            source = ".agents/source/agents/reviewer.md"
+            write(root / source, read(ROOT / source))
+            write(root / ".gitignore", read(ROOT / ".gitignore"))
+            write(root / plan / "plan.md", read(root / plan / "plan.md").replace("type: feature", "type: fix").replace("features: [F01]", "bugs: [B01]").replace("S01 | F01", "S01 | B01"))
+        elif mode != "full":
             write(root / guide, "# Route\nOpen the map.\n")
             binding = "" if mode == "default" else f'defer_text_reviews = ["{guide}"]\n'
             write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode == "boundary" else BINDINGS))
@@ -109,9 +115,76 @@ def review_cases(mode):
             command("git", "config", name, value, cwd=root)
         save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
+        if mode == "guards":
+            report = "docs/milestones/tmp/report.md"
+            reviewer = {"agent_type": "reviewer", "agent_id": "review", "tool_input": {"file_path": report}}
+            tool("pre_write", data=reviewer, refused="Shared file")
+            other = root / ".worktrees/inspection"
+            command("git", "worktree", "add", "-qb", "inspection", other, cwd=root)
+            tool("pre_write", cwd=other, data={**reviewer, "agent_type": "implementor"}, refused="Shared file")
+            tool("pre_write", cwd=other, data={**reviewer, "agent_id": ""}, refused="Shared file")
+            tool("pre_write", cwd=other, data={**reviewer, "tool_input": {"file_path": "docs/milestones/PROGRESS.md"}}, refused="Shared file")
+            tool("agent_guard", "edit", cwd=other, data=reviewer)
+            tool("pre_write", cwd=other, data=reviewer)
+            tool("pre_write", cwd=root, data=reviewer, refused="One agent writes in one worktree")
+            write(tree / "route.txt", "plan\n")
+            save("Plan change")
+            write(root / "route.txt", "milestone\n")
+            save("Milestone change", root)
+            tool("plan_close", "sync", refused="merge conflict in")
+            tool("plan_close", "sync", refused="files with a conflict")
+            write(tree / "route.txt", "first\n")
+            command("git", "add", "route.txt")
+            write(tree / "route.txt", "final\n")
+            write(tree / "AGENTS.md", "Updated\n")
+            before = command("git", "rev-parse", "HEAD", "MERGE_HEAD", f":{plan.as_posix()}/problems.md")
+            output = tool("plan_close", "sync", refused="unstaged")
+            if "route.txt" not in output or "AGENTS.md" not in output:
+                errors.append(f"missing unstaged paths: {output}")
+            if before != command("git", "rev-parse", "HEAD", "MERGE_HEAD", f":{plan.as_posix()}/problems.md") or "withdrawn" in read(tree / plan / "problems.md"):
+                errors.append("a blocked sync changed the merge or wrote a withdrawal")
+            command("git", "add", "route.txt", "AGENTS.md")
+            tool("plan_close", "sync")
+            if command("git", "show", "HEAD:route.txt") != "final" or "bug verified withdrawn B01" not in command("git", "show", f"HEAD:{plan.as_posix()}/problems.md"):
+                errors.append("the resumed sync missed the final resolution or withdrawal")
+            return errors, 12
         status("next step S01", "start S01 before implementation")
         progress = tree / plan / "progress.md"
         problems = tree / plan / "problems.md"
+        if mode == "set-text":
+            path = tree / plan / "plan.md"
+            files = [path, problems, progress, tree / guide]
+            for file in files:
+                write(file, read(file) + "\n")
+            command("git", "add", "--", *files)
+            for file in files:
+                write(file, read(file) + "\n")
+            before = [file.read_bytes() for file in files]
+            index = command("git", "ls-files", "--stage")
+            revision = command("git", "rev-parse", "HEAD")
+            hook = tree / ".no-hooks/pre-commit"
+            write(hook, "#!/bin/sh\necho 'refused by hook' >&2\nexit 1\n")
+            hook.chmod(0o755)
+            valid = "Use the route menu. Check the first waypoint."
+            for text, reason in (("word " * 26, "sentence"), ("word " * 20 + "end. " + "word " * 20, "41 words"), (valid, "refused by hook")):
+                tool("step_close", "set-text", "S01", text, "--answer", "yes", refused=reason)
+                if [file.read_bytes() for file in files] != before or command("git", "ls-files", "--stage") != index or command("git", "rev-parse", "HEAD") != revision:
+                    errors.append(f"{reason} changed a file, the index or HEAD")
+            hook.unlink()
+            write(path, read(path).replace("| Route |", f"| {valid} |"))
+            tool("step_close", "set-text", "S01", valid, "--answer", "yes", refused="uncommitted step edit")
+            path.write_bytes(before[0])
+            tool("step_close", "set-text", "S01", valid, "--answer", "yes")
+            changed = command("git", "rev-parse", "HEAD")
+            tool("step_close", "set-text", "S01", valid, "--answer", "yes")
+            if changed == revision or changed != command("git", "rev-parse", "HEAD") or read(problems).count("- text changed S01 ") != 1:
+                errors.append("the step text retry did not produce exactly one commit and one record")
+            if f"| {valid} |" not in read(path) or f"old: Route new: {valid}" not in read(problems):
+                errors.append("the step text change lost the text or the record")
+            staged = command("git", "diff", "--cached", "--name-only").splitlines()
+            if [file.read_bytes() for file in files[2:]] != before[2:] or set(staged) != {f"{plan.as_posix()}/progress.md", guide}:
+                errors.append("the step text change included unrelated changes")
+            return errors, 7
         base = command("git", "rev-parse", "--short=12", "HEAD")
         write(progress, read(progress).replace("open", "in progress"))
         write(problems, read(problems) + f"- step started S01 {base} 2026-01-01\n")
@@ -245,10 +318,12 @@ def review_cases(mode):
         write(progress, read(progress).replace("in progress", "complete"))
         status("uncommitted step S01: complete", "uncommitted step transition")
         save("Step closed: M001-P001 S01")
+        tool("step_close", "import-problems", "plan", "1", str(report), refused="no review round")
         tool("plan_close", "reviewed")
         revision = command("git", "rev-parse", "HEAD")
         status("no open step, run plan-close", "plan review round 1 started", "missing review verdict", "failed test names",
                "without opening another round", "python -m tools.test\n", 'python -m tools.test "COMMAND docs_lint passes"')
+        tool("step_close", "import-problems", "plan", "2", str(report), refused="no pending verdict")
         tool("plan_close", "review-passed", refused="missing review verdict")
         verdict("plan", "1", revision, "security")
         tool("plan_close", "review-passed", refused=f"{revision}: review")
@@ -292,4 +367,4 @@ def review_cases(mode):
         write(root / ".git/PLAN_MERGE", "M001-P001\n")
         if "interrupted plan merge" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
             errors.append("missing interrupted plan merge")
-    return errors, 54
+    return errors, 56

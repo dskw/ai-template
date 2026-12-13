@@ -82,7 +82,7 @@ def content_errors(name, text=None):
             if pattern.search(line):
                 errors.append(f"{name}:{number}: {label}. A skill or an agent definition holds no project content")
         for match in STATE_PATH.finditer(line):
-            if match.group(1) not in FIXED_NAMES and not re.search(r"[\[<*]", match.group(1)):
+            if match.group() != "docs/milestones/tmp" and match.group(1) not in FIXED_NAMES and not re.search(r"[\[<*]", match.group(1)):
                 errors.append(f"{name}:{number}: the path '{match.group(0)}' names a specific file or folder")
         for term in terms:
             if re.search(rf"\b{re.escape(term)}\b", line, re.I):
@@ -150,6 +150,8 @@ VALUE_CASES = [
     ("a design rule with its file", "The [concept](../../design/CONCEPT.md) sets a reach of 3 m.", 0),
 ]
 CONTENT_CASES = [
+    ("the milestone temporary folder", "Use `docs/milestones/tmp/`.", 0),
+    ("a custom milestone folder", "Use `docs/milestones/custom-tmp/`.", 1),
     ("a version number", "Use the version 1.2.3.", 1),
     ("the start version", "Use `0.0.0` unless the user names a version.", 0),
     ("a version in a code block", '```toml\nstart_version = "1.2.3"\n```', 0),
@@ -169,10 +171,17 @@ def text_cases():
     sentences passes as a sentence when each sentence keeps the limit."""
     cases = []
     for kind, (_, high) in TEXT_LIMITS.items():
+        if kind == "step":
+            continue
         cases.append((f"{kind} at the limit", kind, sample_text(high), 0))
         cases.append((f"{kind} over the limit", kind, sample_text(high + 1), 1))
     high = TEXT_LIMITS["sentence"][1]
     cases.append(("two sentences at the limit", "sentence", f"{sample_text(high)}. {sample_text(high)}.", 0))
+    cases.append(("a step at both limits", "step", f"{sample_text(25)}. {sample_text(15)}.", 0))
+    cases.append(("a step over the total limit", "step", f"{sample_text(25)}. {sample_text(16)}.", 1))
+    cases.append(("a step with a long sentence", "step", f"Check it! {sample_text(26)}.", 1))
+    cases.append(("a step with two lines", "step", "Save\nthen load", 1))
+    cases.append(("a non-ASCII step", "step", "Show \u00b1", 1))
     cases.append(("an empty step text", "step", "", 1))
     cases.append(("a step text with a pipe", "step", "Save the route | load it", 1))
     cases.append(("a record of 40 words", "problem-cell", sample_text(40), 0))
