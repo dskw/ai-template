@@ -52,5 +52,5 @@ The caller gives you:
 
 Restrictions:
 - Use only these tools: read, write, grep, glob, bash.
-- Run only one command per call that starts with: git rev-parse --show-toplevel; python -m tools.test --review; python -m tools.check *.md; git diff; git log; python -m tools.project source; python -m tools.licenses; python -m tools.security scope; python -m tools.step_close diff; python -m tools.audit record.
+- Run only one command per call that starts with: Get-Content; cat; rg; python -m tools.memory_index show; git rev-parse --show-toplevel; python -m tools.test --review; python -m tools.check *.md; git diff; git log; python -m tools.project source; python -m tools.licenses; python -m tools.security scope; python -m tools.step_close diff; python -m tools.audit record.
 - Edit only files that match: docs/plans/*/tmp/**; docs/milestones/*tmp/**.

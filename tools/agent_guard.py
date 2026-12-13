@@ -264,9 +264,23 @@ def selftest():
         for confirm, refused in wanted.items():
             if (answer_refusal(agent, command) is not None) != refused:
                 errors.append(f"{title}, confirm_step_close = {confirm}: refused {not refused}, expected {refused}")
+    meta = read_meta(read(ROOT / ".agents/source/agents/reviewer.md"), "reviewer.md")
+    commands = [
+        ("Get-Content docs/REVIEW.md", False),
+        ("cat docs/REVIEW.md", False),
+        ("rg --files", False),
+        ("python -m tools.memory_index show", False),
+        ("python -m tools.test", True),
+        ("python -m tools.setup", True),
+        ("Set-Content docs/REVIEW.md changed", True),
+        ("Get-Content docs/REVIEW.md; Remove-Item docs/REVIEW.md", True),
+    ]
+    for command, refused in commands:
+        if (allowed_refusal("reviewer", meta, command) is not None) != refused:
+            errors.append(f"reviewer command {command}: refused {not refused}, expected {refused}")
     if errors:
         fail("agent_guard selftest failed:\n" + "\n".join(errors))
-    print(f"agent_guard selftest passed: {len(ANSWER_CASES)} commands with both values of confirm_step_close")
+    print(f"agent_guard selftest passed: {len(ANSWER_CASES)} answer commands with both confirmation settings, {len(commands)} reviewer commands")
 
 
 def run(args):

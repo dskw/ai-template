@@ -4,11 +4,16 @@ Hook entries: `start` runs before a tool call, `end` after it. The log of a sess
 milestones of the main repository, one line per call. `report [<log>]` prints the slowest calls and the time per tool of the newest log."""
 
 import json
+import sqlite3
+import subprocess
+import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from tools._lib import fail, hook_input, main, milestone_logs
+from tools._lib import ROOT, fail, hook_input, main, milestone_logs
 
 LOG_DIR = milestone_logs()
 SLOWEST = 15
@@ -31,41 +36,71 @@ def detail(data):
 
 
 def pending_path(session):
-    return LOG_DIR / f"{session}.pending.json"
+    return LOG_DIR / f"{session}.pending.sqlite3"
 
 
 def log_path(session):
     return LOG_DIR / f"{session}.jsonl"
 
 
+@contextmanager
+def pending_store(session):
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(pending_path(session))) as database:
+        with database:
+            database.execute("BEGIN IMMEDIATE")
+            database.execute("CREATE TABLE IF NOT EXISTS pending (call_id TEXT PRIMARY KEY, started REAL NOT NULL)")
+            yield database
+
+
 def start():
     data = hook_input()
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    path = pending_path(session_of(data))
-    pending = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    pending[call_id(data)] = time.time()
-    path.write_text(json.dumps(pending), encoding="utf-8")
+    with pending_store(session_of(data)) as database:
+        database.execute("INSERT OR REPLACE INTO pending VALUES (?, ?)", (call_id(data), time.time()))
 
 
 def end():
     data = hook_input()
     session = session_of(data)
-    path = pending_path(session)
-    pending = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    started = pending.pop(call_id(data), None)
-    if path.exists():
-        path.write_text(json.dumps(pending), encoding="utf-8")
-    if started is None:
-        return
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
-        "tool": str(data.get("tool_name") or data.get("tool") or "tool"),
-        "seconds": round(time.time() - started, 2),
-        "detail": detail(data),
-    }
-    with open(log_path(session), "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry) + "\n")
+    with pending_store(session) as database:
+        row = database.execute("SELECT started FROM pending WHERE call_id = ?", (call_id(data),)).fetchone()
+        if row is None:
+            return
+        database.execute("DELETE FROM pending WHERE call_id = ?", (call_id(data),))
+        started = row[0]
+        entry = {
+            "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
+            "tool": str(data.get("tool_name") or data.get("tool") or "tool"),
+            "seconds": round(time.time() - started, 2),
+            "detail": detail(data),
+        }
+        with open(log_path(session), "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+
+def selftest():
+    session = f"timing-selftest-{time.time_ns()}"
+    count = 32
+
+    def invoke(phase, number):
+        data = {"session_id": session, "tool_use_id": f"call-{number}", "tool_name": "Bash", "tool_input": {"command": f"call {number}"}}
+        return subprocess.run([sys.executable, "-m", "tools.timing", phase], cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, encoding="utf-8")
+
+    try:
+        with ThreadPoolExecutor(max_workers=count) as executor:
+            results = list(executor.map(lambda number: invoke("start", number), range(count)))
+            results += list(executor.map(lambda number: invoke("end", number), range(count)))
+            results += list(executor.map(lambda number: invoke("end", number), range(count)))
+        errors = [result.stderr for result in results if result.returncode]
+        if errors:
+            fail("timing selftest failed:\n" + "\n".join(errors))
+        entries = [json.loads(line) for line in log_path(session).read_text(encoding="utf-8").splitlines()]
+        if len(entries) != count or {entry["detail"] for entry in entries} != {f"call {number}" for number in range(count)}:
+            fail("timing selftest failed: concurrent hooks lost or duplicated a call")
+    finally:
+        log_path(session).unlink(missing_ok=True)
+        pending_path(session).unlink(missing_ok=True)
+    print(f"timing selftest passed: {count} concurrent calls, {count * 3} hook processes, duplicate ends ignored")
 
 
 def report(path=None):
@@ -96,8 +131,10 @@ def run(args):
         end()
     elif args[:1] == ["report"] and len(args) <= 2:
         report(*args[1:])
+    elif args == ["selftest"]:
+        selftest()
     else:
-        fail("usage: python -m tools.timing start | end | report [<log>]")
+        fail("usage: python -m tools.timing start | end | report [<log>] | selftest")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,10 @@ description: Reviews a step, a plan or a document in a fresh context. Posts only
 tier: deep
 tools: [read, write, grep, glob, bash]
 bash_allow:
+  - Get-Content
+  - cat
+  - rg
+  - python -m tools.memory_index show
   - git rev-parse --show-toplevel
   - python -m tools.test --review
   - python -m tools.check *.md

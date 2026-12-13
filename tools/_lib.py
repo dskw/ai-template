@@ -308,8 +308,10 @@ def clean_tree():
 
 
 def dirty_files(cwd=None):
-    code, output = run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=cwd)
-    return [line[3:].split(" -> ")[-1].strip('"') for line in output.splitlines() if len(line) > 3]
+    result = subprocess.run(["git", "status", "--porcelain", "--no-renames", "--untracked-files=all"], cwd=cwd or ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        fail(f"git status failed:\n{result.stderr.strip()}")
+    return [line[3:].strip('"') for line in result.stdout.splitlines() if len(line) > 3]
 
 
 def writer(name):
@@ -494,6 +496,8 @@ def asked_lines(agent, tier, project):
     for provider in project.get("models", {}):
         name, table = profile_in_use(project, provider)
         model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
+        if provider == "codex" and model and not effort:
+            effort = {"light": "low", "standard": "medium", "deep": "high"}[tier]
         if model:
             lines.append(f"{provider}: model {model}" + (f", effort {effort}" if effort else "") + (f", profile {name}" if name else ""))
     return lines
@@ -1448,12 +1452,14 @@ HOOK_PATHS = "SETUP_HOOK_PATHS"
 
 
 def hook_paths(argv, data=None):
+    base = ROOT
     if argv:
         found = [(name, "write") for name in argv]
     elif os.environ.get(HOOK_PATHS):
         found = [tuple(item) for item in json.loads(os.environ[HOOK_PATHS])]
     else:
         data = hook_input() if data is None else data
+        base = data.get("cwd") or ROOT
         values = data.get("tool_input") or data.get("args") or {}
         found = []
         for key in ("file_path", "filePath", "path"):
@@ -1469,7 +1475,7 @@ def hook_paths(argv, data=None):
                     found.append((match.group(1).strip(), "move"))
     result = []
     for name, kind in found:
-        path = os.path.abspath(os.path.join(ROOT, name))
+        path = os.path.abspath(os.path.join(base, name))
         try:
             relative = os.path.relpath(path, ROOT).replace("\\", "/")
         except ValueError:

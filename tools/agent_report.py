@@ -12,9 +12,9 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from tools._lib import ASKED_FILE, PARK_BRANCH, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, profile_project, active_plan, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
+from tools._lib import ASKED_FILE, PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, profile_project, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 
-USAGE = "usage: python -m tools.agent_report background | stop | selftest"
+USAGE = "usage: python -m tools.agent_report <background | stop> [--provider codex] | selftest"
 REPORTS = "reports"
 # the research files that the caller of a researcher commits
 RESEARCH = "docs/research/**"
@@ -57,7 +57,9 @@ def active_runs(root, builds=None):
     if holder:
         lines.append(f"a test run is active, {holder}")
     place = f" in {Path(root).resolve().as_posix()} ("
-    for line in test.busy_processes() if builds is None else builds:
+    if builds is None:
+        builds = test.busy_processes() if PROJECT_FILE.exists() else ()
+    for line in builds:
         if place in line:
             lines.append(f"a build is active: {line}")
     return lines
@@ -77,9 +79,9 @@ def refusals(root, builds=None, dirty=True):
 def report_folder(root):
     """The folder of the saved reports of the worktree `root`: `tmp/reports/` of its plan folder, else of the
     temporary folder of the milestones."""
-    plan = active_plan()
-    if plan and Path(plan["dir"]).resolve().is_relative_to(Path(root).resolve()):
-        return plan["dir"] / "tmp" / REPORTS
+    _, _, _, folder = run_place(root)
+    if folder is not None:
+        return folder / "tmp" / REPORTS
     return Path(root) / "docs" / "milestones" / "tmp" / REPORTS
 
 
@@ -105,7 +107,9 @@ def background_refusal(data, names, project=None):
     values = data.get("tool_input") or {}
     if agent not in names or not values.get("run_in_background"):
         return None
-    if not build_or_test(values.get("command", ""), load_project() if project is None else project):
+    if project is None:
+        project = load_project() if PROJECT_FILE.exists() else {}
+    if not build_or_test(values.get("command", ""), project):
         return None
     return f"The agent {agent} runs each build and each test in the foreground with the longest timeout of the shell tool. When a tool prints still running, call its wait mode until it prints the result"
 
@@ -127,10 +131,16 @@ def final_text(data):
         except json.JSONDecodeError:
             continue
         message = entry.get("message") if isinstance(entry, dict) else None
+        if isinstance(entry, dict) and entry.get("type") == "event_msg":
+            payload = entry.get("payload")
+            if isinstance(payload, dict) and payload.get("type") == "task_complete" and isinstance(payload.get("last_agent_message"), str):
+                found = payload["last_agent_message"].strip() or found
+        if isinstance(entry, dict) and entry.get("type") == "response_item":
+            message = entry.get("payload")
         if not isinstance(message, dict) or message.get("role") != "assistant":
             continue
         content = message.get("content")
-        parts = [content] if isinstance(content, str) else [item.get("text", "") for item in content or [] if isinstance(item, dict) and item.get("type") == "text"]
+        parts = [content] if isinstance(content, str) else [item.get("text", "") for item in content or [] if isinstance(item, dict) and item.get("type") in ("text", "output_text")]
         joined = "\n".join(part for part in parts if part).strip()
         if joined:
             found = joined
@@ -144,6 +154,11 @@ def agent_root(data, root_of=setup_root):
     """The worktree of an agent: the root that holds most of the paths of its transcript, the paths of its file
     calls and the targets of its `cd` and `git -C`. The field `cwd` of the hook input is the directory of the main
     session, which can stand in the worktree of another plan. It counts only for a transcript without such a path."""
+    from tools.pre_write import bound_root
+
+    bound = bound_root(data["agent_id"], create=False) if data.get("agent_id") else None
+    if bound and root_of(bound) is not None:
+        return root_of(bound)
     roots = Counter()
     try:
         lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -156,12 +171,22 @@ def agent_root(data, root_of=setup_root):
             continue
         message = entry.get("message") if isinstance(entry, dict) else None
         content = message.get("content") if isinstance(message, dict) and message.get("role") == "assistant" else None
-        for item in content if isinstance(content, list) else []:
-            values = item.get("input") if isinstance(item, dict) and item.get("type") == "tool_use" else None
+        calls = [item.get("input") for item in content or [] if isinstance(item, dict) and item.get("type") == "tool_use"] if isinstance(content, list) else []
+        payload = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "response_item" else None
+        if isinstance(payload, dict) and payload.get("type") == "function_call":
+            try:
+                calls.append(json.loads(payload.get("arguments") or "{}"))
+            except (json.JSONDecodeError, TypeError):
+                pass
+        if isinstance(payload, dict) and payload.get("type") == "custom_tool_call" and payload.get("name") == "apply_patch":
+            calls.append({"command": payload.get("input")})
+        for values in calls:
             if not isinstance(values, dict):
                 continue
-            paths = [values.get(key) for key in ("file_path", "path", "notebook_path")]
-            paths += ["".join(found) for found in PLACE.findall(str(values.get("command") or ""))]
+            paths = [values.get(key) for key in ("file_path", "path", "notebook_path", "workdir", "cwd")]
+            command = str(values.get("command") or values.get("cmd") or "")
+            paths += ["".join(found) for found in PLACE.findall(command)]
+            paths += re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", command, re.M)
             for path in paths:
                 root = root_of(path) if isinstance(path, str) and os.path.isabs(path) else None
                 if root is not None:
@@ -303,13 +328,13 @@ def record_run(data, agent):
         pass
 
 
-def hook(refusal):
+def hook(refusal, provider="claude"):
     data = hook_input()
     message = refusal(data, agents())
     if message:
         print(message, file=sys.stderr)
         return 2
-    if data.get("agent_transcript_path") and data.get("agent_type") in agents():
+    if provider == "claude" and data.get("agent_transcript_path") and data.get("agent_type") in agents():
         record_run(data, data["agent_type"])
     return 0
 
@@ -428,6 +453,18 @@ def selftest():
         found = stop_refusal({**stop, "agent_type": "reviewer", "agent_id": "a6"}, names, builds=[], root_of=lambda path: root, temporary={"reviewer"})
         if found:
             errors.append(f"the stop of an agent that writes only in the temporary folders must pass a dirty worktree: {found}")
+        subprocess.run(["git", "checkout", "-q", "-b", "plan/M001-P001"], cwd=root, check=True)
+        plan_folder = root / "docs/plans/M001-P001-sample"
+        write(plan_folder / "problems.md", "- step started S01 abc123 2026-01-01\n")
+        stop_refusal({**stop, "cwd": str(root.parent), "agent_type": "reviewer", "agent_id": "a7", "last_assistant_message": "plan report"}, names, builds=[], root_of=lambda path: root, temporary={"reviewer"})
+        saved = list((plan_folder / "tmp/reports").glob("*-reviewer-a7.md"))
+        checks += 1
+        if len(saved) != 1 or read(saved[0]) != "plan report\n":
+            errors.append("an agent of another worktree saves its report in the selected plan folder")
+        subprocess.run(["git", "mv", "a.txt", "moved.txt"], cwd=root, check=True)
+        checks += 1
+        if not {"a.txt", "moved.txt"} <= set(dirty_files(cwd=root)):
+            errors.append("a staged rename exposes both its source and destination to scoped commits")
     turn = {"role": "assistant", "model": "small", "id": "m1", "usage": {"input_tokens": 10, "output_tokens": 4, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}}
     lines = [
         json.dumps({"timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user"}}),
@@ -463,6 +500,19 @@ def selftest():
             errors.append(f"an agent that works in another worktree than the session has that worktree as its root: {found}")
         if agent_root({"cwd": first, "agent_transcript_path": ""}, root_of) != Path(first):
             errors.append("an agent without a path in its transcript has the directory of the session as its root")
+        entries = [
+            {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": "git status", "workdir": second})}},
+            {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "apply_patch", "input": f"*** Begin Patch\n*** Add File: {second}/a.txt\n+a\n*** End Patch"}},
+            {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Codex report"}]}},
+            {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "Codex final report"}},
+        ]
+        script.write_text("\n".join(json.dumps(entry) for entry in entries), encoding="utf-8")
+        data = {"cwd": first, "agent_transcript_path": str(script)}
+        checks += 2
+        if agent_root(data, root_of) != Path(second):
+            errors.append("a Codex tool call selects the worktree in its arguments or patch")
+        if final_text(data) != "Codex final report":
+            errors.append("a Codex response item supplies the final report")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")
@@ -472,10 +522,13 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    provider = "claude"
+    if args[-2:] == ["--provider", "codex"]:
+        args, provider = args[:-2], "codex"
     if args == ["background"]:
-        return hook(background_refusal)
+        return hook(background_refusal, provider)
     if args == ["stop"]:
-        return hook(stop_refusal)
+        return hook(stop_refusal, provider)
     fail(USAGE)
 
 

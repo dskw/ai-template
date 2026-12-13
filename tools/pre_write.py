@@ -62,11 +62,13 @@ def block_reason(name, kind, lifted=()):
     return None
 
 
-def bound_root(agent):
+def bound_root(agent, create=True):
     """The root that the agent writes in. The first write of the agent binds it to this root."""
     folder = common_dir() / "setup-agents"
-    folder.mkdir(exist_ok=True)
     path = folder / "".join(char if char.isalnum() or char in "-_" else "_" for char in str(agent))
+    if not create:
+        return path.read_text(encoding="utf-8").strip() if path.exists() else None
+    folder.mkdir(exist_ok=True)
     try:
         with open(path, "x", encoding="utf-8") as handle:
             handle.write(str(ROOT.resolve()))

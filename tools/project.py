@@ -12,6 +12,7 @@ from tools._lib import (
     branch,
     load_project,
     commit,
+    dirty_files,
     fail,
     git,
     git_ok,
@@ -167,23 +168,32 @@ def folder_errors(project, languages):
     return found
 
 
-def binding_paths():
+def binding_paths(selected=None, generated=()):
     """The changed files that the binding commit takes. An untracked draft of a running plan or milestone creation
     belongs to its own tool and stays out of the commit."""
-    code, output = shell(["git", "status", "--porcelain", "--untracked-files=all"])
+    changed = dirty_files(cwd=ROOT)
+    if selected is not None:
+        requested = []
+        for name in selected:
+            path = (ROOT / name).resolve()
+            if not path.is_relative_to(ROOT.resolve()) or path.is_dir():
+                fail(f"{name}: name one file inside the repository")
+            requested.append(path.relative_to(ROOT.resolve()).as_posix())
+        if not any(name in changed for name in requested):
+            fail("none of the named binding files changed")
+        return [name for name in changed if name in {*requested, *generated}]
     drafts = (rel(PLANS) + "/", rel(MILESTONES) + "/")
-    paths = []
-    for line in output.splitlines():
-        if len(line) <= 3:
-            continue
-        names = [name.strip('"') for name in line[3:].split(" -> ")]
-        if line.startswith("??") and names[-1].startswith(drafts):
-            continue
-        paths += names
-    return paths
+    return [name for name in changed if not name.startswith(drafts)]
 
 
-def bind(kind):
+def bind(kind, selected=None):
+    if kind == "update" and not selected:
+        fail("name the approved changed files: python -m tools.project update <file> [<file> ...]")
+    if selected is not None:
+        chosen = set(binding_paths(selected))
+        unselected = [name for name in dirty_files(cwd=ROOT) if provider.source_input(name) and name not in chosen]
+        if unselected:
+            fail("unselected provider inputs changed; include their approved paths or commit them separately before this update: " + ", ".join(unselected))
     initialized = git_ok("cat-file", "-e", "HEAD:tools/project.toml")
     if kind == "init" and initialized:
         fail("the project is initialized, use project-update")
@@ -199,12 +209,13 @@ def bind(kind):
     project = tomllib.loads(read(PROJECT_FILE))
     if kind == "init" and project["main_branch"] != branch():
         fail(f"tools/project.toml: main_branch must be the checked out branch {branch()}")
+    generated = {*provider.manifest()["files"], ".agents/.generated/manifest.json"}
     for name in ("provider", "check"):
         code, output = tool(name)
         if code != 0:
             fail(f"python -m tools.{name} failed:\n{output}")
     message = "Project initialized" if kind == "init" else "Project updated"
-    paths = binding_paths()
+    paths = binding_paths(selected, generated | set(provider.manifest()["files"]))
     if not paths or not commit(message, paths):
         fail("no change to commit")
     print(message)
@@ -227,9 +238,9 @@ def run(args):
             fail("\n".join(found))
         print("project bindings ok")
     elif command in ("init", "update"):
-        bind(command)
+        bind(command, args[1:] or None)
     else:
-        fail("usage: python -m tools.project <init|update|check|source>")
+        fail("usage: python -m tools.project <init|check|source> | update <file> [<file> ...]")
 
 
 if __name__ == "__main__":

@@ -15,4 +15,4 @@ The procedure and the formats are in `BINDINGS.md` of the skill `project-init`.
 6. Prepare the writes of the changed bindings only. The list of binding files is in `project-init`.
 7. Show the user a summary of all writes. Ask for one confirmation: confirm, change an answer, or stop.
 8. After the confirmation, write the files.
-9. Run `python -m tools.project update`. Fix each item that it names and run it again.
+9. Run `python -m tools.project update <changed binding files>` with the approved paths. The tool also commits the changed generated files. Fix each item that it names and run it again.

@@ -7,7 +7,7 @@ description: Binds the setup to one project. Asks for the product, the platforms
 The procedure and the formats are in `BINDINGS.md` beside this file.
 
 ## Start
-1. Run `python -m tools.setup`. It is safe to run again.
+1. Run `python -m tools.setup`. It is safe to run again. Follow Provider verification in `tools/PROVIDER.md` under the signed-in OS user.
 2. Run `python -m tools.project check`. When it passes, stop and tell the user to use `project-update`.
 3. Read each document in `docs/design/`.
 4. When `docs/design/` holds no document, ask question 1. When the user adds documents first, stop.
@@ -39,7 +39,7 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 | 14 | Are paid libraries and paid assets allowed? | single choice | Not allowed. Allowed. |
 | 15 | What does the project already hold a license for? | free text | Nothing. The items that the user names. |
 | 16 | Which licenses are free? | single choice | The common licenses that allow commercial and open source use and ask for no attribution in the product. A list that the user names. |
-| 17 | Which model runs each of the tiers `light`, `standard` and `deep`, per provider? | single choice per provider | The small, the middle and the largest model of the provider. The model of the session for each tier. Models that the user names. |
+| 17 | Which model runs each of the tiers `light`, `standard` and `deep`, per provider? | single choice per provider | For Codex, the models and efforts in `BINDINGS.md`. For other providers, the small, the middle and the largest model. The model of the session for each tier. Models that the user names. |
 | 18 | Which trust boundaries does the product have? | multiple select | The derived boundaries, for example messages of other machines, a server, a local control socket and outside files. None. |
 | 19 | Who confirms a step close after the answer of the user in the chat? | single choice | `prompt`: the permission prompt asks again, the default. `agent`: the session passes the answer of the chat. |
 

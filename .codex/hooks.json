@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.progress status",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.progress', 'status']; runpy.run_module('tools.progress',run_name='__main__')\"",
             "timeout": 30
           }
         ]
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.memory_index show",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.memory_index', 'show']; runpy.run_module('tools.memory_index',run_name='__main__')\"",
             "timeout": 30
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.timing start",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.timing', 'start']; runpy.run_module('tools.timing',run_name='__main__')\"",
             "timeout": 10
           }
         ]
@@ -36,17 +36,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.pre_write",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.pre_write']; runpy.run_module('tools.pre_write',run_name='__main__')\"",
             "timeout": 30
           }
         ]
       },
       {
-        "matcher": "shell|local_shell",
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.agent_guard bash",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_guard', 'bash']; runpy.run_module('tools.agent_guard',run_name='__main__')\"",
             "timeout": 30
           }
         ]
@@ -56,8 +56,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.agent_guard edit",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_guard', 'edit']; runpy.run_module('tools.agent_guard',run_name='__main__')\"",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_report', 'background', '--provider', 'codex']; runpy.run_module('tools.agent_report',run_name='__main__')\"",
+            "timeout": 10
           }
         ]
       }
@@ -68,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.timing end",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.timing', 'end']; runpy.run_module('tools.timing',run_name='__main__')\"",
             "timeout": 10
           }
         ]
@@ -78,8 +88,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m tools.post_write",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.post_write']; runpy.run_module('tools.post_write',run_name='__main__')\"",
             "timeout": 300
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_report', 'stop', '--provider', 'codex']; runpy.run_module('tools.agent_report',run_name='__main__')\"",
+            "timeout": 60
           }
         ]
       }

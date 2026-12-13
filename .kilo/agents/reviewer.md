@@ -4,6 +4,14 @@ mode: subagent
 permission:
   bash:
     '*': deny
+    Get-Content: allow
+    Get-Content *: allow
+    cat: allow
+    cat *: allow
+    rg: allow
+    rg *: allow
+    python -m tools.memory_index show: allow
+    python -m tools.memory_index show *: allow
     git rev-parse --show-toplevel: allow
     git rev-parse --show-toplevel *: allow
     git -C * rev-parse --show-toplevel: allow

@@ -13,7 +13,7 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 | ID | Rule |
 |---|---|
 | D2700 | `tier` is `light`, `standard` or `deep`, as D2503 names it. A skill without `tier` runs on the model of the session. `tools` is a subset of `read edit write bash grep glob web agent`. The tool `agent` lets the agent start sub agents. `bash_allow` is a list of command prefixes. When the last word of an item holds `*`, each further word of the command matches that glob, and at least one follows. `edit_allow` is a list of globs. |
-| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Only Claude Code has `subagent_stop`, so its matcher has the key `claude` only and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex`, `kilo` and `antigravity`. A provider without a key gets no such hook. |
+| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Claude Code and Codex have `subagent_stop`; its matcher takes those provider keys and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex`, `kilo` and `antigravity`. A provider without a key gets no such hook. |
 | D2702 | `env` holds names of environment variables, never a value. A `url` entry has max one name, the bearer token. `used_for` has max 12 words. |
 
 ```yaml
@@ -35,8 +35,8 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 | Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | `.kilo/agents/*.md` | `.agents/agents/*.md` |
 | Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.kilo/plugin/setup-hooks.ts` | `.agents/hooks.json`, each command behind `antigravity_hook` |
 | MCP servers | `.mcp.json` | `.codex/config.toml` | `kilo.jsonc` | `.agents/mcp_config.json` |
-| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding. `effort` of the agent when bound, and next to the model in the skill copy. A tier in a skill line takes the binding of the agent that the line names before it | `model` when bound. The bound effort as reasoning effort, else `low`, `medium`, `high` by tier | `model` when bound, else the model of the session | model class `flash` or `pro` when bound, else `inherit` |
-| Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | stated in the prompt only | `permission` map | `tools` list, the rest stated in the prompt |
+| Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding. `effort` of the agent when bound, and next to the model in the skill copy. A tier in a skill line takes the binding of the agent that the line names before it | Explicit model and effort at each fresh-context start. Agent files leave both unset. The printed effort uses its binding, else `low`, `medium`, `high` by tier | `model` when bound, else the model of the session | model class `flash` or `pro` when bound, else `inherit` |
+| Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | Command and write guards with `agent_type`; other limits in the prompt | `permission` map | `tools` list, the rest stated in the prompt |
 
 | ID | Rule |
 |---|---|
@@ -44,7 +44,7 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 | D2801 | Change an MCP server through `project-update` only. |
 | D2802 | A provider change takes effect in the next session. Kilo needs `/reload`. |
 
-Provider facts, checked against the provider documentation in November 2026. No session ran in Codex or Kilo.
+Provider facts include Codex checks with CLI 0.177.3 on Windows in December 2026. No session ran in Kilo.
 A row names a version only as the minimum of its fact. `python -m tools.setup` prints the installed version of each provider and warns below a minimum of its list `MINIMUMS`.
 The Antigravity facts come from its documentation of December 2026. No session ran in Antigravity.
 
@@ -63,11 +63,17 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Codex and Kilo: ask rule | Not generated. The rule D1503 is the only protection there. |
 | Codex: agent sandbox | An agent file cannot set `sandbox_mode`. An agent inherits the sandbox of the session. |
 | Codex: hooks | `[features] hooks`, on by default. The trust of the project and `/hooks` are necessary. |
-| Codex: hooks on Windows | Not verified. |
+| Codex: command hook | The canonical tool name is `Bash`, also for unified exec. The hook passes its command through `tool_input.command`. |
+| Codex: hook working directory | Generated commands resolve the Git worktree root before they load a setup module. Direct generated commands pass from the root and a subdirectory. |
+| Codex: hook of a subagent stop | `SubagentStop` carries the agent type, transcript path, continuation state and final message. The report guard saves that message and checks active runs. |
+| Codex: hooks on Windows | Native checks found all 10 hooks trusted at the root and a subdirectory. Startup, reviewer command refusal and saved reports pass. Agent selection used `gpt-6.2-sol` with `medium` effort. |
+| Codex: model of an agent | A model or effort in the agent file overrides the spawn value. Generated files leave both unset for tier selection at each start. |
+| Codex: report transcript | The report reader accepts assistant output messages and completed-task messages. Worktree selection uses the write binding, else transcript paths and hook `cwd`. |
+| Codex: concurrent timing hooks | Timing uses SQLite transactions for pending calls and log appends. A check with 32 concurrent calls preserves each record. |
 | Codex: read hook | Not generated. Codex reads a file through the shell, so no hook sees a whole read. The reviewer of an audit runs `python -m tools.audit record <file>`. |
 | Kilo: line offset of the read tool | Not verified. The audit counts an offset as the first line from 1. |
 | Codex: provider memory | `[features] memories`, off by default. |
-| Codex: question tool | `request_user_input` works in plan mode only. Ask in text. |
+| Codex: question tool | Use the question tool available in the session. Some sessions expose `request_user_input_async`. Ask in text when none exists. |
 | Kilo: provider memory | Off by default. No configuration key exists. |
 | Kilo: Claude Code compatibility | No configuration key exists. It is a setting of the VS Code extension. Keep it off. |
 | Kilo: session start | No plugin event adds text to a new session. The `AGENTS.md` instruction applies. |
@@ -92,6 +98,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 ## Bootstrap
 `python -m tools.setup` runs once per machine and per copy of the repository.
 The tools need Python 3.11 or later and Git, for a project in any language. The Mermaid check of the wiki needs Node.js.
+`python -m tools.setup hooks` installs only the Git hooks. It leaves packages, line normalization, provider generation and the index unchanged.
 
 | Step | Effect |
 |---|---|
@@ -101,3 +108,25 @@ The tools need Python 3.11 or later and Git, for a project in any language. The 
 | 4 | Sets `PYTHONUTF8=1` for the user on Windows. |
 | 5 | Runs `git add --renormalize .` when `.gitattributes` changed. |
 | 6 | Runs `python -m tools.build_wiki_bundle` and `python -m tools.provider`. |
+
+## Provider verification
+
+```mermaid
+flowchart TD
+    native[Open a native provider session] --> user{Signed-in OS user?}
+    user -->|no| terminal[Open a terminal under the signed-in user]
+    terminal --> native
+    user -->|yes| config[Inspect effective configuration]
+    config --> trust{Project and generated hooks trusted?}
+    trust -->|no| review[Review and approve the generated definitions]
+    review --> trust
+    trust -->|yes| probes[Check startup, command refusal and saved reports]
+    probes --> model[Check the selected model and effort]
+```
+
+| Step | Check |
+|---|---|
+| 1 | Run the native provider under the signed-in OS user. A sandbox account can load separate configuration and trust state. |
+| 2 | For Codex, inspect `/status` in that native session. Confirm the project folder, effective model, effort and permissions. |
+| 3 | Inspect `/hooks` in the same session. Confirm the generated source and trust each expected definition after review. Repeat discovery from a project subdirectory. |
+| 4 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent. |

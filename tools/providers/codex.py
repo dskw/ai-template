@@ -1,9 +1,6 @@
 import json
 
-from tools._lib import agent_bindings
-
-EFFORT = {"light": "low", "standard": "medium", "deep": "high"}
-EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse"}
+EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse", "subagent_stop": "SubagentStop"}
 
 
 def text(value):
@@ -26,13 +23,10 @@ def restrictions(agent):
     return "\n".join(lines)
 
 
-def agent_file(agent, models, efforts=None):
-    model = f"model = {text(models[agent['tier']])}\n" if agent["tier"] in models else ""
+def agent_file(agent):
     return (
         f"name = {text(agent['name'])}\n"
         f"description = {text(agent['description'])}\n"
-        f"{model}"
-        f"model_reasoning_effort = {text((efforts or {}).get(agent['tier'], EFFORT[agent['tier']]))}\n"
         f"developer_instructions = {block(agent['body'].rstrip() + chr(10) + restrictions(agent))}\n"
     )
 
@@ -55,11 +49,20 @@ def config(source):
 
 
 def generate(source, matcher):
-    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent, *agent_bindings(source, "codex", agent["name"])) for agent in source["agents"]}
+    files = {f".codex/agents/{agent['name']}.toml": agent_file(agent) for agent in source["agents"]}
     files[".codex/config.toml"] = config(source)
     hooks = {}
     for hook in source["hooks"]:
-        group = {"hooks": [{"type": "command", "command": hook["command"], "timeout": hook["timeout"]}]}
+        module, *arguments = hook["command"].split()[2:]
+        if module == "tools.agent_report":
+            arguments += ["--provider", "codex"]
+        command = (
+            "import os,runpy,subprocess,sys; "
+            "root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); "
+            "os.chdir(root); sys.path.insert(0,root); "
+            f"sys.argv={[module, *arguments]!r}; runpy.run_module({module!r},run_name='__main__')"
+        )
+        group = {"hooks": [{"type": "command", "command": f"python -c {text(command)}", "timeout": hook["timeout"]}]}
         if hook["event"] != "session_start":
             group = {"matcher": matcher(hook, "codex"), **group}
         hooks.setdefault(EVENTS[hook["event"]], []).append(group)

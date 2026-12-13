@@ -1,13 +1,15 @@
 import hashlib
 import json
 import re
+import subprocess
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
 import yaml
 
-from tools._lib import PROJECT_FILE, ROOT, agent_bindings, fail, main, profile_in_use, read, words, write
+from tools._lib import PROJECT_FILE, ROOT, agent_bindings, asked_lines, fail, main, profile_in_use, read, words, write
 from tools.providers import antigravity, claude, codex, kilo
 
 SOURCE = ROOT / ".agents"
@@ -19,7 +21,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODULES = {"claude": claude, "codex": codex, "kilo": kilo, "antigravity": antigravity}
 PROVIDERS = tuple(MODULES)
 # the providers that have the hook event of a sub agent stop
-SUBAGENT_STOP = ("claude",)
+SUBAGENT_STOP = ("claude", "codex")
 # the generated files of a provider that reads the source folder itself
 SOURCE_OUTPUTS = (".agents/agents/", ".agents/hooks.json", ".agents/mcp_config.json")
 OUTPUT_ROOTS = (".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc", *SOURCE_OUTPUTS)
@@ -200,12 +202,15 @@ def provider_source(source, provider):
 def source_hash(bound=None):
     digest = hashlib.sha256()
     digest.update(json.dumps(models() if bound is None else bound, sort_keys=True).encode("utf-8"))
-    files = [path for path in SOURCE.rglob("*") if path.is_file() and ".generated" not in path.parts]
-    files = [path for path in files if not path.relative_to(ROOT).as_posix().startswith(SOURCE_OUTPUTS)]
+    files = [path for path in SOURCE.rglob("*") if path.is_file() and source_input(path.relative_to(ROOT).as_posix())]
     for path in sorted(files + [ROOT / "AGENTS.md"], key=lambda item: item.relative_to(ROOT).as_posix()):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+def source_input(name):
+    return name in ("AGENTS.md", "tools/project.toml") or (name.startswith(".agents/") and not name.startswith((".agents/.generated/", *SOURCE_OUTPUTS)))
 
 
 def manifest():
@@ -313,7 +318,7 @@ def selftest():
         expect("the claude skill names the model of an agent start", "tier `standard` (model `middle-a`)" in skill)
         expect("the claude agent takes the model of its tier", "model: large-a" in head(files[".claude/agents/reviewer.md"]))
         codex_agent = files[".codex/agents/reviewer.toml"].split("\n")
-        expect("the codex agent takes the model and the effort of its tier", 'model = "large-b"' in codex_agent and 'model_reasoning_effort = "high"' in codex_agent)
+        expect("the codex agent accepts the model and effort of its start", not any(line.startswith(("model =", "model_reasoning_effort =")) for line in codex_agent))
         expect("the kilo agent takes the model of its tier", "model: p/large-c" in head(files[".kilo/agents/reviewer.md"]))
         agent_head = head(files[".agents/agents/reviewer.md"])
         expect("the antigravity agent takes the class of its tier and its tools", "model: pro" in agent_head and "- read_file" in agent_head and "- send_message" in agent_head and "mainAgent: false" in agent_head)
@@ -323,7 +328,7 @@ def selftest():
         effort_files = {**claude.generate(with_effort, matcher), **codex.generate(with_effort, matcher)}
         expect("the claude agent takes the effort of its tier", "effort: high" in head(effort_files[".claude/agents/reviewer.md"]))
         expect("the claude skill names the effort of an agent start", "tier `standard` (model `middle-a`, effort `medium`)" in effort_files[".claude/skills/sample-show/SKILL.md"].decode("utf-8"))
-        expect("the codex agent takes the bound effort", 'model_reasoning_effort = "medium"' in effort_files[".codex/agents/reviewer.toml"].split("\n"))
+        expect("a bound codex effort stays overridable at the start", "model_reasoning_effort =" not in effort_files[".codex/agents/reviewer.toml"])
         expect("an agent without a bound effort names none", not any(line.startswith("effort:") for line in head(files[".claude/agents/reviewer.md"])))
         unbound = {}
         for module in MODULES.values():
@@ -337,7 +342,7 @@ def selftest():
     read_hook = {"hooks": [{"event": "post_tool_use", "matcher": {"claude": "Read", "kilo": "read"}, "command": "python -m tools.audit record", "timeout": 10}]}
     expect("a hook without a key of a provider is left out for it", provider_source(read_hook, "codex")["hooks"] == [] and len(provider_source(read_hook, "claude")["hooks"]) == 1)
     with tempfile.TemporaryDirectory() as folder:
-        stop_hook = {"event": "subagent_stop", "matcher": {"claude": ".*"}, "command": "python -m tools.agent_report stop", "timeout": 60}
+        stop_hook = {"event": "subagent_stop", "matcher": {"claude": ".*", "codex": ".*"}, "command": "python -m tools.agent_report stop", "timeout": 60}
         stop_source = {**sample_source(folder, {}), "hooks": [stop_hook]}
         stop_files = {}
         write_hook = {"event": "pre_tool_use", "matcher": {"claude": "Write", "antigravity": "write_file"}, "command": "python -m tools.pre_write", "timeout": 30}
@@ -352,7 +357,47 @@ def selftest():
         expect("antigravity leaves a server with an environment variable out", json.loads(stop_files[".agents/mcp_config.json"]) == {"mcpServers": {"local": {"command": "run", "args": []}}})
         stop_settings = json.loads(stop_files[".claude/settings.json"])["hooks"]
         expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
-        expect("codex and kilo leave the hook of a sub agent stop out", "agent_report" not in stop_files[".codex/hooks.json"] + stop_files[".kilo/plugin/setup-hooks.ts"] + stop_files[".agents/hooks.json"])
+        expect("codex gets the hook of a sub agent stop", bool(json.loads(stop_files[".codex/hooks.json"])["hooks"].get("SubagentStop")))
+        expect("kilo and antigravity leave the hook of a sub agent stop out", "agent_report" not in stop_files[".kilo/plugin/setup-hooks.ts"] + stop_files[".agents/hooks.json"])
+    source_hooks = load_list(SOURCE / "hooks.yaml")
+    command_guards = [hook for hook in source_hooks if hook["event"] == "pre_tool_use" and hook["command"] == "python -m tools.agent_guard bash"]
+    expect("the codex command guard matches its canonical tool name", any(re.search(matcher(hook, "codex") or r"(?!)", "Bash") for hook in command_guards))
+    for tier, effort in (("light", "low"), ("standard", "medium"), ("deep", "high")):
+        expect(f"the codex start prints the model and effort of its {tier} tier", asked_lines("reviewer", tier, {"models": {"codex": bound["codex"]}}) == [f"codex: model {bound['codex'][tier]}, effort {effort}"])
+    with tempfile.TemporaryDirectory() as folder:
+        hooks = [
+            {"event": "session_start", "command": "python -m tools.progress status", "timeout": 30},
+            *command_guards,
+            {"event": "pre_tool_use", "matcher": {"codex": "apply_patch"}, "command": "python -m tools.pre_write", "timeout": 30},
+            *(hook for hook in source_hooks if hook["command"] in ("python -m tools.agent_report background", "python -m tools.agent_report stop")),
+        ]
+        made = codex.generate(provider_source({**sample_source(folder, bound), "hooks": hooks}, "codex"), matcher)
+        generated_hooks = json.loads(made[".codex/hooks.json"])["hooks"]
+        for cwd in (ROOT, ROOT / "docs"):
+            start = generated_hooks["SessionStart"][0]["hooks"][0]["command"]
+            result = subprocess.run(start, shell=True, cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+            expect(f"the generated start hook runs from {cwd.name}", result.returncode == 0)
+            if not PROJECT_FILE.exists():
+                expect(f"startup from {cwd.name} requests project initialization", "not initialized, run project-init" in result.stdout)
+            guards = generated_hooks["PreToolUse"]
+            payload = {"tool_name": "Bash", "agent_type": "reviewer", "tool_input": {"command": "python -m tools.setup"}}
+            result = subprocess.run(guards[0]["hooks"][0]["command"], shell=True, cwd=cwd, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+            expect(f"the generated command hook rejects a forbidden command from {cwd.name}", result.returncode == 2 and "runs only one command" in result.stderr)
+            name = ".codex/config.toml" if cwd == ROOT else "MEMORY.md"
+            payload = {"cwd": str(cwd), "tool_name": "apply_patch", "tool_input": {"command": f"*** Begin Patch\n*** Update File: {name}\n@@\n-old\n+new\n*** End Patch"}}
+            result = subprocess.run(guards[1]["hooks"][0]["command"], shell=True, cwd=cwd, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+            expect(f"the generated write hook protects a generated file from {cwd.name}", result.returncode == 2 and "Generated file" in result.stderr)
+        payload = {"agent_type": "implementor", "tool_input": {"command": "python -m tools.test", "run_in_background": True}}
+        result = subprocess.run(guards[2]["hooks"][0]["command"], shell=True, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+        expect("the generated background hook refuses a test without a project-specific command", result.returncode == 2 and "foreground" in result.stderr)
+        agent_id = f"provider-selftest-{time.time_ns()}"
+        payload = {"agent_type": "reviewer", "agent_id": agent_id, "cwd": str(ROOT), "last_assistant_message": "Codex generated hook report"}
+        command = generated_hooks["SubagentStop"][0]["hooks"][0]["command"]
+        result = subprocess.run(command, shell=True, cwd=ROOT / "docs", input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+        reports = list((ROOT / "docs/milestones/tmp/reports").glob(f"*-reviewer-{agent_id[:24]}.md"))
+        expect("the generated Codex stop hook saves its final report", result.returncode == 0 and len(reports) == 1 and read(reports[0]) == "Codex generated hook report\n")
+        for path in reports:
+            path.unlink()
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)

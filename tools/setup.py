@@ -61,8 +61,10 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
-    if args:
-        fail("usage: python -m tools.setup [selftest]")
+    if args not in ([], ["hooks"]):
+        fail("usage: python -m tools.setup [hooks | selftest]")
+    if args == ["hooks"]:
+        return install_hooks()
     if not git_ok("rev-parse", "--is-inside-work-tree"):
         if not git_ok("init", "-b", "main"):
             git("init")
@@ -75,15 +77,7 @@ def run(args):
     if code != 0:
         fail(f"Vale does not run:\n{output}")
     step(f"Python dependencies and {output.strip().splitlines()[-1]} are installed")
-    hook = git_dir() / "hooks" / "pre-commit"
-    hook.parent.mkdir(parents=True, exist_ok=True)
-    with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(HOOK)
-    hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    step("installed the Git pre-commit hook")
-    for name in BUNDLE_HOOKS:
-        add_hook_line(hook.parent / name, BUNDLE_LINE)
-    step(f"the Git hooks {', '.join(BUNDLE_HOOKS)} write the wiki bundle")
+    install_hooks()
     if os.name == "nt" and os.environ.get("PYTHONUTF8") != "1":
         subprocess.run(["setx", "PYTHONUTF8", "1"], capture_output=True, check=False)
         step("set PYTHONUTF8=1 for the user, open a new terminal to use it")
@@ -103,10 +97,25 @@ def run(args):
         line = version_line(provider, shell([found, "--version"])[1]) if found else None
         if line:
             step(line)
-    step("Codex: trust this project, then approve the hooks in /hooks")
+    step("Codex: verify the effective configuration under the signed-in OS user; a sandbox account can load separate state")
+    step("Codex: inspect project settings in /status and trust the generated definitions in /hooks in that native session")
     step("Kilo: keep the Claude Code compatibility off")
     step("Antigravity: open this folder as the workspace, then check the hooks in /hooks")
     step("done. Run the project-init skill when tools/project.toml does not exist")
+
+
+def install_hooks():
+    hook = git_dir() / "hooks" / "pre-commit"
+    if git("config", "--get", "core.hooksPath", check=False):
+        fail("core.hooksPath is configured; install the setup hooks in that directory explicitly")
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(HOOK)
+    hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    step("installed the Git pre-commit hook")
+    for name in BUNDLE_HOOKS:
+        add_hook_line(hook.parent / name, BUNDLE_LINE)
+    step(f"the Git hooks {', '.join(BUNDLE_HOOKS)} write the wiki bundle")
 
 
 if __name__ == "__main__":
