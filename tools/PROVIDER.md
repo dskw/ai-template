@@ -102,6 +102,9 @@ Follow `resume:` before any new operation. Use Git, the plan, problem rows and e
 Do not infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round.
 Keep previous conversations, agent logs and worker outputs optional. A provider switch needs no change to the project.
 
+For an explicit [benchmark experiment](BENCHMARK.md), a separate runner may send approved historical excerpts to the selected provider.
+Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context.
+
 ### Task context
 
 For standalone work run `python -m tools.context prepare --role main --goal "GOAL" --base HEAD`.

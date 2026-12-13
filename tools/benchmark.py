@@ -293,6 +293,8 @@ def compare(first, second, strict=False, project=False):
             if summary["defects"]:
                 blocked.append(f"{name} escaped defects")
         if project:
+            if left["effort"] == "cli-default" or left["effort"].startswith("requested-"):
+                blocked.append("missing observed effort")
             if any(pair["delta"]["retries"] > 0 for pair in pairs.values()):
                 blocked.append("more retries on a task")
             if right["billing"] == "metered" and totals["cost_usd"] is not None and totals["cost_usd"] > 0:
@@ -552,6 +554,12 @@ def selftest():
         advice = command("project", *paths)[1]
         cases["project repeats"] = (advice["evidence"] == "repeated" and not advice["blocked"]
                                     and advice["recommendation"].startswith("Consider model candidate"))
+        unknown = [path.with_suffix(".missing") for path in paths]
+        for effort in ("cli-default", "requested-medium", "requested-high"):
+            for path, records in zip(unknown, (project, candidate, project, repeat), strict=True):
+                save(path, [dict(row, run=path.name, effort=effort) for row in records])
+            advice = command("project", *unknown)[1]
+            cases[f"unobserved {effort}"] = advice["blocked"] == ["pair 1: missing observed effort", "pair 2: missing observed effort"]
         cases["project repeated files"] = rejected(project_report, [first, second, first, second])
         cases["project missing side"] = rejected(project_report, paths[:-1])
         cases["project single pair"] = command("project", first, second)[1]["recommendation"].startswith("Keep")

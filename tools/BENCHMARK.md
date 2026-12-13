@@ -5,7 +5,7 @@ The report counts statuses, observed models, usage sources, rate limit snapshots
 Older logs can attribute a request to the wrong agent. A stop measures lifecycle only. The batch merge validates replies separately.
 The report derives missing Claude totals only when `input`, `output`, `cache_read` and `cache_write` all contain valid counts.
 Keep all trial data in ignored temporary folders. Omit private paths, transcripts and secrets.
-These commands read local files and print to standard output. They never call a model, start workers, contact a service or change bindings.
+The commands in `tools.benchmark` read local files and print to standard output. Only `tools.benchmark_run` with `--execute` calls a model.
 The benchmark gate applies only to tuning. Never require a benchmark to continue project work.
 
 ## Codex observations
@@ -78,6 +78,62 @@ The candidate must avoid additional retries on every task and higher total meter
 It must reduce total time and finish faster on a majority of tasks in each pair.
 Review outliers, token and quota increases, and measurement noise before a decision. A label cannot prove independence or prevent answer disclosure.
 Apply any approved change separately. The command never changes settings.
+
+## Isolated benchmark runner
+
+Use `tools.benchmark_run` only for an experiment that the user requests. The first adapter supports Claude Code with a Max subscription.
+It starts a fresh CLI process for each prompt in a separate empty directory. It sends only the prompt and a fixed instruction.
+The model has no tools, chat history or checkout. Use short approved excerpts. Exclude secrets, private paths and unrelated code.
+A checkout ID identifies the source of the excerpt. The runner does not fetch it.
+
+Keep the suite and results under an ignored `docs/milestones/tmp/` or `docs/research/tmp/` folder.
+Use one UTF-8 JSON file with a unique task name and a full starting commit per case.
+The following example illustrates the format. Replace its example commit and prompt before a trial.
+
+```json
+{"cases":[{"task":"rank","checkout":"0123456789abcdef0123456789abcdef01234567","prompt":"Return only the third item in sorted([7,3,9]).","expected":"9"}]}
+```
+
+For worker trials replace `prompt` and `expected` with `parts`, a list of independent objects with those two fields.
+Give each case at least as many distinct prompts as the larger worker count.
+Each side solves the same prompts. The timer includes login checks per prompt, startup and all waves in that case.
+The worker count measures overlapping calls to the adapter. Network requests can overlap for less time.
+
+### Run a comparison
+
+Verify the path and version of the trusted Claude executable. The VS Code extension can include a different version.
+Check the plan and extra usage settings first. Disable paid extra usage in the account if you need a hard spending limit.
+The adapter checks the first-party Max login, rejects API overrides and stops on a missing or adverse rate or overage signal.
+That signal arrives after a request. Each run consumes subscription capacity.
+
+```powershell
+$cli = (Get-Command claude.exe).Source
+& $cli --version
+$base = "docs/milestones/tmp"
+python -m tools.benchmark_run "$base/cases.json" "$base/models" --cli $cli --effort medium --max-calls 20
+```
+
+Check the case count, call limit and settings in the preview. Append `--execute` to send the prompts.
+The defaults compare Sonnet with Haiku in two pairs. The runner alternates order by task and reverses the order on the second pair.
+For a worker comparison use a separate output folder and the following options with a multipart suite.
+
+```text
+--model-a haiku --model-b haiku --workers-a 1 --workers-b 4 --effort medium --max-calls 80
+```
+
+Use a new folder for each run. Keep incomplete runs separate. Never combine partial runs with a repeat.
+The runner compares each reply with the expected text after it trims whitespace. One mismatch fails the case.
+The manifest records the suite digest, controls and CLI version. The raw file contains private answers and measurements.
+Use `blind.jsonl` for independent follow-up checks, then match the random IDs with `raw.jsonl` and record verified defect counts in copies of the trial files.
+Without follow-up, leave `escaped_defects` at `null`. A CLI default or requested effort without an observation blocks tuning.
+Use one set of matching files to create the report.
+
+```powershell
+$run = "$base/models"
+python -m tools.tuning "$run/A.jsonl" "$run/B.jsonl" "$run/A2.jsonl" "$run/B2.jsonl"
+```
+
+Run `python -m tools.benchmark_run selftest` for offline checks with no provider requests.
 
 ## Workflow tuning
 
