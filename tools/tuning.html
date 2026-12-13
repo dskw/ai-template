@@ -122,6 +122,28 @@ thead th { overflow-wrap: normal }
       </div>
     </div>
     <div class="panels">
+      <section id="prices" hidden>
+        <h2>API list prices</h2>
+        <div class="scroll" tabindex="0" role="region" aria-label="API list prices">
+          <table>
+            <thead><tr><th>Trial</th><th>Attempts</th><th>Accepted</th><th>Total USD</th><th>USD per accepted</th></tr></thead>
+            <tbody id="costs"></tbody>
+          </table>
+        </div>
+        <p class="note">Totals include failed attempts across all pairs. These estimates use API list prices. Subscription charges and allowance use follow different rules.</p>
+        <p class="note">Acceptance requires a pass, verification and no escaped defects. Missing checks or follow-up leave acceptance unknown. A dash means unavailable.</p>
+      </section>
+      <section id="usage" hidden>
+        <h2>Subscription usage</h2>
+        <div class="scroll" tabindex="0" role="region" aria-label="Subscription usage">
+          <table>
+            <thead><tr><th>Window</th><th>Readings</th><th>First %</th><th>Last %</th><th>Change (pp)</th></tr></thead>
+            <tbody id="windows"></tbody>
+          </table>
+        </div>
+        <p class="note">Readings follow responses. The change in percentage points excludes usage before the first reading and can include other account activity.</p>
+        <p class="note">You cannot assign this change to either trial. Identical readings can hide small changes.</p>
+      </section>
       <section>
         <h2 id="checks"></h2>
         <ul id="blockers"></ul>
@@ -239,6 +261,27 @@ function row(label) {
   th.scope = "row";
   tr.append(th);
   return tr;
+}
+if (data.api_list) {
+  for (const side of sides) {
+    const tr = row(side);
+    for (const key of ["attempts", "accepted", "list_usd", "list_usd_per_accepted"]) {
+      const value = data.api_list[side][key];
+      tr.append(element("td", value == null ? "\u2014" : value.toLocaleString("en-US", {maximumSignificantDigits: 7})));
+    }
+    get("costs").append(tr);
+  }
+  get("prices").hidden = false;
+}
+if (data.allowance) {
+  for (const [key, name] of [["seven_day", "7 days"], ["five_hour", "5 hours"]]) {
+    const tr = row(name);
+    const usage = data.allowance[key];
+    for (const field of ["readings", "first_pct", "last_pct"]) tr.append(element("td", format(field, usage[field])));
+    tr.append(element("td", usage.change_pp == null ? usage.status : change(key, usage.change_pp)));
+    get("windows").append(tr);
+  }
+  get("usage").hidden = false;
 }
 function evidence(box, round) {
   const increases = round.tradeoffs.map(key => metrics[key]);

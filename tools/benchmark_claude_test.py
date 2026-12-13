@@ -17,9 +17,12 @@ def selftest():
     init = dict(type="system", subtype="init", apiKeySource="none", tools=[], mcp_servers=[], model=model,
                 plugins=[{"path": "builtin"}], per_turn_effort_active=True)
     message = dict(role="assistant", model=model, content=[{"type": "text", "text": "yes"}])
-    rate = dict(status="allowed", isUsingOverage=False)
-    usage = dict(input_tokens=42, output_tokens=13, cache_read_input_tokens=20, cache_creation_input_tokens=0)
-    provider = dict(provider="firstParty", canonicalModel=model, costBasis="list")
+    windows = dict(five_hour=dict(utilization=0.25, resetsAt=1800000000, detail="private"),
+                   seven_day=dict(utilization=0.11, resetsAt=1800400000), other="private")
+    rate = dict(status="allowed", isUsingOverage=False, unifiedWindows=windows)
+    usage = dict(input_tokens=42, output_tokens=13, cache_read_input_tokens=20, cache_creation_input_tokens=7,
+                 cache_creation=dict(ephemeral_1h_input_tokens=5, ephemeral_5m_input_tokens=2), detail="private")
+    provider = dict(provider="firstParty", canonicalModel=model, costBasis="list", costUSD=0.0001252)
     result = dict(type="result", subtype="success", is_error=False, result="yes", usage=usage, permission_denials=[],
                   modelUsage={model: provider}, total_cost_usd=1.5)
     prompt = "Read this plain excerpt.\n'private' \u00fc"
@@ -65,18 +68,35 @@ def selftest():
         request = (exe, "haiku", "default", prompt, 120)
         answer = invoke(*request)
         args, data, cwd, child = calls[-1]
-        cases["usage and uncertainty"] = answer == {"model": model, "effort": None, "tokens": 75, "answer": "yes"}
+        cases["usage and uncertainty"] = answer == dict(
+            model=model, effort=None, answer="yes", tokens=82, input=42, output=13, cache_read=20, cache_write=7,
+            cache_write_1h=5, cache_write_5m=2, list_usd=0.0001252,
+            allowance=dict(five_hour=dict(used_pct=25, reset=1800000000), seven_day=dict(used_pct=11, reset=1800400000)))
         cases["stdin"] = data == prompt and all("private" not in arg for arg in args)
         cases["isolated"] = (not Path(cwd).exists() and args[0] == str(exe) and "--effort" not in args and
                              args[args.index("--tools") + 1] == args[args.index("--setting-sources") + 1] == "" and
                              json.loads(args[args.index("--settings") + 1])["disableAllHooks"] and
                              {"--no-session-persistence", "--strict-mcp-config", "--no-chrome", "--disable-slash-commands", "-p"} <= set(args)
                              and "SECRET" not in child and child["DISABLE_AUTOUPDATER"] == "1")
-        output = events(reply=dict(message, effort="medium"), final=dict(result, usage=dict(usage, output_tokens=False)))
+        output = events(reply=dict(message, effort="medium"), limit=dict(rate, unifiedWindows=None),
+                        final=dict(result, usage=dict(usage, output_tokens=False, cache_creation="private"),
+                                   modelUsage={model: dict(provider, costBasis="unknown")}))
         answer = invoke(exe, "haiku", "medium", prompt, 120)
         cases["observed effort"] = answer["effort"] == "medium" and answer["tokens"] is None and "--effort" in calls[-1][0]
+        cases["unknown fields"] = (answer["output"] is answer["cache_write_1h"] is answer["cache_write_5m"] is answer["list_usd"] is None
+                                   and answer["input"] == 42 and answer["allowance"] == dict(five_hour=None, seven_day=None))
         cases["fresh directory"] = len(set(call[2] for call in calls)) == len(calls)
         rejected("wrong effort", invoke, exe, "haiku", "high", prompt, 120)
+        for index, value in enumerate((True, -1, "private", float("nan"), float("inf"), 2**63, None)):
+            limits = dict(five_hour=dict(utilization=value, resetsAt=1800000000), seven_day=dict(utilization=0.5, resetsAt=value))
+            output = events(limit=dict(rate, unifiedWindows=limits), final=dict(result, modelUsage={model: dict(provider, costUSD=value)}))
+            answer = invoke(*request)
+            cases[f"invalid measurements {index}"] = answer["list_usd"] is None and answer["allowance"] == dict(five_hour=None, seven_day=None)
+        limits = dict(five_hour=dict(utilization=0, resetsAt=1800000000), seven_day=dict(utilization=1.01, resetsAt=1800400000))
+        output = events(limit=dict(rate, unifiedWindows=limits), final=dict(result, modelUsage={model: dict(provider, costUSD=0)}))
+        answer = invoke(*request)
+        cases["zero observations"] = (answer["list_usd"] == 0 and answer["allowance"] ==
+                                      dict(five_hour=dict(used_pct=0, reset=1800000000), seven_day=None))
         for key, value in (("loggedIn", False), ("apiProvider", "bedrock"), ("authMethod", "api_key"),
                            ("subscriptionType", "pro"), ("apiKeySource", "env")):
             status = dict(login, **{key: value})

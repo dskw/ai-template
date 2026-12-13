@@ -7,12 +7,13 @@ import tempfile
 from pathlib import Path
 
 from tools._lib import Fail, fail
-from tools.agent_report import claude_total
-from tools.benchmark import mismatches
+from tools.agent_report import claude_total, count
+from tools.benchmark import mismatches, valid
 from tools.provider import EFFORTS
 from tools.routing import unique
 
 
+WINDOWS = ("five_hour", "seven_day")
 _SETTINGS = ["--setting-sources", ""]
 _ISOLATION = [
     *_SETTINGS, "--settings", json.dumps({"disableAllHooks": True, "enabledPlugins": {}, "autoMemoryEnabled": False}),
@@ -91,6 +92,17 @@ def validate_prompt(prompt):
         fail("Expected a plain excerpt without file references or commands, up to 1 MiB")
 
 
+def _window(windows, name):
+    window = windows.get(name) if isinstance(windows, dict) else None
+    if not isinstance(window, dict):
+        return None
+    used = window.get("utilization")
+    reset = count(window.get("resetsAt"))
+    if valid(used, decimal=True) and used <= 1 and reset:
+        return {"used_pct": used * 100, "reset": reset}
+    return None
+
+
 def invoke(executable, model, effort, prompt, timeout):
     if model not in ("haiku", "sonnet", "opus") or effort not in (*EFFORTS, None, "default"):
         fail("Unsupported Claude model or effort")
@@ -103,7 +115,7 @@ def invoke(executable, model, effort, prompt, timeout):
         args.extend(["--effort", effort])
     output = _run(executable, args, timeout, prompt)
     init, result, observed, actual = None, None, None, None
-    allowed = False
+    allowance = None
     for line in output.split("\n"):
         event = _object(line)
         event_type = event.get("type")
@@ -123,7 +135,8 @@ def invoke(executable, model, effort, prompt, timeout):
             rate = event.get("rate_limit_info")
             if not isinstance(rate, dict) or rate.get("status") != "allowed" or rate.get("isUsingOverage") is not False:
                 fail("Claude reported a rate limit or possible overage")
-            allowed = True
+            windows = rate.get("unifiedWindows")
+            allowance = {key: _window(windows, key) for key in WINDOWS}
         elif event_type == "assistant":
             message = event.get("message")
             if not isinstance(message, dict) or message.get("role") != "assistant":
@@ -150,7 +163,7 @@ def invoke(executable, model, effort, prompt, timeout):
                 if level not in EFFORTS or effort not in (None, "default", level) or actual not in (None, level):
                     fail("Claude reported an unexpected effort")
                 actual = level
-    if not init or not result or not allowed or not observed:
+    if not init or not result or allowance is None or not observed:
         fail("Claude omitted initialization, model, rate status or result")
     models = result.get("modelUsage")
     if init.get("model") != observed or not isinstance(models, dict) or list(models) != [observed]:
@@ -167,9 +180,15 @@ def invoke(executable, model, effort, prompt, timeout):
     if (result.get("stop_reason") == "tool_use" or info.get("webSearchRequests")
             or not isinstance(server, dict) or any(server.values())):
         fail("Claude reported tool usage")
-    tokens = claude_total({"input": usage.get("input_tokens"), "output": usage.get("output_tokens"),
-                           "cache_read": usage.get("cache_read_input_tokens"), "cache_write": usage.get("cache_creation_input_tokens")})
-    return {"model": observed, "effort": actual, "tokens": tokens, "answer": answer}
+    creation = usage.get("cache_creation")
+    creation = creation if isinstance(creation, dict) else {}
+    counts = dict(input=count(usage.get("input_tokens")), output=count(usage.get("output_tokens")),
+                  cache_read=count(usage.get("cache_read_input_tokens")), cache_write=count(usage.get("cache_creation_input_tokens")),
+                  cache_write_1h=count(creation.get("ephemeral_1h_input_tokens")),
+                  cache_write_5m=count(creation.get("ephemeral_5m_input_tokens")))
+    price = info.get("costUSD") if info.get("costBasis") == "list" else None
+    return dict(model=observed, effort=actual, tokens=claude_total(counts), answer=answer, **counts,
+                list_usd=price if valid(price, decimal=True) else None, allowance=allowance)
 
 
 def selftest():

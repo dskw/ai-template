@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import threading
 from contextlib import redirect_stdout
@@ -40,7 +41,11 @@ def selftest():
                 if cls.barrier and len(calls) <= 4:
                     cls.barrier.wait(timeout=5)
                 answer = "  private\n" if model == "sonnet" else "Private"
-                return dict(model=f"claude-{model}-4", effort=effort, answer=answer, tokens=None if prompt == "last" else 7)
+                short = dict(used_pct=12 if prompt == "second" else 11, reset=1800000000)
+                week = dict(used_pct=9, reset=1800400000 if prompt != "last" else 1801004800)
+                return dict(model=f"claude-{model}-4", effort=effort, answer=answer, tokens=None if prompt == "last" else 7,
+                            list_usd=None if prompt == "prompt1" else 0.0001252,
+                            allowance=dict(five_hour=None if prompt == "prompt1" else short, seven_day=week))
 
         def command(name, *args, dry=False, refused=""):
             argv = [rel(path), rel(root / name), *args]
@@ -73,6 +78,14 @@ def selftest():
         checks["no overwrite"] = Offline.starts == 1 and len(calls) == 8
         raw = rows("out/raw.jsonl")
         checks["order"] = [row["trial"] for row in raw] == ["A", "B", "B", "A", "B2", "A2", "A2", "B2"]
+        batch = raw[0]["allowance"]["batch"]
+        checks["invocation order"] = (re.fullmatch("[a-f0-9]{32}", batch) and
+                                      all(row["allowance"]["batch"] == batch and row["allowance"]["order"] == i
+                                          for i, row in enumerate(raw, 1)))
+        trials = {(name, row["task"]): row for name in ("A", "B", "A2", "B2") for row in rows(f"out/{name}.jsonl")}
+        checks["matched observations"] = all(trials[row["trial"], row["task"]]["allowance"] == row["allowance"] for row in raw)
+        checks["list prices"] = all(row["list_usd"] == (0.0001252 if row["task"] == "x0" else None)
+                                    and row.get("cost_usd") is row.get("quota_units") is None for row in trials.values())
         checks["prompts only"] = [prompt for _, prompt in calls] == ["prompt0", "prompt0", "prompt1", "prompt1"] * 2
         blind = rows("out/blind.jsonl")
         checks["blind"] = (len({item["id"] for item in blind}) == 8 and all(set(item) == {"task", "id", "answers"} for item in blind)
@@ -89,6 +102,7 @@ def selftest():
                               and json.loads(read(root / "out/manifest.json"))["cli"]["version"] == "1.2.3")
         checks["controls"] = command("repeat")["controls"] == result["controls"]
         checks["runs"] = rows("out/A.jsonl")[0]["run"] != rows("repeat/A.jsonl")[0]["run"]
+        checks["separate batches"] = batch != rows("repeat/A.jsonl")[0]["allowance"]["batch"]
         calls.clear()
         Offline.limit = 2
         command("stop", refused="Usage limit")
@@ -99,10 +113,23 @@ def selftest():
         write(path, json.dumps({"cases": [dict(task="group", checkout="b" * 40, parts=parts)]}))
         calls.clear()
         Offline.barrier = threading.Barrier(4)
-        group = command("group", "--model-b", "sonnet", "--workers-a", "4", "--pairs", "1", "--effort", "medium")
+        parallel_args = ("--model-b", "sonnet", "--workers-a", "4", "--pairs", "1", "--effort", "medium")
+        group = command("group", *parallel_args)
         pair = benchmark.project_report([root / "group/A.jsonl", root / "group/B.jsonl"])["rounds"][0]
         checks["concurrency"] = (pair["setting"] == "workers" and pair["A"]["workers"] == 4 and pair["B"]["workers"] == 1
                                  and pair["A"]["effort"] == "medium" and pair["delta"]["tokens"] is None and group["calls"] == 8)
+        parallel, serial = rows("group/A.jsonl")[0], rows("group/B.jsonl")[0]
+        checks["price per case"] = parallel["list_usd"] == serial["list_usd"] == 0.0005008
+        checks["parallel snapshots"] = (parallel["allowance"]["five_hour"] == dict(used_pct=12, reset=1800000000)
+                                        and parallel["allowance"]["seven_day"] is None)
+        checks["serial snapshots"] = (serial["allowance"]["five_hour"]["used_pct"] == 11 and
+                                      serial["allowance"]["seven_day"]["reset"] == 1801004800)
+        parts[0]["prompt"] = "prompt1"
+        write(path, json.dumps({"cases": [dict(task="partial", checkout="b" * 40, parts=parts)]}))
+        calls.clear()
+        command("partial", *parallel_args)
+        partial = rows("partial/A.jsonl")[0]
+        checks["partial measurements"] = partial["list_usd"] is partial["allowance"]["five_hour"] is None
         write(path, '{"cases":[],"cases":[]}')
         command("bad", refused="duplicate JSON")
         write(path, json.dumps({"cases": [cases[0], cases[0]]}))

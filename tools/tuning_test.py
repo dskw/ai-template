@@ -23,6 +23,7 @@ def selftest():
             return output.strip()
 
         checkout = "a" * 40
+        batch = "ab" * 16
         baseline = dict(checkout=checkout, provider="codex", profile="balanced", billing="subscription",
                         controls="private-controls", model="base", effort="medium", strategy="standard",
                         workers=1, passed=True, verified=True, retries=0, elapsed_ms=120, tokens=50, escaped_defects=0)
@@ -50,7 +51,7 @@ def selftest():
                 fail("expected a timestamped one-off report")
             page = read(path)
             path.unlink()
-            if any(value in page for value in ("private-", checkout, "__TUNING_DATA__")):
+            if any(value in page for value in ("private-", checkout, batch, "1900000000", "__TUNING_DATA__")):
                 fail("the report leaked trial metadata or retained the placeholder")
             script = re.search(r'<script [^>]*type="application/json"[^>]*>(.*?)</script>', page, re.S)
             if not script:
@@ -88,6 +89,51 @@ def selftest():
         cost = report(*trials({"model": "other", "cost_usd": 2}, billing="metered", cost_usd=1, premium_tokens=10))
         if not cost["blocked"] or "metered cost" not in " ".join(cost["next_steps"]):
             fail("a faster model cannot justify higher metered charges")
+
+        def measured(*, window=None, allowance=None, **change):
+            paths = trials({"model": "other", "list_usd": 0.0002}, provider="claude", list_usd=0.0001)
+            for index, name in enumerate(paths):
+                rows = [json.loads(line) for line in read(root / name).splitlines()]
+                for i, row in enumerate(rows):
+                    order = (index // 2 * len(rows) + i) * 2 + 1 + (index + i + index // 2) % 2
+                    weekly = dict(used_pct=30 + order / 100, reset=1900000000)
+                    reading = dict(batch=batch, order=order, seven_day=weekly, five_hour=dict(used_pct=4, reset=1900000000))
+                    row["allowance"] = reading
+                    if order == 2:
+                        weekly.update(window or {})
+                        reading.update(allowance or {})
+                        row.update(change)
+                write(root / name, "".join(json.dumps(row) + "\n" for row in reversed(rows)))
+            return paths
+
+        measured_result = report(*measured())
+        prices = measured_result["api_list"]
+        usage = measured_result["allowance"]
+        if (measured_result["blocked"] or measured_result["rounds"][0]["delta"]["cost_usd"] is not None
+                or prices["A"]["list_usd"] != 0.001 or prices["B"]["list_usd_per_accepted"] != 0.0002
+                or usage["seven_day"] != dict(readings=20, first_pct=30.01, last_pct=30.2, change_pp=0.19, status="observed")
+                or usage["five_hour"]["change_pp"] is not None or usage["five_hour"]["status"] != "below resolution"):
+            fail("expected separate API prices and ordered account readings across both sides and repeats")
+        for field in ({"passed": False}, {"verified": False}, {"escaped_defects": 1}):
+            price = report(*measured(**field))["api_list"]["B"]
+            if price != dict(attempts=10, accepted=9, list_usd=0.002, list_usd_per_accepted=0.002 / 9):
+                fail("the cost of unsuccessful attempts must count toward each accepted result")
+        for field in ("escaped_defects", "verified", "list_usd"):
+            price = report(*measured(**{field: None}))["api_list"]["B"]
+            if price["list_usd_per_accepted"] is not None or price["list_usd"] != (None if field == "list_usd" else 0.002):
+                fail("incomplete evidence cannot support a price per accepted result")
+        zero = report(*trials({"model": "other", "passed": False}, provider="claude", list_usd=0))["api_list"]
+        if zero["B"]["accepted"] != 0 or zero["B"]["list_usd_per_accepted"] is not None or zero["A"]["list_usd_per_accepted"] != 0:
+            fail("distinguish zero price from zero accepted results")
+        for field in ({"window": {"reset": 1900000001}}, {"window": {"used_pct": 29}}, {"allowance": {"seven_day": None}},
+                      {"allowance": {"batch": "c" * 32}}, {"allowance": {"order": 1}}):
+            if report(*measured(**field))["allowance"]["seven_day"]["change_pp"] is not None:
+                fail("do not infer usage across resets, decreases, gaps, mixed batches or ambiguous order")
+        for field in ({"window": {"used_pct": 101}}, {"window": {"reset": True}}, {"allowance": {"batch": "private"}},
+                      {"allowance": {"order": 0}}, {"allowance": {"extra": "private"}}):
+            command(*measured(**field), refused="invalid allowance")
+        for price in (-1, float("inf"), True):
+            command(*measured(list_usd=price), refused="invalid list_usd")
         local = report(*trials({"strategy": "split"}, provider="kilo", profile="local", model="Qwen3",
                                billing="metered", premium_tokens=0, cost_usd=0))
         if local["blocked"] or "security" not in local["recommendation"] or "one worker" not in " ".join(local["next_steps"]):

@@ -78,8 +78,21 @@ def measure(parts, workers, invoke):
     total = None if None in tokens else sum(tokens)
     if total is not None and not benchmark.valid(total):
         fail("Token total is too large")
+    prices = benchmark.measure(replies, "list_usd")
+    price = None if prices["missing"] else prices["sum"]
+    if price is not None and not benchmark.valid(price, decimal=True):
+        fail("List price total is too large")
+    allowance = {}
+    for key in benchmark_claude.WINDOWS:
+        windows = [(reply.get("allowance") or {}).get(key) for reply in replies]
+        if workers == 1:
+            allowance[key] = windows[-1]
+        elif None in windows or len({window["reset"] for window in windows}) != 1:
+            allowance[key] = None
+        else:
+            allowance[key] = max(windows, key=lambda window: window["used_pct"])
     return dict(id=secrets.token_hex(16), parts=replies, workers=peak, passed=passed, elapsed_ms=elapsed,
-                tokens=total)
+                tokens=total, list_usd=price, allowance=allowance)
 
 
 def save_rows(path, records):
@@ -88,6 +101,7 @@ def save_rows(path, records):
 
 def collect(folder, cases, plan, invoke):
     records, efforts, models = [], set(), {}
+    batch = secrets.token_hex(16)
     try:
         for pair in range(plan["pairs"]):
             for index, case in enumerate(cases):
@@ -95,6 +109,7 @@ def collect(folder, cases, plan, invoke):
                     config = plan[side]
                     trial = side + (str(pair + 1) if pair else "")
                     result = measure(case["parts"], config["workers"], lambda prompt: invoke(config["model"], prompt))
+                    result["allowance"].update(batch=batch, order=len(records) + 1)
                     records.append(dict(trial=trial, task=case["task"], checkout=case["checkout"], **result))
                     if result["workers"] != config["workers"]:
                         fail("Peak concurrency did not match the requested worker count")
@@ -113,7 +128,7 @@ def collect(folder, cases, plan, invoke):
     trials = {}
     for record in records:
         trial = record["trial"]
-        row = {key: record[key] for key in ("task", "checkout", "passed", "elapsed_ms", "workers", "tokens")}
+        row = {key: record[key] for key in ("task", "checkout", "passed", "elapsed_ms", "workers", "tokens", "list_usd", "allowance")}
         trials.setdefault(trial, []).append(dict(row, provider=plan["provider"], profile="balanced", billing="subscription",
                                                  model=models[trial[0]], effort=effort, controls=plan["controls"],
                                                  strategy=plan["strategy"], run=plan["runs"][trial],

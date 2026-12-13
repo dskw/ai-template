@@ -29,7 +29,8 @@ PRIMARY = {
     "quality": ("retries",),
     "balanced": (*RESOURCES, "quota_units"),
 }
-DECIMALS = ("cost_usd", "quota_units", "seconds")
+DECIMALS = ("cost_usd", "list_usd", "quota_units", "seconds")
+WINDOWS = ("seven_day", "five_hour")
 
 
 def observe(path, thread=None):
@@ -170,6 +171,22 @@ def template(checkout, provider, profile, strategy=None, billing="metered", goal
             for task in catalog()]
 
 
+def valid_allowance(value):
+    if not isinstance(value, dict) or value.keys() != {"batch", "order", *WINDOWS}:
+        return False
+    if not re.fullmatch("[a-f0-9]{32}", label(value["batch"]) or "") or not valid(value["order"]) or not value["order"]:
+        return False
+    for key in WINDOWS:
+        sample = value[key]
+        if sample is None:
+            continue
+        if (not isinstance(sample, dict) or sample.keys() != {"used_pct", "reset"}
+                or not valid(sample["used_pct"], True) or sample["used_pct"] > 100
+                or not valid(sample["reset"]) or not sample["reset"]):
+            return False
+    return True
+
+
 def trials(path, strict=False, project=False):
     strict = strict or project
     tasks, targets = {}, set()
@@ -206,8 +223,12 @@ def trials(path, strict=False, project=False):
                     fail(f"{path}:{number}: local trials require one worker and the observed Qwen model")
             identity += (model, strategy, controls)
             if project:
-                if goal is not None or row.keys() - {*fields, *MEASURES, "task", "checkout", "passed", "verified"}:
+                if goal is not None or row.keys() - {*fields, *MEASURES, "task", "checkout", "passed", "verified", "list_usd", "allowance"}:
                     fail(f"{path}:{number}: use the project trial fields without a goal")
+                if row.get("list_usd") is not None and not valid(row["list_usd"], True):
+                    fail(f"{path}:{number}: invalid list_usd")
+                if row.get("allowance") is not None and not valid_allowance(row["allowance"]):
+                    fail(f"{path}:{number}: invalid allowance")
                 effort, run = label(row.get("effort")), label(row.get("run"))
                 if any(not value or value.lower() in ("inherit", "unknown") for value in (effort, run)):
                     fail(f"{path}:{number}: expected observed effort and a run label")
@@ -255,9 +276,12 @@ def delta(a, b):
     return b - a
 
 
-def compare(first, second, strict=False, project=False):
+def compare(first, second, strict=False, project=False, attempts=None):
     tasks, left = trials(first, strict, project)
     other, right = trials(second, strict, project)
+    if attempts is not None:
+        attempts["A"].extend(tasks.values())
+        attempts["B"].extend(other.values())
     if tasks.keys() != other.keys() or any(row["checkout"] != other[task]["checkout"] for task, row in tasks.items()):
         fail("The trials need the same tasks and the same checkout for each task")
     pairs = {}
@@ -330,13 +354,53 @@ def recommend(result):
     return f"Repeat the pair independently before considering {key} {result['B'][key]} for {result['B']['provider']}." + note
 
 
+def api_list(group):
+    cost = measure(group, "list_usd")
+    total = None if cost["missing"] else cost["sum"]
+    accepted = None
+    if all(row.get("verified") is not None and row.get("escaped_defects") is not None for row in group):
+        accepted = sum(row["passed"] and row["verified"] and row["escaped_defects"] == 0 for row in group)
+    return {"attempts": len(group), "accepted": accepted, "list_usd": total,
+            "list_usd_per_accepted": total / accepted if accepted and total is not None else None}
+
+
+def account_usage(group):
+    ordered = sorted((row["allowance"] for row in group if row.get("allowance")), key=lambda item: item["order"])
+    result = {}
+    for key in WINDOWS:
+        samples = [item[key] for item in ordered if item[key] is not None]
+        summary = dict(readings=len(samples), first_pct=None, last_pct=None, change_pp=None)
+        result[key] = summary
+        if len(ordered) != len(group) or not samples:
+            summary["status"] = "missing"
+        elif len({item["batch"] for item in ordered}) != 1:
+            summary["status"] = "multiple batches"
+        elif any(b["order"] != a["order"] + 1 for a, b in zip(ordered, ordered[1:])):
+            summary["status"] = "inconsistent order"
+        else:
+            values = [sample["used_pct"] for sample in samples]
+            summary.update(first_pct=values[0], last_pct=values[-1])
+            if len(samples) < len(group):
+                summary["status"] = "missing readings"
+            elif len({sample["reset"] for sample in samples}) != 1:
+                summary["status"] = "reset"
+            elif any(b < a for a, b in zip(values, values[1:])):
+                summary["status"] = "decrease"
+            elif values[-1] == values[0]:
+                summary["status"] = "below resolution"
+            else:
+                summary.update(status="observed", change_pp=delta(values[0], values[-1]))
+    return result
+
+
 def project_report(paths):
     if len(paths) < 2 or len(paths) % 2:
         fail(USAGE)
     rounds, runs, blocked = [], set(), []
+    attempts = {"A": [], "B": []}
     reference = None
     for first, second in zip(paths[::2], paths[1::2], strict=True):
-        result = compare(first, second, project=True)
+        result = compare(first, second, project=True, attempts=attempts)
         rounds.append(result)
         tasks = {task: pair["checkout"] for task, pair in result["pairs"].items()}
         settings = tuple(result[side][key] for side in ("A", "B") for key in (*PROJECT_CONTROLS, *PROJECT_SETTINGS))
@@ -359,8 +423,13 @@ def project_report(paths):
     if not blocked:
         advice = (f"Consider {key} {candidate[key]} for these {candidate['provider']} tasks only. "
                   "Review individual results and usage limits with the user before any change.")
-    return {"evidence": "pilot" if pilot else "repeated", "tasks": count, "setting": key, "blocked": blocked,
-            "recommendation": advice, "rounds": rounds}
+    report = {"evidence": "pilot" if pilot else "repeated", "tasks": count, "setting": key, "blocked": blocked,
+              "recommendation": advice, "rounds": rounds}
+    group = attempts["A"] + attempts["B"]
+    if any("list_usd" in row or "allowance" in row for row in group):
+        report["api_list"] = {side: api_list(rows) for side, rows in attempts.items()}
+        report["allowance"] = account_usage(group)
+    return report
 
 
 def selftest():

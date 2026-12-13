@@ -135,6 +135,34 @@ python -m tools.tuning "$run/A.jsonl" "$run/B.jsonl" "$run/A2.jsonl" "$run/B2.js
 
 Run `python -m tools.benchmark_run selftest` for offline checks with no provider requests.
 
+### Price and subscription usage
+
+For a subscription, compare quality, elapsed time and allowance use for verified work.
+Report API list prices separately. Different models and token categories can have different prices.
+A larger token count alone cannot identify the more expensive model.
+
+| Field | What it measures |
+|---|---|
+| `list_usd` | The CLI estimate at API list prices. A subscription can cover this usage. |
+| `cost_usd` | Actual metered cost in USD, when available. Use `null` for a subscription without a measured charge. |
+| `quota_units` | Provider units for a specific task, only when the provider supplies them |
+| `allowance` | Snapshots of account usage across the five-hour and seven-day windows after responses |
+
+The cost per accepted result divides the list price of all attempts by the number of verified passes without escaped defects.
+Include failed attempts in the numerator. Incomplete prices or follow-up checks can leave this ratio unknown.
+The runner also saves input, output, cache read and cache write counts when available.
+The five-minute and one-hour counts describe the cache writes. Never add them to the total a second time.
+
+Keep the original batch and order fields when you grade a copy of the trial results.
+Each allowance window holds a used percentage and a reset time. Read the change in percentage points.
+The first reading follows the first response. The change excludes any usage before that reading.
+Parallel calls can share a reading. Other sessions on the account can affect the same limits.
+Never sum the readings or assign the account change to one model in an interleaved comparison.
+An unchanged reading can hide usage below the display precision. A reset or missing reading can prevent a comparison.
+
+For plan details see [Claude usage limits](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work).
+See [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) for separate rates by token category.
+
 ## Workflow tuning
 
 Use the [milestone report](REPORTS.md) to choose one question. Test that question with the project records above.
