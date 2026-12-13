@@ -3,8 +3,8 @@
 The layers and the structural dependencies of the project. A step names each dependency whose trigger it meets.
 
 ## Layers
-| Name | Type | Modules | Uses |
-|---|---|---|---|
+| Name | Type | Modules | Uses | Owns |
+|---|---|---|---|---|
 
 ## Dependencies
 | ID | Systems | Trigger | Action | Validation |

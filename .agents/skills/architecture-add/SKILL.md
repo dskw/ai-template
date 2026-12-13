@@ -8,7 +8,7 @@ The format and the rules of the file are in `docs/ARCHITECTURE_CONVENTIONS.md`, 
 
 ## Procedure
 1. Work in the main repository. Read `docs/ARCHITECTURE.md`.
-2. For a layer row, write the name, the type, the modules and the layers that they use. Show the user the row. After a yes, run `python -m tools.architecture layer <name> <layer|group> "<modules>" "<uses>" "<source>"`. Stop here.
+2. For a layer or group, show the user the name, type, modules, layers they use and responsibility under AR023. Ask for approval of the whole row. After a yes, run `python -m tools.architecture layer <name> <layer|group> "<modules>" "<uses>" "<owns>" "<source>"`. Stop here.
 3. For a dependency, write the row as text: the two systems, the trigger, the action and the validation. Each cell is one sentence.
    The trigger names the kinds of change that meet it, not only the kinds of state that the row guards. Name each kind, for example an added part, a changed part, a part of one side only or a changed restore.
 4. Check the row against the rules of the section. Stop and tell the caller the reason when one rule fails:

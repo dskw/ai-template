@@ -16,14 +16,22 @@ Each rule has an id. A review problem names the id.
 ## Architecture file
 `docs/ARCHITECTURE.md` holds the layers and the structural dependencies of the project.
 
-```
+````
 ## Layers
-| Name | Type | Modules | Uses |
-|---|---|---|---|
-| model | layer | `route`, `stop` | model |
-| app | layer | each other module | model, app |
-| session | group | `session`, `state` | model, app |
-| restart | group | `restart`, `resume` | model, app |
+| Name | Type | Modules | Uses | Owns |
+|---|---|---|---|---|
+| model | layer | `route`, `stop` | model | Validate routes and stops |
+| app | layer | each other module | model, app | Coordinate user actions |
+| session | group | `session`, `state` | model, app | Track the current session |
+| restart | group | `restart`, `resume` | model, app | Restore a saved session |
+
+```mermaid
+flowchart LR
+    n_app["app"] --> n_app & n_model
+    n_model["model"] --> n_model
+    n_restart("restart") --> n_app & n_model
+    n_session("session") --> n_app & n_model
+```
 
 ## Dependencies
 | ID | Systems | Trigger | Action | Validation |
@@ -34,7 +42,7 @@ Each rule has an id. A review problem names the id.
 - added layer model M003 2026-11-08
 - added DEP-02 M003 2026-11-10
 - changed DEP-02 user 2026-11-12
-```
+````
 
 | ID | Rule |
 |---|---|
@@ -51,5 +59,8 @@ Each rule has an id. A review problem names the id.
 | AR020 | The section `Layers` holds one row per layer and per named group of modules. `Type` is `layer` or `group`. `Uses` names the layers that the modules of the row use, or `none`. |
 | AR021 | `Systems` names the two systems of a dependency. Each system is a `Name` of the section `Layers`. The tool refuses another name. |
 | AR022 | `python -m tools.architecture layer` adds a row of the section `Layers` or writes new cells into it, on a decision of the user. A row that another row names stays. |
+| AR023 | `Owns` names the responsibility of the layer or group in 1 to 12 words. The user approves it with the row. The tool reads tables without `Owns`. On the next write it marks each row without a decision as `pending approval`. |
+| AR024 | The reviewer compares each changed module with `Owns`. For a misplaced responsibility, name the code, the current row and the row that owns the decision. Never infer a responsibility from a missing cell or `pending approval`. |
+| AR025 | The tool draws one Mermaid diagram below a nonempty Layers table. Rectangles show layers, rounded boxes show groups and arrows show `Uses`. The tool sorts names and targets and checks the diagram against the table. |
 
 The former ids retire and stay unused. AR001 was C011, AR002 was C012 and the row DEP-01, AR003 was C015. AR004 to AR007 were D2212 to D2215. AR010 was D2201 to D2203. AR011 was D2200, and AR012 to AR018 were D2204 to D2210. AR019 was D2211.

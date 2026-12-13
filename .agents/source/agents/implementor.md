@@ -33,6 +33,14 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 12. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
 13. End with the report as your final text. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
 
+## Regression search
+Use `git bisect` to locate a regression across revisions. Work in a clean disposable clone under the plan's `tmp/` folder.
+- Reproduce the good and bad results there with the same test, inputs and environment. Keep build outputs separate across revisions.
+- Run `git bisect start BAD GOOD` there. Restrict paths only when they cover every input, including dependencies and build settings.
+- Use `git bisect run` with a repeatable check that returns 0 for good, 1 for bad and 125 for untestable revisions.
+- Verify the result against its parent. Report ambiguity if skipped revisions or inconsistent results prevent a conclusion.
+- Always run `git bisect reset` in the clone, even on failure. Preserve the original checkout and its index.
+
 ## Solutions
 The best code is the code that the step never writes.
 - Take the first solution that fits. The order is no code, reuse of the code base, the standard library, an installed dependency and the smallest new code.
