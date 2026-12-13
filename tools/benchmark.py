@@ -1,23 +1,56 @@
+import argparse
 import json
 import math
 import re
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import redirect_stdout
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 
 from tools._lib import ROOT, Fail, fail, main, milestone_logs, read, read_table, write
-from tools.agent_report import RUN_LOG
+from tools.agent_report import RUN_LOG, claude_total, run_usage
 from tools.provider import PROVIDERS
 from tools.routing import PROFILES, unique
 
-USAGE = ("usage: python -m tools.benchmark report [PATH] | cases | template CHECKOUT PROVIDER PROFILE [STRATEGY] | "
+USAGE = ("usage: python -m tools.benchmark report [PATH] | observe FILE [--thread ID] | cases | "
+         "template CHECKOUT PROVIDER PROFILE [STRATEGY] [--billing metered|subscription] [--goal GOAL] | "
          "validate FILE | compare A B | gate A B | recommend A B | selftest")
 RESOURCES = ("elapsed_ms", "tokens", "premium_tokens", "cost_usd")
-MEASURES = ("retries", "escaped_defects", *RESOURCES)
+MEASURES = ("retries", "escaped_defects", *RESOURCES, "quota_units")
 SETTINGS = ("profile", "model", "strategy")
+BILLING = ("metered", "subscription")
+PRIMARY = {
+    "speed": ("elapsed_ms",),
+    "economy": ("tokens", "premium_tokens", "quota_units"),
+    "quality": ("retries",),
+    "balanced": (*RESOURCES, "quota_units"),
+}
+DECIMALS = ("cost_usd", "quota_units", "seconds")
+
+
+def observe(path, thread=None):
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(16 * 1024**2 + 1)
+        if len(data) > 16 * 1024**2:
+            fail("Event input exceeds 16 MiB")
+        text = data.decode("utf-8")
+        if text.lstrip().startswith("["):
+            events = json.loads(text, object_pairs_hook=unique)
+        else:
+            events = [json.loads(line, object_pairs_hook=unique) for line in text.splitlines() if line.strip()]
+    except (OSError, ValueError, RecursionError):
+        fail("Cannot read Codex JSON array or JSONL notifications")
+    if not all(isinstance(event, dict) for event in events):
+        fail("Expected JSON objects")
+    result = run_usage(events, "codex", thread)
+    if thread is None and (result["threads"] or 0) > 1:
+        fail("Multiple Codex threads. Select one with --thread ID.")
+    if thread is not None and result["usage_source"] is None:
+        fail("No cumulative usage for the selected thread")
+    return result
 
 
 def rows(path, trial=False):
@@ -47,8 +80,8 @@ def valid(value, decimal=False):
 
 
 def measure(group, key):
-    values = [row[key] for row in group if valid(row.get(key), key in ("cost_usd", "seconds"))]
-    total = float(sum(Decimal(str(value)) for value in values)) if key == "cost_usd" else sum(values)
+    values = [row[key] for row in group if valid(row.get(key), key in DECIMALS)]
+    total = float(sum(Decimal(str(value)) for value in values)) if key in DECIMALS else sum(values)
     return {"sum": total if values else None, "missing": len(group) - len(values)}
 
 
@@ -77,6 +110,8 @@ def report(path):
             fail(f"{path}:{number}: missing or invalid agent")
         legacy = "provider" not in row and "invocation" not in row
         provider = "claude" if legacy else label(row.get("provider"))
+        if provider == "claude" and row.get("tokens") is None:
+            row["tokens"] = claude_total(row)
         profile = None if legacy else label(row.get("profile"))
         binding = label(row.get("profile" if legacy else "binding_profile"))
         groups[provider, profile, binding, agent].append(row)
@@ -88,9 +123,14 @@ def report(path):
             "binding_profile": binding,
             "agent": agent,
             "runs": len(group),
+            "statuses": Counter(label(row.get("status")) or "unknown" for row in group),
+            "observed_models": Counter(label(row.get("observed_model", row.get("model"))) or "unknown" for row in group),
+            "usage_sources": Counter(label(row.get("usage_source")) or "unknown" for row in group),
+            "rate_limit_snapshots": sum(bool(row.get("rate_limits")) for row in group),
             "model": mismatches(group, "model"),
             "effort": mismatches(group, "effort"),
-            **{key: measure(group, key) for key in ("duration_ms", "seconds", "input", "output", "cache_read", "cache_write", "cost_usd")},
+            **{key: measure(group, key) for key in ("duration_ms", "seconds", "input", "output", "cache_read", "cache_write",
+                                                  "reasoning_output", "tokens", "cost_usd", "quota_units")},
         })
     return result
 
@@ -114,12 +154,15 @@ def target(checkout, provider, profile):
         fail("Unknown provider or execution profile. Only Kilo supports local trials.")
 
 
-def template(checkout, provider, profile, strategy=None):
+def template(checkout, provider, profile, strategy=None, billing="metered", goal=None):
     target(checkout, provider, profile)
     if strategy is not None and not label(strategy):
         fail("Invalid strategy")
     empty = dict.fromkeys(("model", "controls", "passed", "verified", *MEASURES))
+    empty.update(billing=billing, goal=goal)
     if profile == "local":
+        if billing == "subscription":
+            fail("Local trials cannot use subscription billing")
         empty["workers"] = None
     return [{"task": task, "checkout": checkout, "provider": provider, "profile": profile, "strategy": strategy, **empty}
             for task in catalog()]
@@ -134,14 +177,19 @@ def trials(path, strict=False):
             fail(f"{path}:{number}: expected a unique task, checkout, provider and profile")
         if type(row.get("passed")) is not bool or not valid(row.get("retries")) or not valid(row.get("elapsed_ms")):
             fail(f"{path}:{number}: expected boolean passed and nonnegative integers retries and elapsed_ms")
-        for key in ("cost_usd", "escaped_defects", "tokens", "premium_tokens"):
-            if row.get(key) is not None and not valid(row[key], key == "cost_usd"):
+        for key in ("cost_usd", "quota_units", "escaped_defects", "tokens", "premium_tokens"):
+            if row.get(key) is not None and not valid(row[key], key in DECIMALS):
                 fail(f"{path}:{number}: invalid {key}")
         if row.get("tokens") is not None and row.get("premium_tokens") is not None and row["premium_tokens"] > row["tokens"]:
             fail(f"{path}:{number}: premium_tokens exceeds tokens")
         if row.get("verified") is not None and type(row["verified"]) is not bool:
             fail(f"{path}:{number}: invalid verified")
-        identity = (provider, profile)
+        billing, goal = row.get("billing", "metered"), row.get("goal")
+        if billing not in BILLING or (goal is not None and label(goal) not in PRIMARY):
+            fail(f"{path}:{number}: invalid billing or goal")
+        if profile == "local" and billing == "subscription":
+            fail(f"{path}:{number}: local trials cannot use subscription billing")
+        identity = (provider, profile, billing, goal)
         if strict:
             target(checkout, provider, profile)
             if task not in expected:
@@ -161,7 +209,7 @@ def trials(path, strict=False):
         fail(f"{path}: missing tasks {', '.join(sorted(expected.keys() - tasks.keys()))}")
     group = list(tasks.values())
     summary = {
-        **dict(zip(("provider", "profile", "model", "strategy", "controls"), targets.pop())),
+        **dict(zip(("provider", "profile", "billing", "goal", "model", "strategy", "controls"), targets.pop())),
         "tasks": len(tasks),
         "pass_rate": sum(row["passed"] for row in group) / len(tasks),
         **{key: measure(group, key) for key in MEASURES},
@@ -171,7 +219,11 @@ def trials(path, strict=False):
             if summary[key]["missing"]:
                 summary[key]["sum"] = None
         missing = {key: [task for task, row in tasks.items() if row.get(key) is None] for key in (*MEASURES, "verified")}
-        summary["missing"] = {key: ids for key, ids in missing.items() if ids}
+        optional = {"quota_units"}
+        if summary["billing"] == "subscription":
+            optional.update(("premium_tokens", "cost_usd"))
+        summary["missing"] = {key: ids for key, ids in missing.items() if ids and key not in optional}
+        summary["unknown_optional"] = {key: ids for key, ids in missing.items() if ids and key in optional}
         summary["unverified"] = [task for task, row in tasks.items() if row.get("verified") is False]
         summary["failed"] = [task for task, row in tasks.items() if row["passed"] is False]
         summary["defects"] = [task for task, row in tasks.items() if row.get("escaped_defects")]
@@ -204,8 +256,8 @@ def compare(first, second, strict=False):
               for key in MEASURES}
     result = {"A": left, "B": right, "pairs": pairs, "delta": totals}
     if strict:
-        if left["provider"] != right["provider"] or left["controls"] != right["controls"]:
-            fail("Match provider and controls for a tuning decision")
+        if any(left[key] != right[key] for key in ("provider", "controls", "billing", "goal")):
+            fail("Match provider, controls, billing and goal for a tuning decision")
         if "local" in (left["profile"], right["profile"]) and (left["profile"], left["model"]) != (right["profile"], right["model"]):
             fail("Keep both local trials on the same Kilo profile and Qwen model")
         changed = [key for key in SETTINGS if left[key] != right[key]]
@@ -221,18 +273,28 @@ def compare(first, second, strict=False):
                 blocked.append(f"{name} failed tasks")
             if summary["defects"]:
                 blocked.append(f"{name} escaped defects")
-        blocked.extend(f"increased {key}" for key, value in totals.items() if value is not None and value > 0)
-        result.update(setting=changed[0], blocked=blocked, gate="blocked" if blocked else "pass")
+        default = "balanced"
+        allowed = ()
+        if right["billing"] == "subscription":
+            default = {"fast": "speed", "quality": "quality", "economy": "economy"}.get(right["profile"], "balanced")
+            allowed = {"speed": PRIMARY["economy"], "economy": PRIMARY["speed"]}.get(right["goal"] or default, ())
+        goal = right["goal"] or default
+        primary = ("cost_usd",) if goal == "economy" and right["billing"] == "metered" else PRIMARY[goal]
+        increased = [key for key, value in totals.items() if value is not None and value > 0]
+        blocked.extend(f"increased {key}" for key in increased if key not in allowed)
+        result.update(setting=changed[0], goal=goal, primary=primary, tradeoffs=[key for key in increased if key in allowed],
+                      blocked=blocked, gate="blocked" if blocked else "pass")
     return result
 
 
 def recommend(result):
     if result["blocked"]:
         return "Keep the baseline. Resolve the blockers before tuning."
-    if not any(result["delta"][key] < 0 for key in RESOURCES):
-        return "Keep the baseline. No measured resource improvement."
+    if not any(result["delta"][key] is not None and result["delta"][key] < 0 for key in result["primary"]):
+        return "Keep the baseline. No measured primary improvement."
     key = result["setting"]
-    return f"Repeat the pair independently before considering {key} {result['B'][key]} for {result['B']['provider']}."
+    note = " Check increased " + ", ".join(result["tradeoffs"]) + " and subscription limits." if result["tradeoffs"] else ""
+    return f"Repeat the pair independently before considering {key} {result['B'][key]} for {result['B']['provider']}." + note
 
 
 def selftest():
@@ -262,7 +324,46 @@ def selftest():
             "model time": old["seconds"]["sum"] == 9 and old["duration_ms"]["sum"] is None,
             "known labels only": new["model"] == {"mismatches": 1, "compared": 1, "missing": 1},
             "zero vs missing": new["input"] == {"sum": 0, "missing": 1} and new["output"]["missing"] == 2,
+            "observations": new["observed_models"] == {"unknown": 1, "two": 1} and old["observed_models"] == {"actual": 1},
         }
+        counts = dict(legacy, input=20, output=8, cache_read=14, cache_write=0)
+        save(first, [counts, dict(counts, cache_read=None), dict(counts, output=False), dict(counts, tokens=50)])
+        cases["legacy Claude totals"] = report(first)[0]["tokens"] == {"sum": 92, "missing": 2}
+        save(first, [dict(counts, provider="codex"), dict(counts, provider="claude")])
+        cases["provider totals"] = [group["tokens"]["sum"] for group in report(first)] == [None, 42]
+        account = {"method": "account/rateLimits/updated", "params": {"rateLimits": {
+            "primary": {"usedPercent": 0, "windowDurationMins": 300, "resetsAt": 12345},
+            "secondary": {"usedPercent": 20.5, "windowDurationMins": 10080, "resetsAt": None},
+            "credits": {"balance": "private"}}}}
+
+        def update(identity, total):
+            return {"method": "thread/tokenUsage/updated", "params": {"threadId": identity, "turnId": "private",
+                    "tokenUsage": {"total": total, "last": {"totalTokens": 1}}}}
+
+        one = update("private-a", {"totalTokens": 10})
+        two = update("private-a", {"totalTokens": 15, "inputTokens": 9, "cachedInputTokens": 3,
+                                   "outputTokens": 6, "reasoningOutputTokens": 4})
+        events = [one, two, two, account, {"method": "item/completed", "params": {"text": "private"}}]
+        write(first, json.dumps(events, indent=2))
+        observed = command("observe", first)[1]
+        cases["account privacy"] = "private" not in json.dumps(observed) and observed["cost_usd"] is observed["quota_units"] is None
+        cases["account windows"] = (observed["rate_limits_source"] == "app_server" and
+                                    observed["rate_limits"]["primary"] == {"used_percent": 0, "window_minutes": 300, "resets_at": 12345} and
+                                    observed["rate_limits"]["secondary"]["used_percent"] == 20.5)
+        cases["cumulative"] = [observed[key] for key in ("tokens", "input", "cache_read", "output", "reasoning_output")] == [15, 6, 3, 6, 4]
+        save(first, [*events, update("private-b", {"totalTokens": 3})])
+        cases["thread isolation"] = (rejected(observe, first) and rejected(observe, first, "absent") and
+                                     command("observe", first, "--thread", "private-a")[1]["tokens"] == 15 and
+                                     observe(first, "private-b")["input"] is None)
+        save(first, [update("a", {"inputTokens": False, "cachedInputTokens": -1, "outputTokens": 0})])
+        invalid = observe(first)
+        cases["invalid counters"] = invalid["tokens"] is invalid["cache_read"] is invalid["input"] is None and invalid["output"] == 0
+        write(first, "[{}")
+        cases["broken events"] = rejected(observe, first)
+        save(first, [{**current, **observed, "status": "stopped"}])
+        grouped = report(first)[0]
+        cases["summary"] = (grouped["statuses"] == {"stopped": 1} and grouped["rate_limit_snapshots"] == 1 and
+                            grouped["usage_sources"] == {"app_server": 1} and grouped["tokens"] == {"sum": 15, "missing": 0})
         alias = {**legacy, "asked_model": "haiku", "model": "claude-haiku-4-5-20251001"}
         write(first, "\n".join(map(json.dumps, [alias, {**alias, "asked_model": "claude-haiku-3-5"}])))
         cases["family vs version"] = report(first)[0]["model"] == {"mismatches": 1, "compared": 2, "missing": 0}
@@ -337,6 +438,37 @@ def selftest():
         for key, value in (("workers", True), ("workers", 2), ("model", "other"), ("model", "Qwen3-Other"), ("profile", "fast")):
             save(second, [dict(row, **{key: value}) for row in candidate])
             cases[f"local {key} {value}"] = rejected(compare, first, second, True)
+        with redirect_stdout(StringIO()) as stream:
+            run(["template", commit, "codex", "balanced", "initial", "--billing", "subscription", "--goal", "speed"])
+        cases["subscription template"] = all(row["billing"] == "subscription" and row["goal"] == "speed"
+                                             for row in map(json.loads, stream.getvalue().splitlines()))
+        sub = [dict(row, billing="subscription", premium_tokens=None, cost_usd=None) for row in a]
+        fast = [dict(row, profile="fast", elapsed_ms=40, tokens=110) for row in sub]
+        save(first, sub)
+        save(second, fast)
+        status, advice = command("recommend", first, second)
+        cases["speed tradeoff"] = (status == 0 and advice["primary"] == ["elapsed_ms"] and advice["tradeoffs"] == ["tokens"] and
+                                   advice["delta"]["quota_units"] is advice["delta"]["cost_usd"] is None and
+                                   "subscription limits" in advice["recommendation"] and command("validate", first)[0] == 0)
+        for key, value in (("verified", False), ("verified", None), ("escaped_defects", 1), ("escaped_defects", None),
+                           ("passed", False), ("tokens", None), ("retries", 1)):
+            save(second, [dict(fast[0], **{key: value}), *fast[1:]])
+            cases[f"subscription guard {key} {value}"] = command("gate", first, second)[0] == 1
+        for key, value in (("quota_units", -1), ("goal", "other"), ("billing", "other"), ("goal", "speed"), ("billing", "metered")):
+            save(second, [dict(row, **{key: value}) for row in fast])
+            cases[f"subscription {key} {value}"] = rejected(compare, first, second, True)
+        save(second, [dict(row, profile="economy", elapsed_ms=60, tokens=90) for row in sub])
+        status, advice = command("recommend", first, second)
+        cases["economy tradeoff"] = status == 0 and advice["tradeoffs"] == ["elapsed_ms"] and "profile economy" in advice["recommendation"]
+        save(second, [dict(row, profile="quality", elapsed_ms=30) for row in sub])
+        cases["quality goal"] = command("recommend", first, second)[1]["recommendation"].startswith("Keep")
+        save(first, [dict(row, goal="balanced") for row in sub])
+        save(second, [dict(row, goal="balanced") for row in fast])
+        cases["explicit conservative goal"] = command("gate", first, second)[0] == 1
+        save(first, [dict(row, quota_units=0.1) for row in sub])
+        save(second, [dict(row, strategy="new", quota_units=0.2) for row in sub])
+        status, advice = command("gate", first, second)
+        cases["measured quota increase"] = status == 1 and advice["delta"]["quota_units"] == 3.0
     errors = [name for name, result in cases.items() if not result]
     if errors:
         fail(f"benchmark selftest failed: {', '.join(errors)}")
@@ -350,10 +482,22 @@ def run(args):
     if args[:1] == ["report"] and len(args) <= 2:
         path = Path(args[1]) if len(args) == 2 else milestone_logs() / RUN_LOG
         result = [] if len(args) == 1 and not path.exists() else report(path)
+    elif args[:1] == ["observe"]:
+        parser = argparse.ArgumentParser(prog="python -m tools.benchmark observe")
+        parser.add_argument("path", type=Path)
+        parser.add_argument("--thread")
+        result = observe(**vars(parser.parse_args(args[1:])))
     elif args == ["cases"]:
         result = catalog()
-    elif len(args) in (4, 5) and args[0] == "template":
-        for row in template(*args[1:]):
+    elif args[:1] == ["template"]:
+        parser = argparse.ArgumentParser(prog="python -m tools.benchmark template")
+        parser.add_argument("checkout")
+        parser.add_argument("provider")
+        parser.add_argument("profile")
+        parser.add_argument("strategy", nargs="?")
+        parser.add_argument("--billing", choices=BILLING, default="metered")
+        parser.add_argument("--goal", choices=PRIMARY)
+        for row in template(**vars(parser.parse_args(args[1:]))):
             print(json.dumps(row))
         return
     elif len(args) == 2 and args[0] == "validate":

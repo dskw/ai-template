@@ -377,9 +377,13 @@ stateDiagram-v2
 
 ## Records
 - step started S01 3f2a91c0d1e2 2026-11-10
-- step reviewed S01 2026-11-10
+- step reviewed S01 0 review security 2026-11-10
+- review completed S01 1 aabbccddee11 review 2 N01 N02 2026-11-10
+- review completed S01 1 aabbccddee11 security 0 2026-11-10
 - approved S01 77aa01b2c3d4 2026-11-10
-- review passed 9c1d22e3f4a5 2026-11-11
+- plan reviewed 2 review 2026-11-11
+- review completed plan 1 aabbccddee22 review 1 N03 2026-11-11
+- review passed 9c1d22e3f4a5 aabbccddee22 2026-11-11
 ```
 
 | ID | Rule |
@@ -399,7 +403,9 @@ stateDiagram-v2
 | Record | Writer |
 |---|---|
 | `step started <step> <hash>` | `step_close start` |
-| `step reviewed <step>` | `step_close review` |
+| `step reviewed <step> <prior row count> <scopes>` | `step_close review` |
+| `review restarted <target> <round> <prior row count> <scopes>` | `step_close review`, `plan_close reviewed` |
+| `review completed <target> <round> <revision> <scope> <count> <problem ids>` | `step_close complete-review` |
 | `step reverted <step>` | `step_close revert` |
 | `step blocked <step> <problems>` | `step_close block` |
 | `step unblocked <step> old: <answers> new: <answer>` | `step_close unblock` |
@@ -414,9 +420,9 @@ stateDiagram-v2
 | `bug verified <bug>` | `plan_close verify-bug` |
 | `bug verified withdrawn <bug>` | `plan_close unblock`, `progress drop-bug` |
 | `tuning done` | `plan_close tuning` |
-| `plan reviewed` | `plan_close reviewed` |
+| `plan reviewed <prior row count> <scopes>` | `plan_close reviewed` |
 | `document reviewed` | `plan_create reviewed` |
-| `review passed <hash>` | `plan_close review-passed` |
+| `review passed <hash> <revision>` | `plan_close review-passed` |
 | `plan blocked <problems>` | `plan_close block` |
 | `plan unblocked <choice> <id> old: <answers> new: <answer>` | `plan_close unblock` |
 | `plan stopped <ids> reason: <reason> old: <answers>` | `plan_close stop` |
@@ -435,7 +441,8 @@ sequenceDiagram
     loop max 3 rounds, a further round only after an Important or a re-raised problem
         I->>T: step_close review
         I->>R: diff, plan diff, evidence, notes
-        R-->>I: problems
+        R-->>I: problems or zero problems
+        I->>T: step_close complete-review for each scope
         I->>I: answer each problem
     end
     alt Important problem open after the last round
@@ -467,6 +474,7 @@ sequenceDiagram
 | D1014 | A step revert keeps the commits outside the step: memories, setup findings, milestone files and other plans. It names each kept commit. |
 | D1015 | A bug that sits in a test has a mutation run as its failing run. `python -m tools.test <name> --mutation <patch> --step <step>` is the only way of a mutation run. The patch breaks the behavior that the test guards. No commit holds it. |
 | D1016 | Start the step before the first write to a source or test folder. The pre-commit check rejects such a change while a plan is active and no step is in progress. |
+| D1017 | A step or plan review starts at the commit that records its round and required scopes. Each scope needs a separate verdict for that revision, also for zero problems. The tool links the new problem ids to each verdict. A later round, a step close and a plan pass require every verdict. A change outside review records and recorded fixes requires a new review of the same round. A start without scopes also requires a restart. |
 | D1018 | A step that touches a trust boundary of `[security]` gets a security review in round 1, next to its step review. `python -m tools.security scope <start commit>` names the touched boundaries. A change of a manifest of the dependency list touches a boundary too. A step without such a change, for example a shader change, gets no security review. |
 
 ## Plan close
@@ -538,7 +546,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 
 | Gate | Tool | Conditions |
 |---|---|---|
-| Step | `step_close close` | The milestone tables hold the id of the step. A review exists. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
+| Step | `step_close close` | The milestone tables hold the id of the step. Each required scope has a completed verdict. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
 | Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When the plan changed product code against the milestone branch, its newest own commit is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
 | Plan | `plan_close` | The work tree is clean. No source or test file and no setup path changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
 | Milestone | `milestone_close` | A milestone review record exists. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
@@ -597,6 +605,7 @@ The tools make these commits. The agent never makes them by hand.
 | `Plan synced: M003-P002`, `Plan synced with conflicts: M003-P002` | `plan_close sync` |
 | `Plan blocked: M003-P002`, `Plan unblocked: M003-P002`, `Plan stopped: M003-P002` | `plan_close block`, `plan_close unblock`, `plan_close stop` |
 | `Plan reviewed: M003-P002`, `Tuning done:`, `Manual check recorded: M003-P002`, `Bug verified: M003-P002 B01` | `plan_close reviewed`, `tuning`, `check`, `verify-bug` |
+| `Review completed: M003-P002 S01 1 review` | `step_close complete-review` |
 | `Review passed: M003-P002` | `plan_close review-passed` |
 | `Plan merged: M003-P002` | `plan_close merge`, as the squash commit on the milestone branch |
 | `Milestone reviewed: M003` | `milestone_close reviewed` |

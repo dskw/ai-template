@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from tools import licenses, memory_lint, progress, security, test
+from tools import licenses, memory_lint, progress, review, security, test
+from tools.review import BOUNDARIES
 from tools._lib import (
     EXTENSION_HEADER,
     MAX_ROUNDS,
@@ -80,7 +81,6 @@ from tools.step_close import DOCUMENT_FIXES, code_folders, documents_only, revie
 from tools.milestone_create import section
 
 PLAN_HINT = "add a fix step with python -m tools.step_close add-fix <problem> <step>"
-BOUNDARIES = ("fix added", "plan unblocked", "plan stopped", "review passed")
 FEATURE_EXTENSIONS = ("feature", "refactor")
 SYNC = [sys.executable, "-m", "tools.plan_close", "sync"]
 
@@ -409,13 +409,13 @@ def reviewed():
     plan, milestone, problems = worktree_context()
     if open_steps(plan, milestone, problems):
         fail("steps are not complete: " + " ".join(open_steps(plan, milestone, problems)))
-    count = problems.count_since("plan reviewed", BOUNDARIES)
-    if count >= MAX_ROUNDS:
+    count, restart = review.prepare(plan, problems, "plan")
+    if not restart and count >= MAX_ROUNDS:
         fail(f"the round cap is {MAX_ROUNDS}: record the pass, or {PLAN_HINT}")
-    if count and not further_round(plan_rows(problems), count):
+    if not restart and count and not further_round(plan_rows(problems), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then record the pass")
     last = next((commit_hash for commit_hash, subject in subjects() if subject == f"Plan reviewed: {plan['id']}"), None)
-    if count and last and documents_only(plan_changes(last), code_folders()):
+    if not restart and count and last and documents_only(plan_changes(last), code_folders()):
         fail(DOCUMENT_FIXES)
     if count == 0:
         # the whole suite and the commands of the plan run once before the review, so a broken test shows up before the merge
@@ -434,10 +434,10 @@ def reviewed():
         print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
-    inputs = review_inputs(plan, count, subjects(), changed_since, security.scope, source_path())
-    problems.record("plan reviewed")
-    problems.save()
-    commit(f"Plan reviewed: {plan['id']}", [problems.path], verify=False)
+    history = subjects()
+    scope = security.scope(created_commit(plan, history)[:12]) if not count or restart else None
+    inputs = review_inputs(plan, count, history, changed_since, scope, source_path())
+    review.begin(plan, problems, "plan", count + 1, scope, restart)
     print(f"plan review round {count + 1}")
     print("\n".join(inputs))
 
@@ -445,26 +445,27 @@ def reviewed():
 def review_inputs(plan, count, history, changed, scope, sources, folders=None):
     """The inputs of the reviewer for round `count + 1` of the plan review. `history` holds the pairs of commit and
     subject from new to old. The start commit is the commit `Plan created:` of the plan. Round 1 runs on deep and adds
-    the security scope that `scope` gives for the start commit. A later round takes the tier of the files that
+    the security scope of the start commit. A later round takes the tier of the files that
     `changed` gives since the last round, against `folders` or the bound code folders."""
     base = created_commit(plan, history)[:12]
     evidence = rel(plan["dir"] / "evidence")
     if count == 0:
-        return review_lines("deep", base, evidence, sources, scope(base))
+        return review_lines("deep", base, evidence, sources, scope)
     last = next((commit_hash for commit_hash, subject in history if subject == f"Plan reviewed: {plan['id']}"), base)
-    return review_lines(review_tier(changed(last), code_folders() if folders is None else folders, False), base, evidence, sources)
+    return review_lines(review_tier(changed(last), code_folders() if folders is None else folders, False), base, evidence, sources, scope)
 
 
 def review_passed():
     plan, milestone, problems = worktree_context()
     subject = f"Review passed: {plan['id']}"
-    if subjects()[0][1] == subject and clean_tree():
-        print(subject)
-        return
+    history = subjects()
+    if history[0][1] == subject and clean_tree():
+        if review.passed(plan, problems, history):
+            print(subject)
+            return
+        fail("the plan needs a review with completed verdicts, run review-plan")
     errors = [f"step {step_id} is not complete" for step_id in open_steps(plan, milestone, problems)]
-    last = problems.last(BOUNDARIES + ("plan reviewed",))
-    if not last or last["type"] not in ("plan reviewed", "plan unblocked"):
-        errors.append("the plan has no review of the current state, run review-plan")
+    errors += review.gate(plan, problems, "plan")
     errors += plan_problem_errors(problems)
     errors += test.demand_errors([problems], [name for _, name in demand_lines(plan)], "python -m tools.plan_close check")
     dirty = [name for name in dirty_files() if name != problems.rel]
@@ -472,9 +473,8 @@ def review_passed():
         errors.append("commit these changes before the review pass: " + " ".join(dirty))
     if errors:
         fail("review pass:\n" + "\n".join(errors))
-    problems.record("review passed", git("rev-parse", "--short=12", "HEAD"))
-    problems.save()
-    commit(subject, [problems.path])
+    problems.record("review passed", git("rev-parse", "--short=12", "HEAD"), review.current(plan, problems, "plan", history).revision)
+    review.save(problems, subject, verify=True)
     print(subject)
 
 
@@ -488,8 +488,8 @@ def review_errors(plan, name, problems):
     the review pass. Only a merge of the milestone branch without a conflict can follow it."""
     subject = f"Review passed: {plan['id']}"
     synced = f"Plan synced: {plan['id']}"
-    for line in git("log", "--first-parent", "--format=%H%x09%s", f"HEAD..{name}").splitlines():
-        commit_hash, _, found = line.partition("\t")
+    history = [line.split("\t", 1) for line in git("log", "--first-parent", "--format=%H%x09%s", f"HEAD..{name}").splitlines()]
+    for commit_hash, found in history:
         if found == synced:
             continue
         if found != subject:
@@ -497,7 +497,7 @@ def review_errors(plan, name, problems):
         record = problems.last(("review passed",))
         parent = git("rev-parse", f"{commit_hash}~1")
         names = git("diff", "--name-only", f"{commit_hash}~1", commit_hash).splitlines()
-        if record and parent.startswith(record["ids"][0]) and names == [problems.rel]:
+        if review.passed(plan, problems, history) and parent.startswith(record["ids"][0]) and names == [problems.rel]:
             return []
         break
     return [f"the plan changed after its review: run review-plan in {worktree_path(plan['id'])}"]
@@ -547,7 +547,7 @@ def merge(plan_id):
         problems = Problems(plan)
         errors += [f"step {step_id} is not complete" for step_id in open_steps(plan, milestone, problems)]
         errors += plan_problem_errors(problems)
-        if any(item.startswith(roots()) for item in changed):
+        if plan_rounds(problems) or any(item.startswith(roots()) for item in changed):
             errors += review_errors(plan, name, problems)
         errors = errors or merged_tree_errors(plan)
     if code != 0 or errors:
@@ -889,7 +889,7 @@ def input_cases():
     ]
     errors = []
     for title, count, commits, wanted in cases:
-        found = review_inputs(plan, count, commits, changes.get, lambda commit_hash: f"scope of {commit_hash}", "/sources", ["src", "tools"])
+        found = review_inputs(plan, count, commits, changes.get, f"scope of {created[:12]}" if not count else None, "/sources", ["src", "tools"])
         if found != wanted:
             errors.append(f"the review inputs of {title}: {found}")
     return errors, len(cases)

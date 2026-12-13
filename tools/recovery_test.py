@@ -10,10 +10,14 @@ BINDINGS = """product_terms = ["Route"]
 start_version = "1.0.0"
 main_branch = "main"
 ci = "none"
-test_suite = "runner"
+test_suite = "git --version"
 test_command = "runner {name}"
 test_run_limit = 10
 test_support = "src"
+[commands]
+docs_lint = "git --version"
+[security]
+manifests = ["src/route.sample"]
 [licenses]
 commercial = false
 paid = false
@@ -51,10 +55,26 @@ def recovery_cases():
             if any(value not in output for value in wanted):
                 errors.append(f"expected {wanted}, got {output}")
 
+        def tool(name, *args, refused=""):
+            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=tree, capture_output=True, encoding="utf-8", errors="replace")
+            output = result.stdout + result.stderr
+            if (refused and (not result.returncode or refused not in output)) or (not refused and result.returncode):
+                fail(f"{name} {args}, expected {refused or 'success'}, got {output}")
+            return output
+
+        def verdict(target, number, revision, scope, count="0", refused=""):
+            tool("step_close", "complete-review", target, number, revision, scope, count, refused=refused)
+
         for pattern in ("tools/*.py", "tools/providers/*.py"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / "tools/project.toml", BINDINGS)
+        write(root / ".gitignore", "docs/plans/*/tmp/\n")
+        write(root / "docs/REVIEW.md", read(ROOT / "docs/REVIEW.md"))
+        write(root / "docs/DOCS_CONVENTIONS.md", read(ROOT / "docs/DOCS_CONVENTIONS.md"))
+        write(root / ".vale.ini", read(ROOT / ".vale.ini"))
+        for path in ROOT.glob("tools/vale/styles/Project/*.yml"):
+            write(root / path.relative_to(ROOT), read(path))
         for name in ("AGENTS.md", "docs/LICENSES.md", "docs/design/PROJECT.md", ".agents/mcp.yaml"):
             write(root / name, "Route\n")
         write(root / "docs/CODE_CONVENTIONS.md", "## Languages\n" + "\n".join(table_lines(project.LANGUAGE_HEADER, [dict.fromkeys(project.LANGUAGE_HEADER, "Sample")])))
@@ -69,6 +89,8 @@ def recovery_cases():
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))
         write(root / plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
+        for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks")):
+            command("git", "config", name, value, cwd=root)
         save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
         status("next step S01", "start S01 before implementation")
@@ -90,33 +112,98 @@ def recovery_cases():
         write(problems, read(problems) + "- step reviewed S01 2026-01-01\n")
         save("Step reviewed: M001-P001 S01")
         before = command("git", "rev-parse", "HEAD")
-        status("step review round 1 started", "tier: deep", f"start commit: {base}", "verify round 1")
+        status("step review round 1 started", "restart round 1")
         if command("git", "rev-parse", "HEAD") != before or command("git", "status", "--porcelain") or (tree / plan / "tmp").exists():
             errors.append("status changed Git, the worktree or the temporary folder")
-        problem = "| N01 | S01 | 1 | Important | C001 | routes | src | no route | routes | add route | | missing input | | |\n"
-        write(problems, read(problems).replace("\n## Records", problem + "\n## Records"))
-        save("Problem added")
-        status("unanswered problems: N01", "answer the open problems")
-        fixed = problem.replace("missing input | | |", "missing input | fixed abc1234 | |")
-        write(problems, read(problems).replace(problem, fixed) + "- step reviewed S01 2026-01-01\n")
-        save("Step reviewed: M001-P001 S01")
-        status("step review round 2 started", "record the checks for N01 in round 2")
-        write(problems, read(problems).replace("fixed abc1234 | |", "fixed abc1234 | confirmed |"))
+        tool("step_close", "close", "S01", refused="restart S01 review")
+        tool("step_close", "review", "S01")
+        revision = command("git", "rev-parse", "HEAD")
+        status("step review round 1 started", "tier: deep", f"start commit: {base}", f"{revision} review <count>", f"{revision} security <count>")
+        tool("step_close", "close", "S01", refused="missing review verdict")
+        tool("step_close", "review", "S01", refused="missing review verdict")
+        verdict("S01", "2", revision, "review", refused="wrong round")
+        verdict("S01", "1", before, "review", refused="wrong round")
+        verdict("S01", "1", revision, "review", "1", refused="expected 0 problems")
+        verdict("S01", "1", revision, "review")
+        completed = command("git", "rev-parse", "HEAD")
+        verdict("S01", "1", revision, "review")
+        if command("git", "rev-parse", "HEAD") != completed:
+            errors.append("a verdict retry changed the review")
+        verdict("S01", "1", revision, "review", "1", refused="different review verdict")
+        tool("step_close", "close", "S01", refused=f"{revision}: security")
+        report = tree / plan / "tmp/security.txt"
+        write(report, "1 problem\nSeverity: Important\nRule: C001\nTopic: routes\nLocation: src\nTrigger: no route\nClass: routes\nFix: add route\nCause: missing input\nEvidence: No route on start\n")
+        tool("step_close", "import-problems", "S01", "2", str(report), refused="no pending verdict")
+        tool("step_close", "import-problems", "S01", "1", str(report))
+        tool("step_close", "import-problems", "S01", "1", str(report))
+        if read(tree / plan / "evidence/N01.txt") != "No route on start\n":
+            errors.append("missing evidence of the imported security problem")
+        status("unanswered problems: N01", "imported without verdict: N01", f"{revision} security <count>")
+        verdict("S01", "1", revision, "security", refused="expected 1 problems")
+        verdict("S01", "1", revision, "security", "1")
+        status("step review round 1 completed", "answer the open problems")
+        write(tree / "src/route.sample", "route fix\n")
+        save("Fix route")
+        tool("step_close", "answer-problem", "N01", "--fixed-by", "HEAD")
+        status("step review round 1 completed", "check the fixes in the next round")
+        tool("step_close", "review", "S01")
+        revision = command("git", "rev-parse", "HEAD")
+        status("step review round 2 started", f"{revision} review <count>")
+        verdict("S01", "2", revision, "security", refused="wrong round")
+        verdict("S01", "2", revision, "review")
+        status("step review round 2 completed", "record the checks for N01 in round 2")
+        tool("step_close", "check-problem", "N01", "confirmed")
+        write(tree / "src/route.sample", "changed\n")
+        save("Further change")
+        tool("step_close", "close", "S01", refused="changed after review")
+        tool("step_close", "review", "S01")
+        status("step review round 2 started", "missing review verdict")
+        revision = command("git", "rev-parse", "HEAD")
+        verdict("S01", "2", revision, "review")
+        verdict("S01", "2", revision, "security")
         write(progress, read(progress).replace("in progress", "complete"))
         status("uncommitted step S01: complete", "uncommitted step transition")
         save("Step closed: M001-P001 S01")
-        write(problems, read(problems) + "- plan reviewed 2026-01-01\n")
-        save("Plan reviewed: M001-P001")
-        status("no open step, run plan-close", "plan review round 1 started", "continue review-plan", "failed test names",
+        tool("plan_close", "reviewed")
+        revision = command("git", "rev-parse", "HEAD")
+        status("no open step, run plan-close", "plan review round 1 started", "missing review verdict", "failed test names",
                "without opening another round", "python -m tools.test\n", 'python -m tools.test "COMMAND docs_lint passes"')
-        for number in (2, 3):
-            previous = fixed.replace("N01 | S01 | 1", f"N0{number} | plan | {number - 1}")
-            write(problems, read(problems).replace("\n## Records", previous + "\n## Records") + "- plan reviewed 2026-01-01\n")
-            save("Plan reviewed: M001-P001")
-            status(f"plan review round {number} started", f"record the checks for N0{number} in round {number}")
-            write(problems, read(problems).replace("fixed abc1234 | |", "fixed abc1234 | confirmed |"))
-        write(problems, read(problems) + f"- review passed {command('git', 'rev-parse', '--short=12', 'HEAD')} 2026-01-01\n")
-        save("Review passed: M001-P001")
+        tool("plan_close", "review-passed", refused="missing review verdict")
+        verdict("plan", "1", revision, "security")
+        tool("plan_close", "review-passed", refused=f"{revision}: review")
+        write(tree / "src/route.sample", "late change\n")
+        verdict("plan", "1", revision, "review", refused="revision changed")
+        save("Late plan change")
+        verdict("plan", "1", revision, "review", refused="revision changed")
+        tool("plan_close", "reviewed")
+        revision = command("git", "rev-parse", "HEAD")
+        verdict("plan", "1", revision, "review")
+        tool("plan_close", "review-passed", refused=f"{revision}: security")
+        verdict("plan", "1", revision, "security")
+        status("plan review round 1 completed", "continue review-plan")
+        write(tree / "src/route.sample", "new plan input\n")
+        save("Changed after plan verdict")
+        tool("plan_close", "review-passed", refused="changed after review")
+        tool("plan_close", "reviewed")
+        revision = command("git", "rev-parse", "HEAD")
+        tool("step_close", "import-problems", "plan", "1", str(report))
+        verdict("plan", "1", revision, "review", "1")
+        verdict("plan", "1", revision, "security")
+        for number in ("2", "3"):
+            write(tree / "src/route.sample", f"plan fix {number}\n")
+            save("Fix plan")
+            options = ["--replace"] if number == "3" else []
+            tool("step_close", "answer-problem", "N02", "--fixed-by", "HEAD", *options)
+            tool("plan_close", "reviewed")
+            revision = command("git", "rev-parse", "HEAD")
+            status(f"plan review round {number} started", f"{revision} review <count>")
+            tool("plan_close", "review-passed", refused="missing review verdict")
+            verdict("plan", number, revision, "review")
+            if number == "2":
+                status("plan review round 2 completed", "record the checks for N02 in round 2")
+            tool("step_close", "check-problem", "N02", "re-raised still missing" if number == "2" else "confirmed")
+        tool("plan_close", "review-passed")
+        tool("plan_close", "review-passed")
         status("plan review pass recorded")
         command("git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--squash", "plan/M001-P001", cwd=root)
         if "uncommitted changes in the main repository" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
@@ -124,4 +211,4 @@ def recovery_cases():
         write(root / ".git/PLAN_MERGE", "M001-P001\n")
         if "interrupted plan merge" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
             errors.append("missing interrupted plan merge")
-    return errors, 16
+    return errors, 51

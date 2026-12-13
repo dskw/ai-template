@@ -1,11 +1,23 @@
 # Local execution benchmark
 
 Use `python -m tools.benchmark report` for a local summary of `agent-runs.jsonl`. Supply a path to inspect a separate log.
-The report groups observed values and counts missing measurements. A model mismatch can reflect a provider alias or an override.
+The report counts statuses, observed models, usage sources, rate limit snapshots and missing measurements. A model mismatch can reflect an alias or override.
 Older logs can attribute a request to the wrong agent. A stop measures lifecycle only. The batch merge validates replies separately.
+The report derives missing Claude totals only when `input`, `output`, `cache_read` and `cache_write` all contain valid counts.
 Keep all trial data in ignored temporary folders. Omit private paths, transcripts and secrets.
 These commands read local files and print to standard output. They never call a model, start workers, contact a service or change bindings.
 The benchmark gate applies only to tuning. Never require a benchmark to continue project work.
+
+## Codex observations
+
+Run `python -m tools.benchmark observe FILE` on a local JSON array or JSONL file of Codex App Server notifications up to 16 MiB.
+For multiple threads, add `--thread ID`. Use a fresh thread per run. A resumed thread includes earlier usage.
+The command prints counters without storing the events. The stop hook also reads notifications in the agent's JSONL file when available.
+
+- `thread/tokenUsage/updated` supplies the latest cumulative `total` for one thread. It takes precedence over transcript totals. Never add snapshots together.
+- `input` excludes `cache_read`. `output` includes `reasoning_output`. `tokens` counts both subsets once. Claude totals include cache writes.
+- `account/rateLimits/updated` describes account windows. Other sessions can affect them. Never convert window percentages to task charges or quota usage.
+- `usage_source` and `rate_limits_source` identify observations independently. Missing observations stay `null`.
 
 ## Trial procedure
 
@@ -50,7 +62,7 @@ flowchart TD
 
 ## Trial fields
 
-`template CHECKOUT PROVIDER PROFILE [STRATEGY]` emits one row per task. It leaves observations empty. Use UTF-8 without a byte order mark.
+`template CHECKOUT PROVIDER PROFILE [STRATEGY] [--billing metered|subscription] [--goal GOAL]` emits one row per task. Use UTF-8 without a byte order mark.
 Use labels of 1 to 128 ASCII letters, digits or characters from `._:/@+-`. Keep each row within 64 KiB.
 
 | Field | Value |
@@ -66,10 +78,25 @@ Use labels of 1 to 128 ASCII letters, digits or characters from `._:/@+-`. Keep 
 | `escaped_defects` | Number of defects the follow-up evaluation found after initial acceptance. |
 | `tokens`, `premium_tokens` | Total input and output tokens and the subset on premium models. Count cached input once. Fix the premium model list before either run. |
 | `cost_usd` | Observed provider charges in USD. Use zero only for a known zero charge. |
+| `quota_units` | Optional usage attributable to the task. Fix the unit and measurement method in `controls`. |
+| `billing`, `goal` | Match both fields across trials. Omitted billing means `metered`. |
 | `workers` | For local trials, record the observed maximum simultaneous execution slots, including the main session. Only one slot qualifies. |
 
-Use nonnegative integers below 2^63 for counts and time. Cost also accepts finite decimal numbers in this range.
+Use nonnegative integers below 2^63 for counts and time. Cost and quota also accept finite decimal numbers in this range.
 Keep `premium_tokens` within `tokens`. Never sum incomplete worker logs as a session total.
+
+### Subscription trials
+
+Add `--billing subscription` to both template commands. Record elapsed time and total tokens.
+Keep unavailable cost, premium tokens and quota units at `null`. The summary lists these gaps under `unknown_optional`.
+The candidate profile selects the goal unless both templates specify `--goal`. Review increased totals in `tradeoffs` and check subscription limits before repeating.
+
+| Candidate profile | Goal | Improvement for a repeat | Allowed increase |
+|---|---|---|---|
+| fast | speed | Less elapsed time | Tokens, premium tokens or quota |
+| economy | economy | Fewer tokens, premium tokens or quota units | Elapsed time |
+| quality | quality | Fewer retries | None |
+| balanced | balanced | Lower resource total | None |
 
 ### Local Kilo
 
@@ -87,9 +114,10 @@ The tool checks recorded fields. It cannot verify the running service, the origi
 - `pairs` shows each checkout, results in A and B order, and changes per task. All deltas use B minus A.
 - A missing value makes its paired delta and total delta `null`. Historical sums with `missing` above zero cover known values only.
 - `gate` requires complete records, matching provider and controls, and exactly one changed setting. Both trials must pass every case and report no escaped defects.
-- An increase in total retries, elapsed time, total tokens, premium tokens or cost blocks tuning. Review per-case changes even when totals pass.
+- Higher retries or measured resource totals block tuning except for the subscription tradeoffs above. Review individual cases too.
+- Metered trials default to `balanced`. An explicit `economy` goal targets lower cost in USD. All metered goals require cost and premium tokens.
 - `recommend` uses the same gate. Both commands return nonzero for a blocked decision. A tie gives no reason to switch.
-- A lower resource total with no regression identifies a setting to repeat. Apply binding decisions separately through `project-update` with user approval.
+- Repeat only for a primary improvement. Apply binding decisions separately through `project-update` with user approval.
 - `selftest` uses temporary fixtures to check the tool. Its results provide no measurements of provider performance.
 
 ## Fixtures

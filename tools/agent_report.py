@@ -231,22 +231,63 @@ EFFORT_VARIABLE = "CLAUDE_CODE_EFFORT_LEVEL"
 def entries(lines):
     for line in lines:
         try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
+            entry = line if isinstance(line, dict) else json.loads(line)
+        except (ValueError, RecursionError):
             continue
         if isinstance(entry, dict):
             yield entry
 
 
 def count(value):
-    return value if type(value) is int and value >= 0 else None
+    return value if type(value) is int and 0 <= value < 2**63 else None
 
 
-def run_usage(lines, provider="claude"):
+def claude_total(row):
+    parts = [count(row.get(key)) for key in ("input", "output", "cache_read", "cache_write")]
+    return count(sum(parts)) if None not in parts else None
+
+
+def rate_limits(snapshot, app):
+    result = {}
+    if not isinstance(snapshot, dict):
+        return None
+    for key in ("primary", "secondary"):
+        window = snapshot.get(key)
+        if not isinstance(window, dict):
+            continue
+        percent = window.get("usedPercent" if app else "used_percent")
+        values = {
+            "used_percent": percent if type(percent) in (float, int) and 0 <= percent <= 100 else None,
+            "window_minutes": count(window.get("windowDurationMins" if app else "window_minutes")),
+            "resets_at": count(window.get("resetsAt" if app else "resets_at")),
+        }
+        if any(value is not None for value in values.values()):
+            result[key] = values
+    return result or None
+
+
+def run_usage(lines, provider="claude", thread=None):
     models, efforts, usage = set(), set(), {}
     seconds = before = duration = None
+    limits = limits_source = app_total = None
+    threads = set()
     for entry in entries(lines):
         if provider == "codex":
+            params = entry.get("params")
+            if isinstance(params, dict) and entry.get("method") == "thread/tokenUsage/updated":
+                identity = params.get("threadId")
+                if isinstance(identity, str) and 0 < len(identity) <= 128:
+                    threads.add(identity)
+                    tokens = params.get("tokenUsage")
+                    if (thread is None or identity == thread) and isinstance(tokens, dict) and isinstance(tokens.get("total"), dict):
+                        app_total = tokens["total"]
+                continue
+            if isinstance(params, dict) and entry.get("method") == "account/rateLimits/updated":
+                limits = rate_limits(params.get("rateLimits"), True)
+                limits_source = "app_server" if limits else None
+                continue
+            if thread is not None:
+                continue
             message = entry.get("payload")
             if not isinstance(message, dict):
                 continue
@@ -256,6 +297,9 @@ def run_usage(lines, provider="claude"):
                     total = info.get("total_token_usage") if isinstance(info, dict) else None
                     if isinstance(total, dict):
                         usage["total"] = total
+                    if isinstance(message.get("rate_limits"), dict):
+                        limits = rate_limits(message["rate_limits"], False)
+                        limits_source = "transcript" if limits else None
                 elif message.get("type") == "task_complete":
                     duration = count(message.get("duration_ms"))
             if entry.get("type") != "response_item" or message.get("role") != "assistant":
@@ -281,24 +325,56 @@ def run_usage(lines, provider="claude"):
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9._:/@+-]{1,128}", value):
                 values.add(value)
 
+    source = "transcript" if usage else None
+    if thread is None and len(threads) > 1:
+        usage.clear()
+        models.clear()
+        efforts.clear()
+        duration = source = None
+    elif app_total is not None:
+        source = "app_server"
+        usage = {"total": {
+            "input_tokens": app_total.get("inputTokens"),
+            "cached_input_tokens": app_total.get("cachedInputTokens"),
+            "output_tokens": app_total.get("outputTokens"),
+            "reasoning_output_tokens": app_total.get("reasoningOutputTokens"),
+            "total_tokens": app_total.get("totalTokens"),
+        }}
+
     def total(key):
         counts = [count(item.get(key)) for item in usage.values()]
         return sum(counts) if counts and None not in counts else None
 
     tokens = total("input_tokens")
+    output = total("output_tokens")
     cache = total("cached_input_tokens" if provider == "codex" else "cache_read_input_tokens")
+    created = total("cache_creation_input_tokens")
+    combined = total("total_tokens")
     if provider == "codex":
+        if combined is None and tokens is not None and output is not None:
+            combined = tokens + output
         tokens = tokens - cache if tokens is not None and cache is not None and tokens >= cache else None
-    return {
-        "model": next(iter(models)) if len(models) == 1 else "",
-        "effort": next(iter(efforts)) if len(efforts) == 1 else "",
+    result = {
+        "model": next(iter(models)) if len(models) == 1 else None,
+        "effort": next(iter(efforts)) if len(efforts) == 1 else None,
         "input": tokens,
-        "output": total("output_tokens"),
+        "output": output,
         "cache_read": cache,
-        "cache_write": total("cache_creation_input_tokens"),
+        "cache_write": created,
+        "tokens": combined,
+        "reasoning_output": total("reasoning_output_tokens"),
+        "usage_source": source,
+        "rate_limits": limits,
+        "rate_limits_source": limits_source,
+        "threads": len(threads) or None,
+        "cost_usd": None,
+        "quota_units": None,
         "seconds": int(seconds) if seconds is not None else None,
         "duration_ms": duration,
     }
+    if provider == "claude":
+        result["tokens"] = claude_total(result)
+    return result
 
 
 def run_effort(tier, project, environment, agent=None):
@@ -583,7 +659,8 @@ def selftest():
     ]
     checks += 4
     found = run_usage(lines)
-    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 110, "effort": "", "duration_ms": None}:
+    if [found[key] for key in ("model", "input", "output", "cache_read", "cache_write", "seconds", "effort", "duration_ms",
+                               "tokens", "usage_source")] != ["small", 20, 8, 14, 4, 110, None, None, 46, "transcript"]:
         errors.append(f"a run counts each message once, and its seconds leave the time before a tool result out: {found}")
     bound = {"models": {"claude": {"deep": {"model": "large", "effort": "high"}, "light": "small"}}}
     if run_effort("deep", bound, {}) != ("high", "binding"):
@@ -696,6 +773,24 @@ def selftest():
             errors.append("a full report matches its standalone marker when no transcript exists")
         if report_invocation("prefix " + other["marker"], False) or report_invocation(other["marker"] + "\n" + worker["marker"], False):
             errors.append("an embedded or ambiguous marker cannot identify a request")
+        checks += 3
+        snapshot = {"primary": {"used_percent": 12.5, "window_minutes": 300, "resets_at": 1234}}
+        event["payload"]["rate_limits"] = snapshot
+        native = run_usage([event], "codex")
+        if native["rate_limits"] != snapshot or native["rate_limits_source"] != "transcript" or native["tokens"] != 24:
+            errors.append("a transcript separates the account window from its token counters")
+        notification = {"method": "thread/tokenUsage/updated", "params": {"threadId": "thread-private", "tokenUsage": {
+            "total": {"inputTokens": 25, "cachedInputTokens": 4, "outputTokens": 10, "reasoningOutputTokens": 3, "totalTokens": 35}}}}
+        assistant["payload"]["content"] = "private content"
+        write(script, "\n".join(map(json.dumps, [event, notification, notification, assistant])))
+        if not record_run({**data, "agent_id": "extra"}, "reviewer", "codex", logs):
+            errors.append("a stop accepts Codex notification lines")
+        line = read(logs / RUN_LOG).splitlines()[-1]
+        row = json.loads(line)
+        if ("thread-private" in line or "private content" in line or
+                [row[key] for key in ("observed_model", "usage_source", "tokens", "input", "output", "reasoning_output", "cache_read")]
+                != ["actual", "app_server", 35, 21, 10, 3, 4]):
+            errors.append("a run keeps the latest App Server total without counting the transcript or saving private inputs")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")

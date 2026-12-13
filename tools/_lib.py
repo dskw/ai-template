@@ -127,6 +127,8 @@ RECORD_TYPES = [
     "bug verified withdrawn",
     "step started",
     "step reviewed",
+    "review restarted",
+    "review completed",
     "step reverted",
     "step blocked",
     "step unblocked",

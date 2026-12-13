@@ -2,7 +2,8 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import docs_lint, progress, security, test
+from tools import docs_lint, progress, review as reviews, security, test
+from tools.review import rounds
 from tools._lib import (
     AGENT_ANSWER,
     asked,
@@ -15,6 +16,7 @@ from tools._lib import (
     TOOL_ANSWERS,
     FEATURE_ID,
     FIX_HEADER,
+    PROJECT_FILE,
     RESEARCH_CHECK,
     STEP_EVIDENCE,
     STEP_HEADER,
@@ -36,6 +38,7 @@ from tools._lib import (
     git_ok,
     glob_match,
     has_commit,
+    in_worktree,
     load_project,
     main,
     manual_answer,
@@ -94,22 +97,6 @@ def context(step_id=None):
     return plan, milestone, Problems(plan), row
 
 
-def rounds(problems, step_id):
-    """The review rounds of a step since its last revert. The unblock of a blocked step starts the count again;
-    the acceptance of an open problem of a step in progress does not."""
-    count, blocked = 0, False
-    for record in problems.records:
-        if record["ids"][:1] != [step_id]:
-            continue
-        if record["type"] == "step reverted" or (record["type"] == "step unblocked" and blocked):
-            count, blocked = 0, False
-        elif record["type"] == "step blocked":
-            blocked = True
-        elif record["type"] == "step reviewed":
-            count += 1
-    return count
-
-
 def reverts(problems, step_id):
     return problems.count_since("step reverted", ("step unblocked",), step_id)
 
@@ -142,29 +129,21 @@ def review(step_id):
     plan, milestone, problems, row = context(step_id)
     if row["State"] != "in progress":
         fail(f"step {step_id} has state {row['State']}")
-    count = rounds(problems, step_id)
-    if count >= MAX_ROUNDS:
+    count, restart = reviews.prepare(plan, problems, step_id)
+    if not restart and count >= MAX_ROUNDS:
         fail(f"the round cap is {MAX_ROUNDS}: answer the problems, then close the step, or {STEP_HINT}")
-    if count and not further_round(step_rows(problems, step_id), count):
+    if not restart and count and not further_round(step_rows(problems, step_id), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then close the step")
     base = step_base(problems, step_id)
-    subject = f"Step reviewed: {plan['id']} {step_id}"
-    if count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
+    subject = reviews.subject(plan, step_id)
+    if not restart and count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
         fail(DOCUMENT_FIXES)
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
     if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
         fail(error)
-    before = problems.path.read_bytes()
-    problems.record("step reviewed", step_id)
-    problems.save()
-    try:
-        commit(subject, step_commit_paths(plan, step_id, [problems.path]))
-    except SystemExit:
-        # a failed commit leaves no half record: the next review start would count it as a held round
-        problems.path.write_bytes(before)
-        raise
+    scope = security.scope(base) if count == 0 or restart else None
+    reviews.begin(plan, problems, step_id, count + 1, scope, restart, step_commit_paths(plan, step_id, [problems.path]))
     print(f"review round {count + 1} of step {step_id}")
-    scope = security.scope(base) if count == 0 else None
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
 
 
@@ -227,10 +206,10 @@ def review_lines(tier, start_commit, evidence, sources, scope=None):
 def short_check(subject_id):
     """Prints the tier of the short check after the last review round of a step or of the plan review."""
     plan, problems = problem_context()
-    subject = f"Plan reviewed: {plan['id']}" if subject_id == "plan" else f"Step reviewed: {plan['id']} {subject_id}"
-    since = last_commit(subject)
-    if not since:
-        fail(f"{subject_id} has no review round")
+    active = reviews.current(plan, problems, subject_id)
+    if error := active.error():
+        fail(error)
+    since = active.revision
     if documents_only(plan_changes(since), code_folders()):
         print(f"tier: none, {DOCUMENT_FIXES}")
         return
@@ -472,8 +451,7 @@ def close(step_id, answer, by=None):
     if not pattern.match(step["Feature"]) or step["Feature"] not in known:
         errors.append(f"the id {step['Feature']} of the step is not in the tables of {milestone['id']}")
     count = rounds(problems, step_id)
-    if count == 0:
-        errors.append("the step has no review, run review-step")
+    errors += reviews.gate(plan, problems, step_id)
     errors += problem_errors(step_rows(problems, step_id), STEP_HINT, count)
     errors += setup_errors(step_base(problems, step_id))
     errors += approval_errors(plan, problems, step_id, step_base(problems, step_id))
@@ -692,6 +670,8 @@ def add_problem(cells):
     errors = problem_row_errors(plan, problems, row)
     if errors:
         fail("the problem is not added:\n" + "\n".join(errors))
+    if in_worktree():
+        reviews.submission(plan, problems, row["Step"], row["Round"])
     problems.rows.append(row)
     save_problems(plan, problems, row["ID"], "Problem added")
     print(f"problem {row['ID']} added")
@@ -761,6 +741,7 @@ def imported_rows(plan, problems, step_id, round_number, text):
 def import_problems(step_id, round_number, path):
     """Adds each problem block of a reviewer file as one row, in one commit. One broken cell refuses the whole file."""
     plan, problems = problem_context()
+    active = reviews.submission(plan, problems, step_id, round_number)
     source = Path(path) if Path(path).is_absolute() else ROOT / path
     if not source.is_file():
         fail(f"the problems file {path} of the reviewer is no file")
@@ -770,6 +751,13 @@ def import_problems(step_id, round_number, path):
     if not rows:
         print("0 problems imported")
         return
+    if active.unclaimed:
+        previous = problems.rows[-len(active.unclaimed):]
+        cells = (*BLOCK_CELLS, "Cause")
+        if len(previous) == len(rows) and all(all(old.get(key, "") == new[key] for key in cells) for old, new in zip(previous, rows)):
+            print("problems already imported: " + " ".join(active.unclaimed))
+            return
+        fail("finish the verdict for " + " ".join(active.unclaimed) + " before importing another report")
     targets = []
     for row, suffix, data in evidence:
         target = plan["dir"] / "evidence" / f"{row['ID']}{suffix}"
@@ -964,7 +952,8 @@ def refused(function, *args):
 
 def answer_cases():
     """A fixed answer names a commit of this repository or of each repository of the binding."""
-    repositories = {"own": str(ROOT), **load_project().get("repositories", {})}
+    project = load_project() if PROJECT_FILE.exists() else {}
+    repositories = {"own": str(ROOT), **project.get("repositories", {})}
     errors, count = [], 0
     for name, folder in repositories.items():
         code, output = shell(["git", "rev-parse", "HEAD"], cwd=folder) if Path(folder).is_dir() else (1, "")
@@ -1252,7 +1241,7 @@ def fixed_cases():
     ]
     if [row["ID"] for row in open_rows(sample, "S01")] != ["N01"]:
         errors.append(f"the open problems of a research step: {open_rows(sample, 'S01')}")
-    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "finding <id>", "--fixed-by", "import-problems", "short-check", "diff <step|plan>")
+    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "finding <id>", "--fixed-by", "import-problems", "complete-review", "short-check", "diff <step|plan>")
     errors += [f"the usage does not name {form}" for form in forms if form not in USAGE]
     setup_row = {"Severity": "Pre-existing", "Location": "tools/test.py:40"}
     product_row = {"Severity": "Pre-existing", "Location": "src/map/view.py:40"}
@@ -1409,6 +1398,7 @@ USAGE = (
     " | add-evidence <problem> <file>"
     ' | answer-problem <problem> "<answer>" [--replace] | answer-problem <problem> --fixed-by <revision> [--replace]'
     ' | check-problem <problem> [<problem> ...] "<check>"'
+    " | complete-review <step|plan> <round> <revision> <review|security> <count>"
     " | short-check <step|plan>"
     " | diff <step|plan>"
     "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id> | finding <id>"
@@ -1457,6 +1447,12 @@ def run(args):
         answer_problem(*rest, replace)
     elif command == "check-problem" and len(rest) >= 2:
         check_problem(rest[:-1], rest[-1])
+    elif command == "complete-review" and len(rest) == 5:
+        target = rest[0]
+        plan, _, problems, row = context(None if target == "plan" else target)
+        if row and row["State"] != "in progress":
+            fail(f"step {target} has state {row['State']}")
+        reviews.complete(plan, problems, *rest)
     elif command == "short-check" and len(rest) == 1:
         short_check(rest[0])
     elif command == "diff" and len(rest) == 1:

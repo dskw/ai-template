@@ -1,6 +1,6 @@
 import re
 
-from tools import plan_close, project, step_close, test
+from tools import plan_close, project, review, step_close, test
 from tools._lib import (
     MAX_ROUNDS,
     RESEARCH_CHECK,
@@ -50,8 +50,8 @@ def evidence(plan, problems, step, dirty):
     return None
 
 
-def review_inputs(plan, step_id, count, base, history):
-    subject = f"Step reviewed: {plan['id']} {step_id}" if step_id else f"Plan reviewed: {plan['id']}"
+def review_inputs(plan, step_id, count, base, history, missing):
+    subject = review.subject(plan, step_id or "plan")
     commits = [revision for revision, title in history if title == subject]
     if len(commits) < count:
         raise Fail("review commit missing")
@@ -59,7 +59,7 @@ def review_inputs(plan, step_id, count, base, history):
     names = git("diff", "--name-only", since, commits[0]).splitlines()
     tier = "deep" if not step_id and count == 1 else step_close.review_tier(names, step_close.code_folders(), count == 1)
     path = f"{plan['rel']}/evidence" + (f"/{step_id}-test.txt" if step_id else "")
-    scope = f"check security scope: python -m tools.security scope {base}" if count == 1 else None
+    scope = f"check security scope: python -m tools.security scope {base}" if "security" in missing else None
     print("\n".join(step_close.review_lines(tier, base, path, project.source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
 
 
@@ -90,9 +90,7 @@ def step_action(plan, problems, step_id, dirty, history):
         print(f"last approval record: {decision['type']}, check for later changes")
     count = step_close.rounds(problems, step_id)
     if count:
-        print(f"step review round {count} started")
-        review_inputs(plan, step_id, count, base, history)
-        return review_action(problems, step_id, count)
+        return review_action(plan, problems, step_id, count, base, history)
     print("step review has not started")
     if step["Verification"] == RESEARCH_CHECK:
         return "resume the research step with research-run"
@@ -101,7 +99,22 @@ def step_action(plan, problems, step_id, dirty, history):
     return "resume verification in step-run" if pending else "check the implementation commit and evidence before review-step"
 
 
-def review_action(problems, target, count):
+def review_action(plan, problems, target, count, base, history):
+    active = review.current(plan, problems, target, history)
+    label = "plan" if target == "plan" else "step"
+    state = "started" if active.error() else "completed"
+    print(f"{label} review round {count} {state}, review revision: {active.revision}")
+    if active.stale(plan, problems):
+        tool = "plan_close reviewed" if target == "plan" else f"step_close review {target}"
+        return f"restart round {count} with python -m tools.{tool} for the current revision and scope"
+    if active.error():
+        review_inputs(plan, None if target == "plan" else target, count, base, history, active.missing())
+        if active.unclaimed:
+            print("imported without verdict: " + " ".join(active.unclaimed))
+        for scope in active.missing():
+            print(f"python -m tools.step_close complete-review {target} {count} {active.revision} {scope} <count>")
+        return active.error() + ". Resume the same round before fixes"
+
     rows = step_close.step_rows(problems, target)
     unchecked = [row for row in rows if not settled(row) and row["Severity"] == "Important" and row["Answer"] and not row["Check"]]
     earlier = [row["ID"] for row in unchecked if int(row["Round"]) < count]
@@ -117,14 +130,12 @@ def review_action(problems, target, count):
         action = "check the answers and confirmations of carried problems"
     else:
         action = "continue step-run" if target != "plan" else "continue review-plan"
-    return f"verify round {count} against problems.md and any reports in tmp/reports. Finish missing work in that round, then {action}"
+    return action
 
 
 def close_action(plan, problems, history):
     count = plan_close.plan_rounds(problems)
     if count:
-        print(f"plan review round {count} started")
-        review_inputs(plan, None, count, created_commit(plan, history)[:12], history)
         print("Check tmp/logs and review reports for failed test names and the counts of tests run and tests available.")
         print("If results are missing, the main session can recover them on the current tree without opening another round.")
         runs, skipped = plan_close.plan_runs(plan, load_project())
@@ -136,12 +147,12 @@ def close_action(plan, problems, history):
         if skipped:
             print("Check the existing on-demand results in problems.md.")
         print("Keep earlier failures and identify any new results separately.")
-        return review_action(problems, "plan", count)
+        return review_action(plan, problems, "plan", count, created_commit(plan, history)[:12], history)
     last = problems.last(plan_close.BOUNDARIES)
     if last and last["type"] == "review passed":
+        if not review.passed(plan, problems, history):
+            return "the plan needs completed verdicts, run review-plan"
         return "plan review pass recorded, check later changes before the merge in plan-close"
-    if last and last["type"] == "plan unblocked":
-        return "check the unblock decision and resume the review pass in review-plan"
     return "plan-close, check sync, wiki and verification before any required plan review"
 
 
