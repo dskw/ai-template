@@ -79,6 +79,32 @@ It must reduce total time and finish faster on a majority of tasks in each pair.
 Review outliers, token and quota increases, and measurement noise before a decision. A label cannot prove independence or prevent answer disclosure.
 Apply any approved change separately. The command never changes settings.
 
+## Workflow tuning
+
+Use the [milestone report](REPORTS.md) to choose one question. Test that question with the project records above.
+Run this command from the project root. Keep the trial files in an ignored project folder.
+
+```text
+python -m tools.tuning docs/milestones/tmp/A.jsonl docs/milestones/tmp/B.jsonl
+```
+
+Append further pairs in A and B order. The command writes a [one-off report](REPORTS.md) and leaves the configuration unchanged.
+A successful command means that the page exists. Read the verdict and the blockers before acting.
+The page uses case numbers in the order of the first A file. It omits task names, run labels, controls and checkout IDs.
+Check model and strategy labels for private information before sharing the page.
+
+| Question | What to compare | Decision boundary |
+|---|---|---|
+| Would more workers help? | Time for identical independent tasks, including coordination and retries | Stay within the provider limit. Keep local Kilo sequential. |
+| Would a specialist help? | A recurring class of verified misses with and without the specialist | Check new failures and the cost of coordination. |
+| Can a different review strategy help? | Time and escaped defects on matched changes | Keep mandatory reviews and security checks. |
+| Would automation or guidance help? | Repeated manual actions, idle time or search time for the same tasks | Verify the specific saving with separate observations. |
+| Should routing change? | The same roles and effort on unseen cases | Repeat on held-out tasks before proposing a default. |
+
+Keep providers separate. A comparison supports only the setting and workload it tested.
+Record any missing follow-up checks. Defer a choice when a pilot lacks evidence.
+Use the normal project binding procedure for a change that the user approves.
+
 ## Trial procedure
 
 1. Run `python -m tools.benchmark cases` to read the 30 prompts and evaluator checks from the task table.

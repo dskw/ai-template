@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflow Tuning</title>
+<style>
+:root {
+  --ink: #132d3a;
+  --muted: #4b626e;
+  --line: #d7e2e4;
+  --teal: #00796f;
+  --amber: #975412;
+  --red: #9c3628;
+  --tint: #e6f4f1;
+  font: 15px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: #f5f8f8;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+* { box-sizing: border-box }
+body, p, h1, h2, h3, ul, ol { margin: 0 }
+main, header { max-width: 1200px; margin: auto; padding: 0 3% }
+header, .brand, .row, .trial, .bar { display: flex; align-items: center; gap: 12px }
+header, .row { justify-content: space-between; flex-wrap: wrap }
+header { padding-block: 20px; border-bottom: 1px solid var(--line) }
+svg { flex: none; color: var(--teal) }
+h1 { font-size: 1.25rem; letter-spacing: -.03em }
+h2 { font-size: 1.12rem; letter-spacing: -.02em }
+h3, select, strong { font-size: .94rem; font-weight: 650 }
+.note, th, label, #sample { font-size: .87rem; color: var(--muted) }
+.note { margin-top: 10px }
+main { padding-block: 26px 40px }
+.intro, .panels, .pair, .record { display: grid; gap: 16px }
+.intro { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; margin-bottom: 20px }
+#decision { font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.2; margin: 8px 0 }
+#status { color: var(--teal); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: .83rem }
+#status.blocked, .issue { color: var(--red) }
+.issue { background: #fff1ee }
+.trial { gap: 8px; margin: 6px 0 }
+.trial b, .bar b { color: white; border-radius: 4px; background: var(--side); text-align: center; flex: 0 0 22px; font-size: .85rem; line-height: 22px }
+.trial span { color: var(--muted); font-size: .87rem; min-width: 5rem }
+.A { --side: var(--amber) }
+.B { --side: var(--teal) }
+.panels { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+section, details { background: white; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; min-width: 0 }
+.wide { grid-column: 1 / -1 }
+#action { background: var(--tint); border-color: #bbdcd7 }
+ul, ol { padding-left: 1.35rem }
+li { margin-top: 7px; font-size: .93rem }
+ol li::marker { color: var(--teal); font-weight: 700 }
+#blockers li::marker { color: var(--red) }
+select {
+  margin-left: 6px; min-height: 38px; max-width: 100%; padding: 5px 8px;
+  border: 1px solid #aebfc2; border-radius: 6px; cursor: pointer;
+  color: var(--ink); background: white; font-family: inherit;
+}
+select:hover { border-color: var(--teal) }
+:focus-visible { outline: 3px solid #036ac4; outline-offset: -2px }
+.pair { grid-template-columns: 9rem minmax(0, 1fr) minmax(8rem, auto); align-items: center; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line) }
+.pair .note { margin: 2px 0 0 }
+.bar span { flex: 1; border-radius: 3px; background: #eef3f4 }
+.bar .missing { background: repeating-linear-gradient(120deg, #eef3f4 0 5px, #d7e2e4 5px 7px) }
+.bar i { display: block; height: 12px; border-radius: 3px; background: var(--side) }
+.bars { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-align: right; gap: 6px 10px }
+.delta { text-align: right; font-weight: 650 }
+.up { color: var(--amber) }
+.down { color: var(--teal) }
+.record { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin: 14px 0 18px }
+summary { cursor: pointer; font-weight: 650 }
+summary::marker { color: var(--teal) }
+summary span { margin-left: 10px; font-size: .88rem }
+.scroll { overflow-x: auto }
+table { width: 100%; border-collapse: collapse; font-size: .89rem; margin-top: 6px }
+td, th { text-align: right; padding: 8px; border-bottom: 1px solid var(--line) }
+td, tbody th { white-space: nowrap }
+th:first-child { text-align: left; color: var(--ink) }
+thead th { overflow-wrap: normal }
+.record li { font-size: .88rem }
+.record h3 { margin-top: 8px }
+.status { text-align: left; white-space: normal; min-width: 6rem }
+@media (max-width: 900px) {
+  .panels, .record { grid-template-columns: minmax(0, 1fr) }
+  section, details { padding: 16px }
+}
+@media (max-width: 680px) {
+  .intro, .pair { grid-template-columns: minmax(0, 1fr) }
+  .pair { gap: 8px }
+  .pair h3, .pair .note { display: inline; margin-right: 10px }
+  .delta { text-align: left }
+  main { padding-block: 18px }
+  header { gap: 4px }
+  select { font-size: 16px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+      <path d="M1 17h8v12H1z" fill="#87a3b3"/><path d="M12 10h8v19h-8z"/><path d="M23 3h8v26h-8z" fill="#132d3a"/>
+    </svg>
+    <h1>Workflow Tuning</h1>
+  </div>
+  <span id="sample"></span>
+</header>
+<main>
+  <noscript>Enable JavaScript to view this offline report.</noscript>
+  <div id="report" hidden>
+    <div class="intro">
+      <div>
+        <p id="status"></p>
+        <h2 id="decision"></h2>
+        <p id="recommendation"></p>
+      </div>
+      <div>
+        <h2 id="setting"></h2>
+        <div class="trial A"><b>A</b><span>Baseline</span><strong id="A"></strong></div>
+        <div class="trial B"><b>B</b><span>Candidate</span><strong id="B"></strong></div>
+        <p class="note" id="controls"></p>
+      </div>
+    </div>
+    <div class="panels">
+      <section>
+        <h2 id="checks"></h2>
+        <ul id="blockers"></ul>
+        <p class="note">The sample size alone cannot prove that the runs were independent or that the change will help other tasks.</p>
+      </section>
+      <section id="action">
+        <h2>Next steps</h2>
+        <ol id="steps"></ol>
+        <p class="note">This report makes no changes to your settings.</p>
+      </section>
+      <section class="wide">
+        <div class="row">
+          <h2>Trial comparison</h2>
+          <label>Metric <select id="metric" aria-controls="chart"></select></label>
+        </div>
+        <p class="note">Bars start at zero and share one scale. Changes show B minus A. A dash means a missing measurement.</p>
+        <div id="chart" aria-live="polite"></div>
+        <p class="note">In each pair, B must take less time overall and finish faster on more than half the cases.</p>
+      </section>
+      <div class="wide">
+        <h2>Pair details</h2>
+        <p class="note">Each pair compares the same cases. A missing measurement leaves the affected total and change unknown.</p>
+      </div>
+      <template id="detail">
+        <details class="wide">
+          <summary></summary>
+          <div class="record">
+            <div class="scroll" tabindex="0" role="region" aria-label="Pair totals">
+              <table aria-label="Pair totals">
+                <thead><tr><th>Totals</th><th>A</th><th>B</th><th>Change</th></tr></thead>
+                <tbody class="totals"></tbody>
+              </table>
+            </div>
+            <div class="evidence"></div>
+          </div>
+          <h3>Case changes</h3>
+          <p class="note">A and B show check results and any verification gaps. All numbers show B minus A.</p>
+          <div class="scroll" tabindex="0" role="region" aria-label="Case changes">
+            <table aria-label="Case changes">
+              <thead><tr class="columns"><th>Case</th><th class="status">A</th><th class="status">B</th></tr></thead>
+              <tbody class="cases"></tbody>
+            </table>
+          </div>
+        </details>
+      </template>
+    </div>
+  </div>
+</main>
+<script type="application/json" id="data">__TUNING_DATA__</script>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const data = JSON.parse(get("data").textContent);
+const {rounds, blocked, tasks, setting} = data;
+const sides = ["A", "B"];
+const metrics = {
+  elapsed_ms: "Time (s)", retries: "Retries", escaped_defects: "Escaped defects",
+  tokens: "Tokens", premium_tokens: "Premium tokens", cost_usd: "Cost (USD)", quota_units: "Quota units"
+};
+const labels = {
+  model: "Model", workers: "Workers", strategy: "Strategy",
+  provider: "Provider", profile: "Profile", billing: "Billing", effort: "Effort"
+};
+const count = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+const format = (key, value) => value == null ? "\u2014" :
+  (key === "elapsed_ms" ? value / 1000 : value).toLocaleString("en-US", {maximumSignificantDigits: 15});
+const change = (key, value) => (value > 0 ? "+" : "") + format(key, value);
+const direction = value => value > 0 ? "up" : value < 0 ? "down" : "";
+function element(tag, value = "", style = "") {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  node.className = style;
+  return node;
+}
+get("sample").textContent = count(tasks, "case") + " per pair \u00b7 " + count(rounds.length, "trial pair");
+get("status").textContent = (data.evidence === "pilot" ? "Pilot" : "Repeated trials") +
+  (blocked.length ? " \u00b7 Blocked" : " \u00b7 Ready for review");
+get("status").classList.toggle("blocked", !!blocked.length);
+get("decision").textContent = blocked.length ? "Keep baseline A" : "Review candidate B";
+get("recommendation").textContent = data.recommendation;
+get("setting").textContent = labels[setting];
+for (const side of sides) get(side).textContent = rounds[0][side][setting];
+get("controls").textContent = Object.keys(labels).filter(key => key !== setting)
+  .map(key => labels[key] + " " + rounds[0].A[key]).join(" \u00b7 ");
+get("checks").textContent = blocked.length ? count(blocked.length, "blocker") : "All pairs passed";
+for (const reason of blocked) get("blockers").append(element("li", reason));
+for (const step of data.next_steps) get("steps").append(element("li", step));
+function plot() {
+  const key = get("metric").value;
+  const max = rounds.reduce((limit, r) => Math.max(limit, r.A[key].sum, r.B[key].sum), 0);
+  get("chart").replaceChildren();
+  rounds.forEach((round, index) => {
+    const pair = element("div", "", "pair");
+    const heading = element("div");
+    heading.append(element("h3", "Pair " + (index + 1)), element("p", "B faster in " + round.faster + " of " + tasks, "note"));
+    const bars = element("div", "", "bars");
+    for (const side of sides) {
+      const value = round[side][key].sum;
+      const bar = element("div", "", "bar " + side);
+      const track = element("span", "", value == null ? "missing" : "");
+      const fill = element("i");
+      fill.style.width = (value && max ? value / max * 100 : 0) + "%";
+      track.append(fill);
+      bar.append(element("b", side), track);
+      bars.append(bar, element("strong", value == null ? "Missing" : format(key, value)));
+    }
+    const delta = round.delta[key];
+    pair.append(heading, bars, element("div", delta == null ? "Unknown" : change(key, delta), "delta " + direction(delta)));
+    get("chart").append(pair);
+  });
+}
+function row(label) {
+  const tr = element("tr");
+  const th = element("th", label);
+  th.scope = "row";
+  tr.append(th);
+  return tr;
+}
+function evidence(box, round) {
+  const increases = round.tradeoffs.map(key => metrics[key]);
+  box.append(element("h3", "Usage increases"), element("p", increases.join(", ") || "None measured."));
+  for (const [field, label] of [["missing", "Required gaps"], ["unknown_optional", "Optional gaps"]]) {
+    const list = element("ul");
+    for (const side of sides) {
+      for (const [key, ids] of Object.entries(round[side][field])) {
+        const name = key === "verified" ? "Verification" : metrics[key];
+        list.append(element("li", side + " \u00b7 " + name + " \u2014 " + ids.join(", ")));
+      }
+    }
+    if (list.childElementCount) box.append(element("h3", label), list);
+  }
+  if (!box.querySelector("ul")) box.append(element("p", "Both trials include all measurements.", "note"));
+}
+function detail(round, index) {
+  const panel = get("detail").content.firstElementChild.cloneNode(true);
+  panel.open = !index || !!round.blocked.length;
+  const summary = panel.querySelector("summary");
+  summary.append("Pair " + (index + 1), element("span", round.blocked.length ? count(round.blocked.length, "blocker") : "Pair checks passed",
+    round.blocked.length ? "issue" : "down"));
+  evidence(panel.querySelector(".evidence"), round);
+  const keys = Object.keys(metrics);
+  for (const key of keys) {
+    const tr = row(metrics[key]);
+    for (const side of sides) tr.append(element("td", format(key, round[side][key].sum)));
+    tr.append(element("td", change(key, round.delta[key]), direction(round.delta[key])));
+    panel.querySelector(".totals").append(tr);
+    panel.querySelector(".columns").append(element("th", metrics[key]));
+  }
+  for (const [name, result] of Object.entries(round.pairs)) {
+    const tr = row(name);
+    sides.forEach((side, i) => {
+      const notes = [result.passed[i] ? "Pass" : "Fail"];
+      if (!result.verified[i]) notes.push(result.verified[i] == null ? "verification unknown" : "checks incomplete");
+      if (round[side].defects.includes(name)) notes.push("escaped defects");
+      tr.append(element("td", notes.join(", "), notes.length === 1 && result.passed[i] ? "status" : "status issue"));
+    });
+    for (const key of keys) tr.append(element("td", change(key, result.delta[key]), direction(result.delta[key])));
+    panel.querySelector(".cases").append(tr);
+  }
+  get("detail").before(panel);
+}
+for (const [key, name] of Object.entries(metrics)) get("metric").add(new Option(name, key));
+get("metric").onchange = plot;
+plot();
+rounds.forEach(detail);
+get("report").hidden = false;
+</script>
+</body>
+</html>

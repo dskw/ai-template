@@ -83,6 +83,9 @@ Use [matched trials](BENCHMARK.md) to evaluate a model or workflow change.
 
 ## One-off reports
 
+For paired [workflow trials](BENCHMARK.md), `python -m tools.tuning A.jsonl B.jsonl` writes `YYYYMMDD-HHMM-Workflow-Tuning.html`.
+The page compares both configurations, shows gaps in the evidence and suggests the next checks.
+
 Use a title to freeze the current milestone comparison. Add `--text` to make a page from a UTF-8 text file in the project.
 
 ```text
