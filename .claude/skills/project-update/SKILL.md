@@ -8,7 +8,7 @@ The procedure and the formats are in `BINDINGS.md` of the skill `project-init`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.
-2. Ask the user which binding changes. A binding is a question of `project-init`, the test report or the test support folder.
+2. Ask the user which binding changes. A binding is a question of `project-init`, the test report, the test support folder or `defer_text_reviews` under D2943.
 3. Ask one question per changed binding. Show the current value as the first option.
 4. Follow the question rules of `project-init`.
 5. For an MCP server, state in one line what it gives the agent and which step type uses it.

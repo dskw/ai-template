@@ -91,6 +91,10 @@ def step_action(plan, problems, step_id, dirty, history):
     count = step_close.rounds(problems, step_id)
     if count:
         return review_action(plan, problems, step_id, count, base, history)
+    if review.deferral(problems, step_id):
+        if review.gate(plan, problems, step_id):
+            return f"deferral no longer applies, run python -m tools.step_close review {step_id} --full"
+        return "resume verification in step-run" if pending else f"continue step-run with python -m tools.step_close close {step_id}"
     print("step review has not started")
     if step["Verification"] == RESEARCH_CHECK:
         return "resume the research step with research-run"
@@ -153,6 +157,8 @@ def close_action(plan, problems, history):
         if not review.passed(plan, problems, history):
             return "the plan needs completed verdicts, run review-plan"
         return "plan review pass recorded, check later changes before the merge in plan-close"
+    if review.deferred_lines(problems):
+        return "plan-close, check sync, wiki and verification before the mandatory plan review"
     return "plan-close, check sync, wiki and verification before any required plan review"
 
 
@@ -161,6 +167,8 @@ def report(plan, problems, step_id, dirty):
     history = subjects()
     changed = [name for name in dirty if not step_id or name != f"{plan['rel']}/evidence/{step_id}-test.txt"]
     print("worktree: " + (f"uncommitted changes ({len(dirty)}), inspect git status --short" if dirty else "clean"))
+    for line in review.deferred_lines(problems):
+        print(line)
     for label, rows in (
         ("unanswered problems", [row for row in problems.rows if not row["Answer"] and row["Severity"] != "Pre-existing"]),
         ("pre-existing for plan-close", [row for row in problems.rows if not row["Answer"] and row["Severity"] == "Pre-existing"]),

@@ -14,6 +14,27 @@ The reviewer reads this file before each review. The reviewer edits no file outs
 
 A step review posts no wiki problem. The plan close updates the wiki, and the plan review checks it once.
 
+## Risk
+The default is a full step review. Only the user can opt in through `defer_text_reviews` in `tools/project.toml`.
+Use `project-update` to list exact paths of ordinary guides or UI text. Include only files where the product uses the changed text for display alone.
+For example, set this key before the first table.
+
+```toml
+defer_text_reviews = ["docs/guide/routes.md", "assets/en.json", "src/ui/menu.gd"]
+```
+
+Use `step_close review <step> --full` for architecture, foundational code, security, dependencies, concurrency, critical algorithms, complex changes and any uncertainty.
+Never list a file that controls behavior through text.
+The tool can defer only the first attempt of a feature step on `light` or `standard` without dependencies.
+It requires one implementation commit, one listed file, one passing test or document check and no protected path or security scope.
+It permits up to eight short replacements of plain prose in Markdown, JSON labels or literal UI text assignments.
+It checks each line for the same structure, key or property. It accepts assignments in `.gd`, `.tscn`, `.cs`, `.js` and `.ts` files.
+It opens the usual round for all other changes.
+
+The plan reviewer checks the whole plan and each `review deferred` entry in `problems.md` against its step, dependencies and evidence.
+Read the original change with `git diff <revision>^ <revision>`, also when a later step replaced it. Check the final result too.
+Report problems against the plan. The separate security review still covers the full plan scope.
+
 ## Procedure
 1. Run the `Validation` of each dependency row of `docs/ARCHITECTURE.md` that the step names. Then check the failure patterns and the project patterns.
 2. Compare the diff with the `Trigger` of each other row. Post an `Important` problem when the step meets a trigger that its cell does not name.

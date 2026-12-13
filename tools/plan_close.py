@@ -439,7 +439,7 @@ def reviewed():
     inputs = review_inputs(plan, count, history, changed_since, scope, source_path())
     review.begin(plan, problems, "plan", count + 1, scope, restart)
     print(f"plan review round {count + 1}")
-    print("\n".join(inputs))
+    print("\n".join([*inputs, *review.deferred_lines(problems)]))
 
 
 def review_inputs(plan, count, history, changed, scope, sources, folders=None):
@@ -547,7 +547,7 @@ def merge(plan_id):
         problems = Problems(plan)
         errors += [f"step {step_id} is not complete" for step_id in open_steps(plan, milestone, problems)]
         errors += plan_problem_errors(problems)
-        if plan_rounds(problems) or any(item.startswith(roots()) for item in changed):
+        if plan_rounds(problems) or review.deferred_lines(problems) or any(item.startswith(roots()) for item in changed):
             errors += review_errors(plan, name, problems)
         errors = errors or merged_tree_errors(plan)
     if code != 0 or errors:

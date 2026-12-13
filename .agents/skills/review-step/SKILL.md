@@ -6,6 +6,10 @@ description: Runs the reviewer agent on the step in progress and writes the post
 
 The problem format is in `docs/REVIEW.md`, the project rules in `docs/PROJECT_RULES.md`. The file format is in `docs/DOCS_CONVENTIONS.md`, section Problems file.
 
+## Risk
+Follow Risk in `docs/REVIEW.md` before the first round. For any doubt or high risk, add `--full` to `step_close review <step>`.
+When the tool prints `deferred to plan review`, return to step 9 of `step-run` for approvals and the step gate. Record no verdict.
+
 ## Procedure
 1. Check `python -m tools.progress status`. If a round needs recovery, follow the resume procedure below. Otherwise run `python -m tools.step_close review <step>`. It prints the round, the review revision and the required verdicts. It opens a further round after a round that posted an `Important` problem or re-raised a problem. When each fix since the last round changes only documents, it opens no round. Then read the changed lines yourself and write `confirmed` or `re-raised <trigger>` with `check-problem`. It prints the tier of the round, the start commit, the evidence file and the dependency sources. Round 1 and a restart also print the security scope.
 2. Take the values from the start or recovery output. Run `python -m tools.context prepare --role reviewer --step <step>` to locate the review inputs. On a broad first review, run `worker-batch` on independent scopes. Give the reviewer the validated result path as candidate evidence.

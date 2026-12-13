@@ -11,7 +11,7 @@ The rules are in `docs/DOCS_CONVENTIONS.md`, sections Plan close, Tuning and Gat
 2. Run `python -m tools.plan_close sync`. For a conflict, resolve the files, run `git add` and run the command again.
 3. Take the list of the names in the code that the plan removed, renamed or moved since the `Plan created:` commit. Start the `implementor` agent on the tier `light` with the plan folder, that list and the wiki task of `WIKI.md` beside this file.
 4. When the plan verification names an on-demand check of `on_demand` in `tools/project.toml`, run `python -m tools.plan_close check`. It runs each such check without a current pass alone and records its result. The review pass and the merge refuse such a check without a current pass.
-5. Run `review-plan` when the plan changed a source or a test file. A plan without such a change needs no plan review.
+5. Run `review-plan` for any source or test change or any `review deferred` record in `problems.md`. A deferral requires a plan review even for documents alone.
 6. Tell the user that the plan is ready for the merge in the main repository.
 
 ## Part 2: in the main repository

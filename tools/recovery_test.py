@@ -34,6 +34,15 @@ lint = ""
 
 
 def recovery_cases():
+    errors, count = [], 0
+    for mode in ("full", "default", "boundary", "stale", "revert", "deferred"):
+        found, extra = review_cases(mode)
+        errors += found
+        count += extra
+    return errors, count
+
+
+def review_cases(mode):
     errors = []
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder) / "main"
@@ -55,8 +64,8 @@ def recovery_cases():
             if any(value not in output for value in wanted):
                 errors.append(f"expected {wanted}, got {output}")
 
-        def tool(name, *args, refused=""):
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=tree, capture_output=True, encoding="utf-8", errors="replace")
+        def tool(name, *args, refused="", cwd=tree):
+            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace")
             output = result.stdout + result.stderr
             if (refused and (not result.returncode or refused not in output)) or (not refused and result.returncode):
                 fail(f"{name} {args}, expected {refused or 'success'}, got {output}")
@@ -88,6 +97,13 @@ def recovery_cases():
         plan_create.skeleton(root / plan)
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))
         write(root / plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
+        guide = "docs/guide/routes.md"
+        if mode != "full":
+            write(root / guide, "# Route\nOpen the map.\n")
+            binding = "" if mode == "default" else f'defer_text_reviews = ["{guide}"]\n'
+            write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode == "boundary" else BINDINGS))
+            path = root / plan / "plan.md"
+            write(path, read(path).replace("TEST route passes | | deep", "COMMAND docs_lint passes | none | standard"))
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
         for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks"), ("core.excludesFile", ".gitignore")):
             command("git", "config", name, value, cwd=root)
@@ -100,6 +116,58 @@ def recovery_cases():
         write(progress, read(progress).replace("open", "in progress"))
         write(problems, read(problems) + f"- step started S01 {base} 2026-01-01\n")
         save("Step started: M001-P001 S01")
+        if mode != "full":
+            write(tree / guide, "# Routes\nOpen your map.\n")
+            save("Clarify route instructions")
+            revision = command("git", "rev-parse", "HEAD")
+            tool("step_close", "review", "S01", refused="evidence file")
+            tool("test", "COMMAND docs_lint passes", "--step", "S01")
+            tool("step_close", "close", "S01", refused="has no review")
+            output = tool("step_close", "review", "S01")
+            if mode in ("default", "boundary"):
+                scopes = "review security" if mode == "boundary" else "review"
+                if f"required verdicts: {scopes}" not in output:
+                    errors.append(f"{mode} needs a full review, got {output}")
+                tool("step_close", "close", "S01", refused="missing review verdict")
+                return errors, 4
+            reported = f"deferred to plan review: S01 {revision} isolated plain text replacements in {guide}"
+            if reported not in output:
+                fail(f"an isolated guide edit did not defer to plan review: {output}")
+            status(reported, "step_close close S01")
+            if mode == "revert":
+                tool("test", "COMMAND docs_lint passes", "--step", "S01")
+                tool("step_close", "close", "S01", refused="changed after deferral")
+                tool("step_close", "revert", "S01")
+                status("step reverted", "finish implementation with step-run")
+                tool("step_close", "close", "S01", refused="has no review")
+                return errors, 7
+            if mode == "stale":
+                write(tree / "src/route.sample", "route\n")
+                save("Change a dependency")
+                status("deferral no longer applies", "step_close review S01 --full")
+                tool("step_close", "close", "S01", refused="changed after deferral")
+                if "required verdicts: review security" not in tool("step_close", "review", "S01"):
+                    errors.append("a stale deferral skipped the security review")
+                tool("step_close", "close", "S01", refused="missing review verdict")
+                return errors, 8
+            before = command("git", "rev-parse", "HEAD")
+            tool("step_close", "review", "S01")
+            if command("git", "rev-parse", "HEAD") != before:
+                errors.append("a repeated deferral changed the revision")
+            verdict("S01", "1", revision, "review", refused="no review round")
+            write(progress, read(progress).replace("in progress", "complete"))
+            save("Step closed: M001-P001 S01")
+            status(reported, "mandatory plan review")
+            tool("plan_close", "merge", "M001-P001", refused="run review-plan", cwd=root)
+            if reported not in tool("plan_close", "reviewed"):
+                errors.append("plan review did not identify deferred work")
+            status(reported, "tier: deep", "missing review verdict")
+            revision = command("git", "rev-parse", "HEAD")
+            tool("plan_close", "review-passed", refused="missing review verdict")
+            verdict("plan", "1", revision, "review")
+            tool("plan_close", "review-passed")
+            status("plan review pass recorded")
+            return errors, 12
         write(tree / "src/route.sample", "route\n")
         status("step S01: in progress", "uncommitted changes", "outside plan records: none")
         save("Add route")

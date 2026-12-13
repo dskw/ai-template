@@ -13,6 +13,7 @@ from tools._lib import (
     subjects,
     BUG_ID,
     CHECK_CELL,
+    DOCS_CHECK,
     TOOL_ANSWERS,
     FEATURE_ID,
     FIX_HEADER,
@@ -26,6 +27,8 @@ from tools._lib import (
     Problems,
     active_plans,
     all_steps,
+    any_match,
+    approval_patterns,
     approval_errors,
     setup_changes,
     setup_errors,
@@ -53,6 +56,7 @@ from tools._lib import (
     progress_row,
     dependency_errors,
     dependency_rows,
+    dirty_files,
     evidence_data,
     evidence_source,
     read,
@@ -125,7 +129,50 @@ def start(step_id):
     print(started)
 
 
-def review(step_id):
+def isolated_text(plan, milestone, problems, step_id, base, scope):
+    project = load_project()
+    files = reviews.text_files(project)
+    if not files:
+        return None
+    step = find_step(plan, step_id)
+    if (plan["meta"]["type"] != "feature" or step not in plan["steps"] or step["Dependencies"] != "none"
+            or step.get("Tier") not in ("light", "standard") or not scope.startswith("security review: no,")
+            or not any(row["ID"] == step["Feature"] and row["Type"] in ("new", "update") for row in milestone["features"])
+            or step_rows(problems, step_id) or last_record(problems, step_id) != "step started"):
+        return None
+    evidence = rel(test.evidence_path(plan, step_id))
+    if dirty_files() != [evidence] or git("rev-list", "--count", f"{base}..HEAD") != "2":
+        return None
+    if git("log", "-1", "--format=%s", "HEAD^") != f"Step started: {plan['id']} {step_id}":
+        return None
+    names = git("diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
+    changes = [name for name in names if name not in (problems.rel, f"{plan['rel']}/progress.md")]
+    protected = approval_patterns()
+    if len(changes) != 1 or changes[0] not in files or setup_changes(names) or any(any_match(name, protected) for name in names):
+        return None
+    path = changes[0]
+    if path.startswith(("docs/design/", "docs/research/", "docs/wiki/architecture/", "docs/plans/", "docs/milestones/", "docs/memories/")):
+        return None
+    tests = [root for entry in project["language"] for root in entry["tests"]]
+    if path.startswith(tuple(root.rstrip("/") + "/" for root in tests)) or git("diff", "--no-renames", "--name-only", "HEAD^", "HEAD") != path:
+        return None
+    check = step["Verification"]
+    parsed = parse_check(check)
+    if not parsed or not (check == DOCS_CHECK and path.endswith(".md") or parsed[0] == "TEST"):
+        return None
+    try:
+        runs = test.evidence_runs(plan, step_id)
+    except ValueError:
+        return None
+    if len(runs) != 1 or runs[0] != {"name": parsed[1], "code": 0, "expect": "pass", "counts": True}:
+        return None
+    patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", base, "HEAD", "--", path)
+    if security.touched(security.binding(project), [path], security.changed_lines(patch, [Path(path).suffix])):
+        return None
+    return path if reviews.text_change(path, patch) else None
+
+
+def review(step_id, full=False):
     plan, milestone, problems, row = context(step_id)
     if row["State"] != "in progress":
         fail(f"step {step_id} has state {row['State']}")
@@ -142,7 +189,15 @@ def review(step_id):
     if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
         fail(error)
     scope = security.scope(base) if count == 0 or restart else None
-    reviews.begin(plan, problems, step_id, count + 1, scope, restart, step_commit_paths(plan, step_id, [problems.path]))
+    paths = step_commit_paths(plan, step_id, [problems.path])
+    if not full and not count and not restart:
+        if reviews.deferral(problems, step_id) and not reviews.gate(plan, problems, step_id):
+            print(reviews.deferred_lines(problems)[-1])
+            return
+        if path := isolated_text(plan, milestone, problems, step_id, base, scope):
+            reviews.defer(plan, problems, step_id, path, paths)
+            return
+    reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths)
     print(f"review round {count + 1} of step {step_id}")
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
 
@@ -1214,6 +1269,30 @@ def tier_cases():
     return errors, len(cases) + len(fixes) + 1
 
 
+def text_review_cases():
+    cases = (
+        ("label in a scene", "menu.tscn", '-text = "Go"\n+text = "Start"', True),
+        ("UI assignments", "menu.gd", '-label.text = "Go"\n-title.text = "Hi"\n+label.text = "Start"\n+title.text = "Welcome"', True),
+        ("separate hunks", "menu.cs", '-label.Text = "Go";\n+label.Text = "Start";\n@@ -8 +8 @@\n-title.Text = "Hi";\n+title.Text = "Welcome";', True),
+        ("same key", "en.json", '-  "title": "Go",\n+  "title": "Start",', True),
+        ("different key", "en.json", '-  "title": "Go",\n+  "menu": "Start",', False),
+        ("different receiver", "menu.js", '-label.textContent = "Go"\n+title.textContent = "Go"', False),
+        ("dependency", "menu.gd", '-label.text = "Go"\n+const MOD = preload("plugin.gd")', False),
+        ("concurrency", "menu.gd", '-label.text = "Go"\n+await start()', False),
+        ("logic", "menu.gd", '-label.text = "Go"\n+label.text = value', False),
+        ("format string", "menu.gd", '-label.text = "Go"\n+label.text = "Go %s"', False),
+        ("added line", "guide.md", "-Go\n+Start\n+Also go", False),
+        ("changed structure", "guide.md", "-# Go\n+Go", False),
+        ("many replacements", "guide.md", "-Go\n" * 9 + "+Start\n" * 9, False),
+        ("unknown", "guide.md", "-Go\n+<script>", False),
+    )
+    header = "diff --git a/file b/file\nindex abc..def 100644\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n"
+    errors = [name for name, path, lines, wanted in cases if reviews.text_change(path, header + lines) != wanted]
+    invalid = ("docs/guide/routes.md", ["../route.md"], ["*.md"], ["main.py"], [1])
+    errors += [f"invalid path list {files}" for files in invalid if reviews.text_files({"defer_text_reviews": files}) is not None]
+    return errors, len(cases) + len(invalid)
+
+
 def input_cases():
     """A review start prints the tier, the start commit, the evidence path and the dependency sources; round 1 adds the
     security scope."""
@@ -1373,6 +1452,7 @@ def selftest():
         commit_cases,
         import_cases,
         tier_cases,
+        text_review_cases,
         input_cases,
         fixed_cases,
         sync_cases,
@@ -1387,7 +1467,7 @@ def selftest():
 
 
 USAGE = (
-    "usage: python -m tools.step_close <start|review|revert|block> <step>"
+    "usage: python -m tools.step_close <start|revert|block> <step> | review <step> [--full]"
     " | close <step> [--answer yes|no | --confirmed] [--by agent]"
     ' | unblock <step> --answer "<answer of the user>"'
     " | add-fix <problem> <step>"
@@ -1423,6 +1503,8 @@ def run(args):
         return selftest()
     if command in ("start", "review", "revert", "block") and len(rest) == 1:
         {"start": start, "review": review, "revert": revert, "block": block}[command](rest[0])
+    elif command == "review" and len(rest) == 2 and rest[1] == "--full":
+        review(rest[0], full=True)
     elif command == "close" and len(rest) == 1:
         close(rest[0], answer, by)
     elif command == "unblock" and len(rest) == 1:

@@ -337,7 +337,7 @@ stateDiagram-v2
 |---|---|
 | D700 | `State` is `open`, `in progress`, `complete` or `blocked`. `python -m tools.step_close` writes it. Each state other than `open` stands in bold. |
 | D701 | `Evidence` names the file that holds the raw output of the step. |
-| D702 | `Round` is the review round in which the step got its state `complete` or `blocked`. |
+| D702 | `Round` is the review round in which the step got its state `complete` or `blocked`. A deferral under D1001 has round `0`. |
 
 ```mermaid
 stateDiagram-v2
@@ -404,6 +404,7 @@ stateDiagram-v2
 |---|---|
 | `step started <step> <hash>` | `step_close start` |
 | `step reviewed <step> <prior row count> <scopes>` | `step_close review` |
+| `review deferred <step> <revision> <reason>` | `step_close review` |
 | `review restarted <target> <round> <prior row count> <scopes>` | `step_close review`, `plan_close reviewed` |
 | `review completed <target> <round> <revision> <scope> <count> <problem ids>` | `step_close complete-review` |
 | `step reverted <step>` | `step_close revert` |
@@ -438,12 +439,17 @@ sequenceDiagram
     I->>I: implement the step
     I->>T: test with --step
     T-->>I: evidence file
+    alt D1001 permits deferral
+        I->>T: step_close review
+        T-->>I: record revision and reason for plan review
+    else full step review
     loop max 3 rounds, a further round only after an Important or a re-raised problem
         I->>T: step_close review
         I->>R: diff, plan diff, evidence, notes
         R-->>I: problems or zero problems
         I->>T: step_close complete-review for each scope
         I->>I: answer each problem
+    end
     end
     alt Important problem open after the last round
         I->>T: step_close revert, then one new attempt
@@ -458,7 +464,7 @@ sequenceDiagram
 | ID | Rule |
 |---|---|
 | D1000 | Prove a step with output. `python -m tools.test` writes the evidence, not the agent. |
-| D1001 | Each step has a review. The reviewer runs in a fresh context. |
+| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/REVIEW.md` can defer its review to the plan review. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
 | D1002 | Give the reviewer notes of max 10 lines on why the change has this form. |
 | D1003 | Answer each problem. A step has max 3 review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. A fix of documents only gets the check of the main session, not a round. |
 | D1004 | A later round reviews the new diff and the answers of the round before. A `Nit` of the last round needs no check. |
@@ -505,7 +511,7 @@ flowchart TD
 |---|---|
 | D1100 | The agent writes of the close run in the main repository. They are: memory consolidation, tuning, extension decisions, the bug reports of the plan, bug verification and dependency proposals. |
 | D1101 | Run `python -m tools.plan_close check` after the merge. It records the manual acceptance checks. |
-| D1102 | The plan review is the last change of the worktree. It follows the sync and the wiki update. A plan that changed no source or test file needs no plan review. |
+| D1102 | The plan review is the last change of the worktree. It follows the sync and the wiki update. A plan needs it for any source change, test change or deferral under D1001. |
 | D1103 | `python -m tools.plan_close sync` merges the milestone branch into the plan branch. After a merge with a conflict the plan needs a plan review of that state. |
 | D1104 | `python -m tools.plan_close merge <plan>` tags the plan branch, syncs it when necessary and makes the squash commit `Plan merged:`. One plan is in close at a time. |
 | D1105 | The milestone tables and `PROGRESS.md` belong to the main repository. In a worktree, the progress check skips them. The plan merge rewrites them on the merged tree and stages them before its checks. |
@@ -547,7 +553,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 | Gate | Tool | Conditions |
 |---|---|---|
 | Step | `step_close close` | The milestone tables hold the id of the step. Each required scope has a completed verdict. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
-| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When the plan changed product code against the milestone branch, its newest own commit is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
+| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When D1102 requires a review, the newest own commit of the plan is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
 | Plan | `plan_close` | The work tree is clean. No source or test file and no setup path changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
 | Milestone | `milestone_close` | A milestone review record exists. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
 
@@ -606,6 +612,7 @@ The tools make these commits. The agent never makes them by hand.
 | `Plan blocked: M003-P002`, `Plan unblocked: M003-P002`, `Plan stopped: M003-P002` | `plan_close block`, `plan_close unblock`, `plan_close stop` |
 | `Plan reviewed: M003-P002`, `Tuning done:`, `Manual check recorded: M003-P002`, `Bug verified: M003-P002 B01` | `plan_close reviewed`, `tuning`, `check`, `verify-bug` |
 | `Review completed: M003-P002 S01 1 review` | `step_close complete-review` |
+| `Review deferred: M003-P002 S01` | `step_close review` |
 | `Review passed: M003-P002` | `plan_close review-passed` |
 | `Plan merged: M003-P002` | `plan_close merge`, as the squash commit on the milestone branch |
 | `Milestone reviewed: M003` | `milestone_close reviewed` |
@@ -840,7 +847,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `security` | Prints the security scope of a plan and runs the dependency audit. |
 
 The formats of the provider source, the provider generation and the bootstrap are in `tools/PROVIDER.md`. Rules D2700 to D2702 and D2800 to D2802 are in `tools/PROVIDER.md`.
-The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2942 are in `.agents/skills/project-init/BINDINGS.md`.
+The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2943 are in `.agents/skills/project-init/BINDINGS.md`.
 
 ## User involvement
 | ID | Rule |

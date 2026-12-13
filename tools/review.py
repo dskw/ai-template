@@ -5,6 +5,53 @@ from dataclasses import dataclass
 from tools._lib import Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
 
 BOUNDARIES = ("fix added", "plan stopped", "review passed")
+TEXT_FILE = re.compile(r"(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.(?:md|json|gd|tscn|cs|js|ts)", re.ASCII)
+DEFER_REASON = "isolated plain text replacements in".split()
+
+
+def text_files(project):
+    files = project.get("defer_text_reviews", [])
+    if isinstance(files, list) and all(isinstance(path, str) and TEXT_FILE.fullmatch(path) for path in files):
+        return files
+    return None
+
+
+def text_change(path, patch):
+    lines = patch.splitlines()
+    if len(lines) < 7 or not lines[1].endswith(" 100644") or not lines[4].startswith("@@ "):
+        return False
+    prose = r"[A-Za-z][A-Za-z ,.'!?-]{0,159}"
+    if path.endswith(".md"):
+        pattern = rf"(#{{1,4}} |- |){prose}"
+    elif path.endswith(".json"):
+        pattern = rf'([ \t]*"[\w.-]+": *)"{prose}"(,?)'
+    else:
+        receiver = "" if path.endswith(".tscn") else r"(?:[a-zA-Z_]\w*\.)+"
+        pattern = rf'([ \t]*{receiver}(?:text|Text|tooltip_text|placeholder_text|textContent|innerText) *= *)"{prose}"(;?)'
+    old, new = [], []
+    for line in lines[4:]:
+        if line.startswith("@@ ") and old == new:
+            continue
+        if line[:1] not in ("+", "-") or not (match := re.fullmatch(pattern, line[1:], re.ASCII)):
+            return False
+        (old if line.startswith("-") else new).append(match.groups())
+    return 0 < len(old) <= 8 and old == new
+
+
+def deferral(problems, target):
+    last = problems.last(("step started", "step reverted", "step unblocked", "step reviewed", "review deferred"), target)
+    return last if last and last["type"] == "review deferred" else None
+
+
+def deferred_lines(problems):
+    return ["deferred to plan review: " + " ".join(record["ids"]) for record in problems.records
+            if record["type"] == "review deferred" and record["ids"] and deferral(problems, record["ids"][0]) is record]
+
+
+def defer(plan, problems, target, path, paths):
+    problems.record("review deferred", target, head(), *DEFER_REASON, path)
+    save(problems, f"Review deferred: {plan['id']} {target}", paths, verify=True)
+    print(deferred_lines(problems)[-1])
 
 
 def rounds(problems, target):
@@ -166,6 +213,14 @@ def prepare(plan, problems, target):
 
 def gate(plan, problems, target):
     if not rounds(problems, target):
+        if target != "plan" and (record := deferral(problems, target)):
+            ids = record["ids"]
+            if (ids[2:-1] == DEFER_REASON and TEXT_FILE.fullmatch(ids[-1])
+                    and not dirty_files() and git("log", "-1", "--format=%P %s") == f"{ids[1]} Review deferred: {plan['id']} {target}"
+                    and set(git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines())
+                    == {problems.rel, f"{plan['rel']}/evidence/{target}-test.txt"}):
+                return []
+            return [f"{target} changed after deferral, run a full step review"]
         return [f"{target} has no review"]
     active = current(plan, problems, target)
     if error := active.error():

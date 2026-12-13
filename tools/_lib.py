@@ -126,6 +126,7 @@ RECORD_TYPES = [
     "plan manual failed",
     "bug verified withdrawn",
     "step started",
+    "review deferred",
     "step reviewed",
     "review restarted",
     "review completed",

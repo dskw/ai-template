@@ -37,6 +37,7 @@ test_command = "pytest -n auto {names}"
 test_report = "build/junit.xml"
 test_run_limit = 1800
 test_support = "tests/support"
+defer_text_reviews = []
 code_folders = ["src", "tests", "tools"]
 dependency_source = ".venv/Lib/site-packages"
 
@@ -98,6 +99,7 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2911 | Each command is a command line of the stack of the project, for example `cargo test {name}` or `cargo clippy`. |
 | D2912 | `dependency_source` is optional. It names the folder with the source of the installed dependencies. `python -m tools.project source` prints its absolute path in the main repository, also in a worktree. |
 | D2938 | `code_folders` is optional. It lists the folders of source code and tools. A step review starts on `deep` only when its diff changes such a folder. Without the key, the source and test folders of each language and `tools` count. |
+| D2943 | `defer_text_reviews` is optional. An absent or empty list keeps full step reviews. Only the user selects exact paths under Risk in `docs/REVIEW.md` for D1001. |
 | D2913 | `comments` is optional. It is a check command that refuses each comment without a tool reason. `python -m tools.check` runs it with `format` and `lint`. |
 | D2914 | `test_run_limit` is the time limit of one test run in seconds. The per-test timeout lives in the configuration of the test runner. |
 | D2915 | `test_binaries` is optional. It lists the globs of the test executables. Before a run, `python -m tools.test` ends each process of such an executable that still runs. A run holds a lock of its worktree. A second run beside a live run stops with a message and ends no process. |

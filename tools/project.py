@@ -2,6 +2,7 @@ import re
 import tomllib
 
 from tools import agent_guard, audit, check_package, licenses, provider, security
+from tools.review import text_files
 from tools._lib import (
     DOCS,
     MILESTONES,
@@ -94,6 +95,8 @@ def errors():
         found.append("tools/project.toml: feature_tests maps each test name to one command line")
     if not is_text_list(project.get("code_folders", [])):
         found.append("tools/project.toml: code_folders must be a list of the folders of source code and tools")
+    if text_files(project) is None:
+        found.append("tools/project.toml: defer_text_reviews must list exact document or UI paths under D1001")
     if project.get("confirm_step_close", "prompt") not in agent_guard.CONFIRM_STEP_CLOSE:
         found.append("tools/project.toml: confirm_step_close must be 'prompt' or 'agent'")
     if not is_text_list(project.get("on_demand", [])):
