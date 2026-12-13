@@ -163,6 +163,47 @@ An unchanged reading can hide usage below the display precision. A reset or miss
 For plan details see [Claude usage limits](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work).
 See [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) for separate rates by token category.
 
+### Run one model in isolation
+
+Use `tools.benchmark_series` for one model and one prompt per case. Use the same suite format as above.
+Use a fresh output folder for each model and suite. Give each open-ended prompt an expected value
+that starts with `DEFERRED-`. The runner leaves its outcome unknown until a separate check.
+
+For Kilo, check the project pins and the exact model name with `tools.local_status strata`.
+Keep the broker job queue idle. Use the trusted Kilo 7.8.40 executable. The VS Code extension can supply it.
+Pass the name from Strata as `$model`. Kilo uses the local alias `local-llamacpp/strata` in a temporary home.
+The runner checks the model and serving capacity before and after each call.
+
+```powershell
+python -m tools.local_status strata --expect-model $model
+python -m tools.benchmark_series "$folder/cases.json" "$folder/local" --provider kilo --cli $kilo --model $model --repeats 2 --max-calls 12
+```
+
+For a separate Codex session, use Codex CLI 0.177.4 with a ChatGPT login.
+Choose `gpt-6-luna` or `gpt-6.2-sol` and set effort to `medium` or `high`.
+Read the weekly and five-hour windows before and after each batch with
+`python -m tools.benchmark_codex --cli $codex`. The command starts no model turn.
+A missing window appears as `null`. Compare percentages only when the reset time stays the same.
+The manifest records the request. The results only record model and effort when the CLI confirms them.
+
+```powershell
+python -m tools.benchmark_series "$folder/cases.json" "$folder/luna" --provider codex --cli $codex --model gpt-6-luna --effort high --repeats 2 --max-calls 12
+```
+
+Check the preview and budget before adding `--execute`. Each prompt starts a new process.
+The runner allows one series in a checkout at a time. Keep other checkouts and clients off the local slot.
+After an interruption, preview with `--resume` and the original settings. Count the interrupted call
+against the budget. Raise `--max-calls` only within the approved budget. Add `--execute` to continue.
+The runner keeps completed replies and stops on a change to the suite or CLI identity.
+
+Check the shuffled `blind.jsonl` against a fixed rubric before joining grades to `raw.jsonl` by ID.
+Pool answers across series first if the grader must be blind to the model. Inspect returned code before
+testing it in isolation. Keep prompts, replies, grades and account snapshots private.
+Report quality and elapsed time per accepted result. Record account use before and after each batch
+where available. Other sessions can move the same weekly meter. Leave missing charges and limits unknown.
+Local inference uses no cloud allowance. Estimate power cost only with a measured energy input and tariff.
+A series describes one configuration. It cannot change routing defaults.
+
 ## Workflow tuning
 
 Use the [milestone report](REPORTS.md) to choose one question. Test that question with the project records above.
