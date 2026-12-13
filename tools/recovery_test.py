@@ -69,7 +69,7 @@ def recovery_cases():
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / "tools/project.toml", BINDINGS)
-        write(root / ".gitignore", "docs/plans/*/tmp/\n")
+        write(root / ".gitignore", "docs/plans/*/tmp/\n__pycache__/\n")
         write(root / "docs/REVIEW.md", read(ROOT / "docs/REVIEW.md"))
         write(root / "docs/DOCS_CONVENTIONS.md", read(ROOT / "docs/DOCS_CONVENTIONS.md"))
         write(root / ".vale.ini", read(ROOT / ".vale.ini"))
@@ -89,7 +89,7 @@ def recovery_cases():
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))
         write(root / plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
-        for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks")):
+        for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks"), ("core.excludesFile", ".gitignore")):
             command("git", "config", name, value, cwd=root)
         save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
@@ -156,11 +156,24 @@ def recovery_cases():
         write(tree / "src/route.sample", "changed\n")
         save("Further change")
         tool("step_close", "close", "S01", refused="changed after review")
+        tool("step_close", "answer-problem", "N01", "--replace", "--fixed-by", "HEAD")
+        tool("step_close", "close", "S01", refused="the answer has no check")
+        tool("step_close", "check-problem", "N01", "confirmed")
+        write(tree / plan / "plan.md", read(tree / plan / "plan.md").replace("TEST route passes", "MANUAL route"))
+        write(problems, read(problems) + f"- plan manual passed route {command('git', 'rev-parse', '--short=12', 'HEAD')} 2026-01-01\n")
+        save("Use the manual route check")
         tool("step_close", "review", "S01")
         status("step review round 2 started", "missing review verdict")
         revision = command("git", "rev-parse", "HEAD")
         verdict("S01", "2", revision, "review")
         verdict("S01", "2", revision, "security")
+        tool("step_close", "close", "S01", refused="python -m tools.check fails")
+        manual = command("git", "rev-parse", "HEAD")
+        if "- manual passed S01 route " not in command("git", "show", f"HEAD:{plan.as_posix()}/problems.md") or "command: MANUAL" not in read(evidence):
+            errors.append("the manual pass did not survive the failed step gate")
+        tool("step_close", "close", "S01", refused="python -m tools.check fails")
+        if command("git", "rev-parse", "HEAD") != manual or read(evidence).count("command: MANUAL") != 1:
+            errors.append("a step gate retry duplicated the manual pass")
         write(progress, read(progress).replace("in progress", "complete"))
         status("uncommitted step S01: complete", "uncommitted step transition")
         save("Step closed: M001-P001 S01")
@@ -211,4 +224,4 @@ def recovery_cases():
         write(root / ".git/PLAN_MERGE", "M001-P001\n")
         if "interrupted plan merge" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
             errors.append("missing interrupted plan merge")
-    return errors, 51
+    return errors, 54

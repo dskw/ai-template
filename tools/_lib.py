@@ -1356,16 +1356,16 @@ def earlier_pass(all_problems, name, types=MANUAL_RECORDS):
 
 
 def manual_answer(all_problems, name, question, answer):
-    """Whether the manual check `name` passed, and the source of the result. Without `--answer`, an earlier pass holds
+    """Whether the manual check `name` passed, and the earlier record if it holds. Without `--answer`, an earlier pass holds
     while no product file changed since its commit. After such a change, the question names the changed files."""
     if answer is not None:
-        return ask(question, answer), "answer"
+        return ask(question, answer), None
     record, changed = earlier_pass(all_problems, name)
     if record and not changed:
-        return True, f"earlier pass at {record['ids'][-1]}"
+        return True, record
     if record:
         question += f"\nThe pass at {record['ids'][-1]} no longer holds, these files changed since: {' '.join(changed)}"
-    return ask(question, None), "answer"
+    return ask(question, None), None
 
 
 def user_reason(answer, question, limit=RECORD_WORDS):

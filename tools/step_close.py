@@ -462,12 +462,12 @@ def close(step_id, answer, by=None):
     kind, name = parse_check(step["Verification"])
     if kind == "MANUAL":
         passed, source = manual_answer([problems], name, f"Manual check {name} of step {step_id}: did it pass?", answer)
-        problems.record("manual passed" if passed else "manual failed", step_id, name, git("rev-parse", "--short=12", "HEAD"))
-        problems.save()
-        text = manual_source(by, passed) if source == "answer" else f"{source} holds, no product file changed since"
-        test.append_evidence(plan, step_id, name, "MANUAL", 0 if passed else 1, text)
+        if not source or source["type"] != "manual passed" or source["ids"][0] != step_id:
+            problems.record("manual passed" if passed else "manual failed", step_id, name, git("rev-parse", "--short=12", "HEAD"))
+            text = manual_source(by, passed) if not source else f"earlier pass at {source['ids'][-1]} holds, no product file changed since"
+            test.append_evidence(plan, step_id, name, "MANUAL", 0 if passed else 1, text)
+            reviews.save(problems, f"Manual check recorded: {plan['id']} {step_id}", step_commit_paths(plan, step_id, [problems.path]))
         if not passed:
-            commit(f"Manual check recorded: {plan['id']} {step_id}", [problems.path])
             errors.append(f"the manual check {name} failed")
     elif test.is_on_demand(kind, name):
         error = demand_error(problems, step_id, kind, name)
@@ -890,6 +890,8 @@ def answer_problem(problem_id, answer, replace=False, fixed_by=None):
     error = commit_error(answer.split()[1], load_project().get("repositories", {})) if answer.startswith("fixed ") else None
     if error:
         fail(error)
+    if row["Answer"] != answer and row["Check"] == "confirmed":
+        row["Check"] = ""
     row["Answer"] = answer
     save_problems(plan, problems, problem_id, "Problem answered")
     print(f"problem {problem_id} answered")
