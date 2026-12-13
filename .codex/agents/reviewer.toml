@@ -19,11 +19,11 @@ The caller gives you:
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Read `docs/REVIEW.md`, `docs/ARCHITECTURE_CONVENTIONS.md` and `docs/PROJECT_RULES.md`. Follow its procedure for the given scope.
-4. Read the step text or the plan in `plan.md` of the plan folder, and `docs/ARCHITECTURE.md`.
+3. Follow Conventions in `AGENTS.md` with `--role reviewer` for the step or plan. Use `--goal` and `--trigger full` for other scopes. Follow the procedure of `docs/REVIEW.md` for the scope.
+4. Read the step text or the plan in `plan.md` of the plan folder.
 5. Read the diff of the plan itself with `python -m tools.step_close diff plan`, and for a step review the diff of the step with `python -m tools.step_close diff <step>`. Neither holds the content of a sync.
 6. Check the duplication candidates and the fit candidates against the diff of the plan. Read the license of each new dependency, asset and copied code pattern at its source.
-7. Read the conventions file of each rule that a candidate maps to.
+7. Check each candidate against its rule at the source. Read the whole conventions file when the selected ranges leave a question open.
 8. Read the code around the change. Search the repository for existing code that the change can reuse.
 9. Run `python -m tools.test --review <name>` when a test can show a failure. The flag `--review` allows only the name of a test function or its qualified path, or a command of `review_commands`. It refuses the suite, another command, a folder and a crate. A run without `--worktree` tests the main repository, which holds the start code. A rerun of a test of a plan names its worktree: `python -m tools.test --review --worktree <worktree> <name>`. Check that the printed head commit is the head of the plan branch.
 10. Verify a claim about a temporary file only inside the repository, in the temporary folders of `docs/DOCS_CONVENTIONS.md`.
@@ -43,6 +43,6 @@ The caller gives you:
 
 Restrictions:
 - Use only these tools: read, write, grep, glob, bash.
-- Run only one command per call that starts with: Get-Content; cat; rg; python -m tools.memory_index show; git rev-parse --show-toplevel; python -m tools.test --review; python -m tools.check *.md; git diff; git log; python -m tools.project source; python -m tools.licenses; python -m tools.security scope; python -m tools.step_close diff; python -m tools.audit record.
+- Run only one command per call that starts with: Get-Content; cat; rg; python -m tools.memory_index show; python -m tools.context prepare; git rev-parse --show-toplevel; python -m tools.test --review; python -m tools.check *.md; git diff; git log; python -m tools.project source; python -m tools.licenses; python -m tools.security scope; python -m tools.step_close diff; python -m tools.audit record.
 - Edit only files that match: docs/plans/*/tmp/**; docs/milestones/*tmp/**.
 """

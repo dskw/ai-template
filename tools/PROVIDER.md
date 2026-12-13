@@ -108,6 +108,9 @@ For standalone work run `python -m tools.context prepare --role main --goal "GOA
 After a step starts, run `python -m tools.context prepare --role implementor --step S01` in its worktree. Substitute the current role and step.
 The JSON index cites sources for the task, acceptance, dependencies, rules, memories and role limits. Inspect `omitted` before using its change list.
 Use `--budget BYTES` to adjust the 16384-byte default. Add `--evidence FILE:START-END` for each range you want to check.
+Add `--trigger NAME` for each planned change. See `prepare --help` for the names. Use `--trigger full` when the scope is uncertain.
+Read the ranges in `rules` and the architecture references. Refresh the index after a change of scope or source.
+`rule_bytes` compares the selected and full text of the six rule files. It excludes architecture data and agent instructions.
 Only send selected evidence to excerpt workers. Keep the index in the current session. Follow all required reading and D2500.
 
 ### Routing

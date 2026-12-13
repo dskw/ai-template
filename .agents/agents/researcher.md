@@ -27,7 +27,7 @@ The caller gives you:
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Read `docs/DOCS_CONVENTIONS.md`, section Research file, and the design sections and code paths of the input.
+3. Follow Conventions in `AGENTS.md` with `--role researcher` and the step id or research goal. Read the design sections and code paths of the input.
 4. Read the other files of `docs/research/` that touch the question. Do not repeat a fact that still holds: name the file.
 5. Collect the facts from the documentation, from the code of the repository and from the web. Note the source of each fact.
 6. Verify each fact that decides the recommendation yourself. Use a small experiment when a source cannot show it.

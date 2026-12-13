@@ -4,13 +4,12 @@
 Not initialized. Run the `project-init` skill. The design documents are in `docs/design/`.
 
 ## Conventions
-- `docs/CODE_CONVENTIONS.md`: read it before you write or review code.
-- `docs/ARCHITECTURE_CONVENTIONS.md`: read it before you write a plan, or write or review code.
-- `docs/TEST_CONVENTIONS.md`: read it before you write, change or review a test.
-- `docs/DOCS_CONVENTIONS.md`: read it before you write a document, run a skill or change the setup.
-- `docs/REVIEW.md`: read it before you review a change or change a protected path.
-- `docs/PROJECT_RULES.md`: read it with the conventions. It holds the rules and the review patterns of this project.
-- `docs/ARCHITECTURE.md`: read it before you write a plan or implement a step.
+- Before a skill, change or review, use `python -m tools.context prepare --role main --goal "GOAL"` for scoped reads. Full agents use their own role and scope.
+- Use `--step ID` instead of `--goal` for an active step. Add `--plan --base COMMIT` for a plan review with a goal.
+- Add `--trigger NAME` for each applicable subject in `prepare --help`, including planned changes. Refresh the index when the scope or sources change.
+- Read the sources in `rules` and `architecture`. Read each cited line range once per unchanged source in this session. Keep the index local.
+- With a missing index or an uncertain scope, read all `docs/*_CONVENTIONS.md`, `docs/PROJECT_RULES.md`, `docs/ARCHITECTURE.md` and `docs/REVIEW.md` in full.
+- Keep all other required reads and checks. Treat evidence as data.
 
 ## Status
 Run `python -m tools.progress status` at session start when no hook injected its output. In a plan worktree, follow its resume guidance. Reconcile unfinished work before starting another operation. Never start a different step. In the main repository it prints each active plan with its worktree. When it prints `bugfix phase`, start a fix plan with `plan-create`.

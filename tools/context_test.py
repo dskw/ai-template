@@ -27,6 +27,19 @@ def selftest():
         def prepare(role, *args, **options):
             return command(sys.executable, "-B", "-m", "tools.context", "prepare", "--role", role, *args, **options)
 
+        def selected(index, cwd=tree):
+            parts = []
+            for ref in index["rules"]:
+                name, _, span = ref.partition(":")
+                if name == "AGENTS.md":
+                    continue
+                data = (cwd / name).read_bytes()
+                if span:
+                    first, last = map(int, span.split("-"))
+                    data = b"".join(data.splitlines(keepends=True)[first - 1:last])
+                parts.append(data)
+            return b"".join(parts)
+
         def save(message, cwd):
             command("git", "add", ".", cwd=cwd)
             command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", message, cwd=cwd)
@@ -48,6 +61,25 @@ def selftest():
         cases["UTF-8"] = "Read \u00e9".encode("utf-8") in raw
         cases["references only"] = result["evidence"] == ["src/route.txt:2-2"] and b"private content" not in raw
         cases["role rules"] = result["operations"]["edit_allow"] == ["docs/research/**", "docs/plans/*/tmp/research/**"]
+        research = selected(result, root)
+        cases["research scope"] = b"| D2001 |" in research and b"| D2400 |" not in research and b"| T001 |" not in research
+        cases["invariants"] = all(item in research for item in (
+            b"| AR002 |", b"| C004 |", b"| C014 |", b"| C020 |", b"| D1018 |", b"| D1113 |", b"| D1503 |", b"| D1905 |", b"| D3000 |",
+            b"## Approval paths", b"## Setup paths", b"## Instructions in reviewed files", b"## Security review", b"## Review patterns",
+        ))
+        full = json.loads(prepare("main", "--goal", "Unclear task", cwd=root))
+        total = selected(full, root)
+        cases["fallback"] = full["triggers"] == ["full"] and b"| D1800 |" in total and b"| T001 |" in total
+        cases["bytes"] = result["rule_bytes"] == {"full": len(total), "selected": len(research)} and len(research) < len(total)
+        for trigger in ("full", "unknown"):
+            index = json.loads(prepare("researcher", *standalone, "--trigger", trigger, cwd=root))
+            cases[trigger] = selected(index, root) == total
+        triggered = json.loads(prepare("researcher", *standalone, "--trigger", "wiki", "--trigger", "test", cwd=root))
+        extra = selected(triggered, root)
+        cases["additive"] = all(item in extra for item in (b"| D2001 |", b"| D2400 |", b"| T001 |"))
+        named = json.loads(prepare("researcher", "--goal", "Check D304", cwd=root))
+        cases["named section"] = b"| D304 |" in selected(named, root) and b"| D400 |" not in selected(named, root)
+        cases["unknown rule"] = selected(json.loads(prepare("researcher", "--goal", "Check D9999", cwd=root)), root) == total
         write(root / "tools/project.toml", '[[language]]\nsource = ["src"]\ntests = ["src", "tests"]\n')
         milestone = milestone_create.TEMPLATE.format(id="M001", name="route", date="2026-01-01", title="Route")
         feature = "| F01 | Route | new | TEST route passes | M001-P001 | in progress |\n"
@@ -83,6 +115,9 @@ def selftest():
         cases["scope"] = reviewer["diff_counts"] == {"code": 1, "test": 1, "document": 3}
         cases["protection"] = any(row.get("guard") == "approval" for row in reviewer["changed"])
         cases["memory"] = len(reviewer["memory"]) == 2 and len(result["memory"]) == 1
+        review_rules = selected(reviewer)
+        cases["step rules"] = all(item in review_rules for item in (b"sample", b"| D605 |", b"| T001 |", b"## Candidates"))
+        cases["focus"] = b"| D1800 |" not in review_rules and b"| D2400 |" not in review_rules
         main = json.loads(prepare("main", "--goal", "Apply C001", "--base", "HEAD~1"))
         cases["standalone base"] = main["base"] == base and main["changed"] == reviewer["changed"]
         rule, line = main["task"]["named_rules"]["C001"].split(":")
@@ -94,6 +129,14 @@ def selftest():
         sample = json.loads(limited)
         cases["budget"] = len(limited) <= 2048 and len(sample["changed"]) + sample["omitted"]["changed"] == 65 and sample["omitted"]["changed"] > 0
         cases["repeatable"] = limited == prepare("implementor", *start, "--budget", "2048")
+        write(tree / "unknown.bin", "data\n")
+        fallback = json.loads(prepare("implementor", *start, "--budget", "2048"))
+        cases["omitted change"] = fallback["triggers"] == ["full"] and not any(row["path"] == "unknown.bin" for row in fallback["changed"])
+        (tree / "unknown.bin").unlink()
+        write(tree / "docs/wiki/page.md", "wiki\n")
+        wiki = json.loads(prepare("implementor", *start))
+        cases["wiki diff"] = b"| D2400 |" in selected(wiki)
+        (tree / "docs/wiki/page.md").unlink()
         for spec in ("../src/route.txt:1-1", "src/route.txt", "src/route.txt:1-2", "tests/route.txt:1-1"):
             cases[spec] = prepare("main", "--goal", "Look", "--evidence", spec, reject=True)
         cases["base"] = prepare("main", "--goal", "Look", "--base=--help", reject=True)
