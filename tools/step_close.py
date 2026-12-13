@@ -245,8 +245,8 @@ def own_diff(subject_id):
 
 
 def outside_step(path, plan_rel):
-    """Whether a path lies outside the step: the memory, the setup findings, the milestones and the other plans."""
-    if path.startswith("docs/memories/") or path in ("docs/MEMORY.md", "docs/ai-setup-adjustments.md"):
+    """Whether a path lies outside the step: the memory, the milestones and the other plans."""
+    if path.startswith("docs/memories/") or path == "docs/MEMORY.md":
         return True
     if path.startswith("docs/milestones/"):
         return True
@@ -267,7 +267,7 @@ def revert(step_id):
     # the own commits of the plan branch only: a merge of the milestone branch brings the work of other plans
     lines = git("log", "--first-parent", "--no-merges", "--format=%H%x09%s", f"{base}..HEAD").splitlines()
     commits = [line.split("\t")[0] for line in lines]
-    # a commit of memories, setup findings, milestones or other plans stays, also inside a mixed commit
+    # a commit of memories, milestones or other plans stays, also inside a mixed commit
     kept, mixed = [], []
     for commit_hash in commits:
         files = git("show", "--name-only", "--format=", commit_hash).splitlines()
@@ -917,7 +917,7 @@ def pre_existing_error(row, answer):
         return None
     setup = bool(setup_changes([row.get("Location", "").split(":")[0]]))
     if setup and answer.startswith("bug "):
-        return "D906: the location lies in a setup path: add a finding to docs/ai-setup-adjustments.md and answer 'finding <id>'"
+        return "D906: the location lies in a setup path: use setup-finding and answer 'finding <id>'"
     if not setup and answer.startswith("finding "):
         return "D906: the location lies outside the setup paths: report a bug and answer 'bug <id>'"
     return None
@@ -1257,7 +1257,9 @@ def fixed_cases():
     setup_row = {"Severity": "Pre-existing", "Location": "tools/test.py:40"}
     product_row = {"Severity": "Pre-existing", "Location": "src/map/view.py:40"}
     cases = [
-        ("a finding of a setup path", setup_row, "finding A12", False),
+        ("a historical finding of a setup path", setup_row, "finding A12", False),
+        ("an issue of a setup path", setup_row, "finding #12", False),
+        ("a draft finding of a setup path", setup_row, "finding draft-hook-run", False),
         ("a bug of a setup path", setup_row, "bug B03", True),
         ("a bug of a product file", product_row, "bug B03", False),
         ("a finding of a product file", product_row, "finding A12", True),
@@ -1266,7 +1268,9 @@ def fixed_cases():
     for title, row, answer, refusal in cases:
         if not AGENT_ANSWER.match(answer) or (pre_existing_error(row, answer) is not None) != refusal:
             errors.append(f"{title}: {pre_existing_error(row, answer)}")
-    return errors, 3 + len(forms) + len(cases)
+    invalid = ("finding #0", "finding #12abc", "finding draft-", "finding draft--hook", "finding draft-Hook")
+    errors += [f"invalid finding answer accepted: {answer}" for answer in invalid if AGENT_ANSWER.fullmatch(answer)]
+    return errors, 3 + len(forms) + len(cases) + len(invalid)
 
 
 def sync_cases():
@@ -1408,6 +1412,7 @@ USAGE = (
     " | short-check <step|plan>"
     " | diff <step|plan>"
     "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id> | finding <id>"
+    "\nfinding id: #<number> | draft-<id> | A<number> for a historical finding"
 )
 
 

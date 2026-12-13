@@ -17,7 +17,7 @@ The failure patterns are in `docs/REVIEW.md`, the project patterns in `docs/PROJ
 8. Show the user the section, the old row and the new row. Ask for the approval. A tuning change that the user approved at the plan close needs no second question.
 9. Write a project pattern into its table. Run `python -m tools.check docs/PROJECT_RULES.md` and fix each item that it names.
 10. Commit `docs/PROJECT_RULES.md` with a message that names the action.
-11. For a row of `Failure patterns`, add a setup finding to `docs/ai-setup-adjustments.md` instead of a write. Each copy of the setup gets the change.
+11. For a row of `Failure patterns`, run `setup-finding`. Projects receive the change through a release.
 
 ## Rules
 - A row of `Review patterns` never goes into another copy of the setup.

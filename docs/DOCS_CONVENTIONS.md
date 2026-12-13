@@ -18,7 +18,7 @@ The writing rules follow ASD-STE100, Simplified Technical English.
 | D009 | A conventions file states rules only. Each rule has an id. An id is unique in the rule tables of the conventions files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 
-`python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/` and checks the Mermaid blocks. Passive voice is a warning. `python -m tools.docs_lint text` checks a record text against its word limit before a tool writes it. The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips the adjustments document, each extensions file and each problems file.
+`python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/` and checks the Mermaid blocks. Passive voice is a warning. `python -m tools.docs_lint text` checks a record text against its word limit before a tool writes it. The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file.
 
 ## Lint exclusions
 The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It excludes these paths.
@@ -57,7 +57,7 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/DOCS_CONVENTIONS.md                      (how to plan, record and write, and the AI setup)
 /docs/REVIEW.md                                (reviewer instructions)
 /docs/PROJECT_RULES.md                         (rules and review patterns of the project)
-/docs/ai-setup-adjustments.md                  (findings about the AI setup and the instructions to apply them)
+/tools/setup.lock                             (the template revision of an installation)
 /docs/ARCHITECTURE.md                          (layers and structural dependencies of the project, written by tools.architecture)
 /docs/MEMORY.md                                (memory index, generated)
 /docs/LICENSES.md                              (outside items with a license outside the free list)
@@ -130,7 +130,7 @@ flowchart TD
 | D207 | Each active plan has the branch `plan/<plan id>` and the worktree `.worktrees/<plan id>/`. `python -m tools.plan_create commit` creates both. |
 | D208 | The main repository holds the milestone branch. The milestone skills, the plan creation and the plan close run there, one at a time. |
 | D209 | Each step, its reviews and the plan review run in the worktree of the plan. One agent writes in one worktree. One session can run the agents of several plans. |
-| D210 | Only a session in the main repository writes the shared files. They are the milestone files, `PROGRESS.md`, the ideas file, the memory, the adjustments document and the architecture file. |
+| D210 | Only a session in the main repository writes the shared files. They are the milestone files, `PROGRESS.md`, the ideas file, the memory and the architecture file. |
 | D211 | A need of a step for a shared file waits for the plan close. It goes to `extensions.md`: a new need as it is, a fact for the memory with the prefix `Memory:`, a setup finding with the prefix `Setup:`. |
 | D212 | Each stage has a skill. The skill calls the tools. A tool makes each state change. Do not call a tool to skip the procedure of its skill. |
 | D213 | Start only the step that `python -m tools.progress status` prints in the worktree of the plan. |
@@ -390,7 +390,7 @@ stateDiagram-v2
 | D903 | The categories are `wrong`, `intentional` and `prevented`. `wrong`: the trigger does not exist. `intentional`: name the design or the convention. `prevented`: name the place that prevents the trigger. |
 | D904 | In a later round the review skill writes `Check` with `python -m tools.step_close check-problem` for each problem of the round before: `confirmed`, `re-raised <trigger>` or `carried <id>`. |
 | D905 | A gate treats a problem with `carried <id>` as closed when the row with that id has an answer and the check `confirmed`. |
-| D906 | The answer of a `Pre-existing` problem is `bug <id>`, or `finding <id>` when its location lies in a setup path. The plan close runs `bug-report` for a bug, or adds a finding to `docs/ai-setup-adjustments.md`, in the main repository and writes the answer with `answer-problem`. The tool refuses an answer that does not fit the location. |
+| D906 | The answer of a `Pre-existing` problem is `bug <id>`, or `finding <id>` when its location lies in a setup path. At plan close run `bug-report` or `setup-finding` in the main repository. Use `answer-problem` with the bug id, issue number including `#`, or local draft id. The tool refuses an answer that does not fit the location. |
 | D907 | `Topic` holds one or two words for the subject of the failure. A problem with the subject of an earlier problem takes its topic. |
 | D908 | The implementor decides before each fix if the trigger exists and if the design wants the behavior. It closes the problem with its category when not. |
 | D909 | A tool writes the answers `reverted`, `user <text>` and `fix <step>`. |
@@ -518,7 +518,7 @@ flowchart TD
 | D1202 | A rule id closed as `wrong` or `intentional` twice and confirmed: remove the pattern, or add the intent to a rule, under D1206. |
 | D1204 | A bug with the source `user` in a `done` feature: add one review pattern under D1206. |
 | D1205 | Show the tuning changes to the user with the extension decisions. Apply them after the user agrees. |
-| D1206 | The tuning adds a line for a project topic to `PROJECT_RULES.md` with the approval of the user. A general topic, also a blocklist word, becomes a finding in `ai-setup-adjustments.md`. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
+| D1206 | The tuning adds a line for a project topic to `PROJECT_RULES.md` with the approval of the user. A general topic, also a blocklist word, goes to `setup-finding`. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
 | D1207 | `REVIEW.md` and the conventions files hold no content of the project, such as its entities or its mechanics, outside the tables of `project-init`. `PROJECT_RULES.md` holds it. A tuning line for a project topic goes into that file, into a dependency, or nowhere. |
 
 ## Milestone close
@@ -791,6 +791,8 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 
 | Tool | Purpose |
 |---|---|
+| `setup_finding` | Prepares a private draft and submits approved public evidence. |
+| `setup_update` | Checks a release and updates the installation. |
 | `setup` | Bootstraps a machine: hooks, packages, wiki bundle and provider files. |
 | `provider` | Generates and checks the provider files of `.agents/` and `AGENTS.md`. |
 | `agent_report` | Hooks of an agent task: refuses a background build and holds a stop, as D2507 names it. |

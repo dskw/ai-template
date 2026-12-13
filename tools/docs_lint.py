@@ -137,7 +137,7 @@ RECORD_CASES = [
     ("a long sentence", f"The tool writes {TWENTY} and then {TWENTY}.", 1),
 ]
 # a records file takes no limit per sentence, so its long sentence passes
-RECORDS_FILES = ["problems.md", "extensions.md", "ai-setup-adjustments.md"]
+RECORDS_FILES = ["problems.md", "extensions.md"]
 VALUE_CASES = [
     ("a speed in meters per second", "The walk speed is 6.2 m/s.", 1),
     ("a speed in words", "The walk speed is 6.2 meters per second.", 1),

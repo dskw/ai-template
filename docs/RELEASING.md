@@ -1,0 +1,72 @@
+# Maintain the AI template
+
+Only the template checkout holds the release and issue maintenance skills.
+Use Python, Git and the GitHub CLI on this machine. Keep GitHub Actions disabled.
+This repository uses no workflows, runners, hosted builds or package registry.
+See [Setup](../tools/SETUP.md) for the installation procedure.
+
+## Triage
+
+Use [Issues](https://github.com/dskw/ai-template/issues) for the decision history. A new report starts open without a decision label.
+Read only the issues in scope. Check closed issues and the latest release before accepting a duplicate.
+Use the repository name `dskw/ai-template` in each GitHub command.
+
+| Decision | Action after approval |
+|---|---|
+| Accept | Add `accepted` and remove `deferred` if present. Keep the issue open until release. |
+| Defer | Add `deferred` and remove `accepted` if present. |
+| Reject | Explain the reason and close as `not planned`. Link the original for duplicates. |
+
+Use `gh issue edit` for labels and `gh issue close` for rejection.
+Use component labels from the form. A GitHub milestone can group issues for one release.
+Use `setup-apply` for local changes. Keep fixes independent of the project that reported them.
+Include a reference such as `Refs #123` in the commit. Reserve issue closure for a successful publication.
+
+## Distribution
+
+`tools/setup_manifest.toml` lists paths by ownership. A final slash covers descendants. The first matching group in this table wins.
+
+| Group | Meaning |
+|---|---|
+| template | Exclude maintenance tools, issue forms and maintenance skills |
+| generated | Generate provider outputs from source during export and upgrade |
+| mixed | Merge shared files that can contain project changes |
+| project | Seed new projects only |
+| setup | Install and upgrade shared sources with a three-way merge |
+
+The export omits unlisted paths. It maps the update skill from `tools/distribution/` into the project.
+The release tool reads committed files. Keep private data, project bindings and credentials out of the template.
+The project ZIP records the source commit in its lock. Keep tags and published assets unchanged.
+
+## Adopt an existing project
+
+1. Confirm which template commit supplied the installation. Compare the project setup against that commit. Keep project extensions and bindings.
+2. Run `python -m tools.setup_release baseline REVISION --out DIR` in the template. Use the full historical commit hash.
+3. Keep the synthetic `ai-template-0.0.0.zip` and checksum local. This ZIP supplies the merge base for an installation without a lock.
+4. In the template run `python -m tools.setup_update diff --target PROJECT --base BASE.zip --zip RELEASE.zip --trust-preview` with trusted local files.
+5. Review the diff. Resolve conflicting local changes first. Repeat with `apply` in place of `diff` and omit `--trust-preview` after approval.
+6. Verify the lock and the project-specific provider outputs. Each later upgrade uses the project copy of the updater.
+
+## Release
+
+1. Run `python -m tools.setup_release suggest`. Use a patch for fixes, a minor version for compatible features and a major version for breaking changes.
+2. Run `python -m tools.setup_release export VERSION --out DIR` for a local project ZIP only.
+3. For publication, use `setup-release` on clean `main`. Run `python -m tools.setup_release check VERSION --out DIR`. Use a folder outside the checkout or `docs/milestones/tmp/releases`.
+4. Add `--issue NUMBER` once per verified fix. Use `--previous ZIP` for the previous release unless the output folder already holds it and its checksum.
+5. Check the fresh installation and upgrade results. Review Claude Code, Codex, Kilo and Antigravity outputs, including hooks, models, skills and MCP configuration.
+6. Review the tag, source commit, notes, issue list and checksum with the user. Use the approval digest only with those inputs.
+7. After approval, use `publish` with the same arguments and `--approve DIGEST`. The tool checks again, pushes the branch and tag, publishes the assets and closes the listed issues.
+8. Verify the release on GitHub. If publication stops, check the remote branch, tag, assets and issues before retrying the same release. Never force a push.
+
+```mermaid
+flowchart TD
+    issues[GitHub issues] --> decision{Accepted?}
+    decision -->|no| hold[Defer or close]
+    decision -->|yes| local[Implement and verify locally]
+    local --> package[Check the release ZIP]
+    package --> ready{Checks pass and user approves?}
+    ready -->|no| stop[Keep changes local]
+    ready -->|yes| push[Push main and tag]
+    push --> release[Publish ZIP and checksum]
+    release --> close[Close fixed issues]
+```

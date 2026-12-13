@@ -1,5 +1,5 @@
 {
-  "source_hash": "baefe81a16208a619de775606ccdfb9303d524bf925ac48f9ba41df87da271ae",
+  "source_hash": "6885b0bee6d33e16a8d2899f33a9abdffed96c461832bc466ad63735f6799a8c",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/researcher.md",
@@ -37,6 +37,9 @@
     ".claude/skills/review-pattern/SKILL.md",
     ".claude/skills/review-plan/SKILL.md",
     ".claude/skills/review-step/SKILL.md",
+    ".claude/skills/setup-apply/SKILL.md",
+    ".claude/skills/setup-finding/SKILL.md",
+    ".claude/skills/setup-release/SKILL.md",
     ".claude/skills/step-manual/SKILL.md",
     ".claude/skills/step-retry/SKILL.md",
     ".claude/skills/step-run/SKILL.md",

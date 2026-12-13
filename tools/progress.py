@@ -614,7 +614,7 @@ def setup_acceptance_error(acceptance, project_data):
         return None
     command = project_data.get("commands", {}).get(check[1], "")
     if check[1].endswith("_selftest") and re.search(r"(?:^|\s)-m\s+tools\.\w+", command):
-        return f"D412: the acceptance {acceptance} runs the selftest of a setup tool. Add a finding to docs/ai-setup-adjustments.md instead of a bug"
+        return f"D412: the acceptance {acceptance} runs the selftest of a setup tool. Use setup-finding"
     return None
 
 

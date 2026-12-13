@@ -11,7 +11,6 @@ Not initialized. Run the `project-init` skill. The design documents are in `docs
 - `docs/REVIEW.md`: read it before you review a change or change a protected path.
 - `docs/PROJECT_RULES.md`: read it with the conventions. It holds the rules and the review patterns of this project.
 - `docs/ARCHITECTURE.md`: read it before you write a plan or implement a step.
-- `docs/ai-setup-adjustments.md`: add a finding when the AI setup causes a problem. Keep it independent of the project.
 
 ## Status
 Run `python -m tools.progress status` at session start when no hook injected its output. In the worktree of a plan, continue with the step it prints. Never start a different step. In the main repository it prints each active plan with its worktree. When it prints `bugfix phase`, start a fix plan with `plan-create`.
@@ -20,6 +19,9 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - The main session orchestrates: it runs the tools, asks the user and reads the agent reports. The `implementor` agent writes the code, the `reviewer` agent reviews it and the `researcher` agent writes a research file. In Codex, start each agent in a fresh context. Pass the model and effort of its tier from `tools/project.toml` when it binds Codex.
 - Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
 - An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
+- `setup-finding`: report a setup problem. Keep project details private. A plan records it in extensions until the close.
+- `setup-apply`: evaluate GitHub issues and implement approved changes in the template.
+- `setup-release`: verify and publish a template release from this machine.
 - `project-init`: binds the setup to the project. Use it once, before the first milestone.
 - `project-update`: changes a project binding. Use it for a new language, tool, pipeline or MCP server.
 - `milestone-propose`: proposes the next milestone. Use it when the user asks for suggestions.

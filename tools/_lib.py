@@ -114,7 +114,6 @@ SHARED = [
     "docs/IDEAS.md",
     "docs/memories/**",
     "docs/MEMORY.md",
-    "docs/ai-setup-adjustments.md",
     "docs/ARCHITECTURE.md",
 ]
 # a tool sets this variable for its own commit, so the commit check accepts a tool-owned file
@@ -265,13 +264,14 @@ def text_errors(text, kind):
     return errors
 
 
-def run(command, stdin=None, env=None, cwd=None):
+def run(command, stdin=None, env=None, cwd=None, timeout=None):
     result = subprocess.run(
         command,
         cwd=cwd or ROOT,
         shell=isinstance(command, str),
         input=stdin,
         env={**os.environ, **env} if env else None,
+        timeout=timeout,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
@@ -1067,7 +1067,7 @@ class Problems:
 
 SEVERITIES = ("Important", "Nit", "Pre-existing")
 # the answers that an agent writes with the answer command, and the answers that only a state tool writes
-AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+|finding A\d+)$")
+AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+|finding (?:A\d+|#[1-9][0-9]*|draft-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?))$")
 TOOL_ANSWERS = ("reverted", "user ", "fix ")
 CHECK_CELL = re.compile(r"^(confirmed|re-raised \S.*|carried N\d{2})$")
 PROBLEM_EVIDENCE = re.compile(r"^evidence/N\d{2}\.\w+$")
@@ -1283,7 +1283,7 @@ def close_setup_errors(base, cwd=None):
     touched = setup_changes(sorted(names))
     if not touched:
         return []
-    return [f"a setup path changed after the merge of the plan ({' '.join(touched)}): revert it, a setup change goes through a finding in docs/ai-setup-adjustments.md"]
+    return [f"a setup path changed after the merge of the plan ({' '.join(touched)}): revert it and use setup-finding"]
 
 
 def approval_errors(plan, problems, target, base):

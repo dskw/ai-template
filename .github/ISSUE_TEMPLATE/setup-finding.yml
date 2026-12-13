@@ -1,0 +1,74 @@
+name: Setup finding
+description: Report a problem that can occur in projects that use the AI template.
+body:
+  - type: textarea
+    id: finding
+    attributes:
+      label: Finding
+      description: Describe the setup problem in a generic project.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Give steps and results that another project can use. Remove private names, paths, logs and credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: suggested_adjustment
+    attributes:
+      label: Suggested adjustment
+      description: Describe a change to the shared template.
+    validations:
+      required: true
+  - type: textarea
+    id: removes
+    attributes:
+      label: Removes
+      description: Name the rule, step or code that the change would remove. Enter "None" if it would remove nothing.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: Describe a check with its expected result.
+    validations:
+      required: true
+  - type: dropdown
+    id: providers
+    attributes:
+      label: Providers
+      description: Select the providers that show the problem. Leave this blank for a provider-independent finding.
+      multiple: true
+      options:
+        - codex
+        - claude
+        - kilo
+        - antigravity
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - skills
+        - agents
+        - hooks
+        - tools
+        - conventions
+        - bootstrap
+    validations:
+      required: true
+  - type: input
+    id: installed_revision
+    attributes:
+      label: Installed template revision
+      description: Enter the full template Git revision from tools/setup.lock.
+    validations:
+      required: true
+  - type: input
+    id: installed_version
+    attributes:
+      label: Installed template version
+      description: Enter the release version if known.

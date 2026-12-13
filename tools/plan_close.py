@@ -332,7 +332,7 @@ def tuning():
             if row["ID"] in plan["ids"] and row["Source"] == "user" and states.get(feature) == "done":
                 lines.append(f"tune {row['ID']}: add one review pattern that describes the failure '{row['Bug']}'")
     if lines:
-        lines.append("A project topic gets a line in docs/PROJECT_RULES.md with the approval of the user. A general topic becomes a finding in docs/ai-setup-adjustments.md")
+        lines.append("A project topic gets a line in docs/PROJECT_RULES.md with the approval of the user. For a general topic, use setup-finding.")
     print("\n".join(lines))
     problems.record("tuning done")
     problems.save()

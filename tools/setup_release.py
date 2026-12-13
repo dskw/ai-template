@@ -1,0 +1,369 @@
+import argparse
+import hashlib
+import io
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from tools._lib import ROOT, Fail, branch, dirty_files, fail, head, main, write, write_bytes
+from tools.build_wiki_bundle import LIBRARIES
+from tools.setup_archive import LOCK, MANIFEST, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
+
+UPDATE = ".agents/skills/setup-update/SKILL.md"
+GITHUB = f"github.com/{REPOSITORY}"
+
+
+def command(*args, cwd=ROOT, stdin=None):
+    result = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True)
+    if result.returncode:
+        detail = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        fail(f"{' '.join(map(str, args))} failed:\n{detail.strip()}")
+    return result.stdout
+
+
+def tool(cwd, name, *args):
+    command(sys.executable, "-B", "-m", "tools." + name, *args, cwd=cwd)
+    print(f"ok {name} {' '.join(map(str, args))}".rstrip())
+
+
+def project_agents(data):
+    lines = []
+    for line in data.decode("utf-8").splitlines():
+        if line.startswith(("- `setup-apply`:", "- `setup-release`:")):
+            continue
+        lines.append(line)
+        if line.startswith("- `project-update`:"):
+            lines.append("- `setup-update`: updates the setup from a published release.")
+    if sum(line.startswith("- `setup-update`:") for line in lines) != 1:
+        fail("AGENTS.md needs one setup-update entry in the project")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def legacy_revision(value):
+    if not re.fullmatch("[0-9a-f]{7,40}", value):
+        fail("baseline needs the Git SHA of a legacy template commit")
+    revision = command("git", "rev-parse", "--verify", value + "^{commit}").decode().strip()
+    if not revision.startswith(value):
+        fail("baseline needs a commit SHA")
+    command("git", "merge-base", "--is-ancestor", revision, "HEAD")
+    return revision
+
+
+def project_files(revision, number):
+    legacy = number == "0.0.0"
+    source = command("git", "archive", "--format=zip", revision)
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        if legacy:
+            names = set(archive.namelist())
+            required = {"AGENTS.md", "tools/provider.py", "tools/setup.py", ".agents/.generated/manifest.json"}
+            if not required <= names or names & {MANIFEST, LOCK, "tools/project.toml", "tools/setup_release.py", "tools/setup_update.py"}:
+                fail("expected an unbound template commit from before versioned releases")
+        data = (ROOT / MANIFEST).read_bytes() if legacy else archive.read(MANIFEST)
+        rules = manifest(data)
+        files = {}
+        for entry in archive.infolist():
+            name = entry.filename
+            group = owner(rules, name)
+            if entry.is_dir() or group in ("", "template") or (group == "generated" and not legacy):
+                continue
+            validate_path(name)
+            if name.startswith(("tools/setup_release", "tools/setup_apply")):
+                continue
+            if name in (LOCK, "tools/project.toml"):
+                fail(f"unexpected file in the project export: {name}")
+            files[name] = archive.read(entry)
+        if not legacy:
+            files[UPDATE] = archive.read("tools/distribution/setup-update/SKILL.md")
+            files["AGENTS.md"] = project_agents(files["AGENTS.md"])
+    files[LOCK] = f'schema = 1\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{revision}"\n'.encode()
+    lock(files[LOCK])
+    if legacy:
+        files[MANIFEST] = data
+        return files
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        unpack(files, root)
+        tool(root, "provider")
+        for path in root.rglob("*"):
+            name = path.relative_to(root).as_posix()
+            if path.is_file() and owner(rules, name) == "generated":
+                files[name] = path.read_bytes()
+    return files
+
+
+def unpack(files, root):
+    for name, data in files.items():
+        write_bytes(root / name, data)
+
+
+def package(files, path):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in sorted(files.items()):
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data)
+    data = buffer.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    write_bytes(path, data)
+    write(path.with_suffix(".sha256"), f"{digest}  {path.name}\n")
+    return digest
+
+
+def previous_tag(current=None):
+    tags = command("git", "tag", "--list", "v*", "--merged", "HEAD").decode().splitlines()
+    stable = []
+    for tag in tags:
+        if tag == current:
+            continue
+        try:
+            stable.append((version(tag[1:]), tag))
+        except Fail:
+            continue
+    return max(stable)[1] if stable else None
+
+
+def suggest(previous, changes):
+    if previous is None:
+        return "1.0.0"
+    major, minor, patch = version(previous[1:])
+    if re.search(r"^(?:BREAKING[ -]CHANGE:|\w+(?:\([^)]+\))?!:)", changes, re.M | re.I):
+        return f"{major + 1}.0.0"
+    if re.search(r"^feat(?:\([^)]+\))?:", changes, re.M | re.I):
+        return f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def notes(tag, commits, issues):
+    lines = [f"# AI template {tag}", "", "## Changes", ""]
+    if tag == "v1.0.0":
+        lines.extend([
+            "- Includes setup changes A01-A226 and SETUP-001 to SETUP-012.",
+            "- Report setup findings through GitHub issues.",
+            "- Build and check releases locally. Upgrade projects from verified release archives.",
+            f"- Initial release commit {commits.split(' ', 1)[0]}.",
+        ])
+    else:
+        lines.extend(f"- {line}" for line in commits.splitlines())
+    if issues:
+        lines.extend(["", "## Issues", "", *(f"- #{issue}" for issue in issues)])
+    return "\n".join(lines) + "\n"
+
+
+def fixture(files, path):
+    old = files.copy()
+    old[LOCK] = re.sub(rb'version = "[^"]+"', b'version = "0.0.0"', files[LOCK])
+    old["AGENTS.md"] += b"\n## Previous release\n"
+    del old["tools/SETUP.md"]
+    old["tools/retired.txt"] = b"old\n"
+    previous = path.with_name("previous.zip")
+    package(old, previous)
+    return previous
+
+
+def install(files, path, previous):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        unpack(load_zip(previous) if previous else files, root)
+        command("git", "init", "-b", "main", cwd=root)
+        if previous:
+            write(root / "README.md", "Project text\n")
+            agents = root / "AGENTS.md"
+            write_bytes(agents, b"# Local project\n\n" + agents.read_bytes())
+            tool(root, "provider")
+            for key, value in [("user.name", "Setup"), ("user.email", "setup@example.invalid"), ("commit.gpgSign", "false")]:
+                command("git", "config", "--local", key, value, cwd=root)
+            command("git", "add", ".", cwd=root)
+            command("git", "commit", "-m", "Install previous setup", cwd=root)
+            tool(ROOT, "setup_update", "apply", "--target", root, "--base", previous, "--zip", path)
+            if (root / LOCK).read_bytes() != files[LOCK] or (root / "README.md").read_bytes() != b"Project text\n":
+                fail("upgrade did not advance the lock and preserve the project README")
+            if agents.read_bytes() != b"# Local project\n\n" + files["AGENTS.md"]:
+                fail("upgrade did not preserve the local AGENTS.md edit")
+            if (root / "tools/retired.txt").exists() or (root / "tools/SETUP.md").read_bytes() != files["tools/SETUP.md"]:
+                fail("upgrade did not install the new setup files and remove retired files")
+        else:
+            tool(root, "setup", "hooks")
+            tool(root, "provider", "check")
+            tool(root, "provider")
+        if not all((root / "docs/wiki/assets" / name).is_file() for name in LIBRARIES):
+            fail("the project needs the offline wiki assets")
+        tool(root, "build_wiki_bundle")
+        tool(root, "check")
+    print("ok previous upgrade" if previous else "ok fresh install")
+
+
+def check(path, previous):
+    files = load_zip(path)
+    if UPDATE not in files or UPDATE.replace(".agents/", ".claude/") not in files:
+        fail("missing setup-update skill")
+    for name in files:
+        if name.startswith(("tools/setup_release", ".github/", "tools/distribution/")) or "/skills/setup-apply/" in name or "/skills/setup-release/" in name:
+            fail(f"maintainer file in the ZIP: {name}")
+    tool(ROOT, "check")
+    for name in ("provider", "setup", "setup_update", "setup_finding", "setup_release"):
+        tool(ROOT, name, "selftest")
+    install(files, path, None)
+    if not previous:
+        print("No previous release. Check the first upgrade with a local fixture.")
+        previous = fixture(files, path)
+    install(files, path, previous)
+
+
+def publish(tag, revision, path, text, issues):
+    url = command("git", "remote", "get-url", "--push", "--all", "origin").decode().strip()
+    if url.removesuffix(".git") not in (f"https://{GITHUB}", f"git@github.com:{REPOSITORY}", f"ssh://git@{GITHUB}"):
+        fail(f"origin must push to {GITHUB}")
+    repo = ("--repo", GITHUB)
+    to_close = []
+    for issue in issues:
+        info = json.loads(command("gh", "issue", "view", str(issue), *repo, "--json", "number,state"))
+        if info["state"] == "OPEN":
+            to_close.append(issue)
+    refs = "refs/tags/" + tag
+    if not command("git", "tag", "--list", tag):
+        command("git", "tag", tag, revision)
+    if command("git", "rev-parse", refs + "^{}").decode().strip() != revision:
+        fail(f"{tag} names another revision")
+    command("git", "push", "--atomic", "--no-follow-tags", "origin", f"{revision}:refs/heads/main", f"{refs}:{refs}")
+    assets = [path, path.with_suffix(".sha256")]
+    try:
+        command("gh", "release", "create", tag, *assets, *repo, "--verify-tag", "--title", f"AI template {tag}",
+                "--notes-file", "-", stdin=text.encode())
+    except Fail as error:
+        release = json.loads(command("gh", "release", "view", tag, *repo, "--json", "body,isDraft,assets"))
+        found = {item["name"]: item.get("digest") for item in release["assets"]}
+        expected = {asset.name: "sha256:" + hashlib.sha256(asset.read_bytes()).hexdigest() for asset in assets}
+        if release["isDraft"] or release["body"].strip() != text.strip() or found != expected:
+            raise error
+    link = f"https://{GITHUB}/releases/tag/{tag}"
+    print(link)
+    for issue in to_close:
+        command("gh", "issue", "close", str(issue), *repo, "--comment", f"Released in {tag}: {link}")
+
+
+def preview(tag, revision, digest, text):
+    plan = f"Push {revision} to {GITHUB} main and tag {tag}\nPublish ai-template-{tag[1:]}.zip and its SHA256 {digest}\n"
+    plan += "Close only the issues listed below after publication.\n\n" + text
+    return plan, hashlib.sha256(plan.encode()).hexdigest()
+
+
+def selftest():
+    data = project_agents((ROOT / "AGENTS.md").read_bytes())
+    rules = manifest((ROOT / MANIFEST).read_bytes())
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "sample.zip"
+        files = {"b": b"sample", "a": b"first"}
+        digest = package(files, path)
+        again = package(dict(reversed(list(files.items()))), path)
+        with zipfile.ZipFile(path) as archive:
+            checks = {
+                "semver first release": suggest(None, "initial") == "1.0.0",
+                "semver major": suggest("v1.2.3", "feat(api)!: removed") == "2.0.0",
+                "semver minor": suggest("v1.2.3", "feat: added") == "1.3.0",
+                "semver patch": suggest("v1.2.3", "fix: repaired") == "1.2.4",
+                "project skills": b"setup-update" in data and b"setup-apply" not in data and b"setup-release" not in data,
+                "ownership": owner(rules, UPDATE) == "setup" and owner(rules, "tools/setup_release.py") == "template",
+                "reproducible archive": digest == again and archive.namelist() == ["a", "b"] and archive.read("a") == b"first",
+                "approval covers issues": preview("v1.0.1", "abc", digest, notes("v1.0.1", "", []))[1]
+                != preview("v1.0.1", "abc", digest, notes("v1.0.1", "", [3]))[1],
+                "approval covers assets": preview("v1.0.1", "abc", digest, "")[1] != preview("v1.0.1", "abc", "different", "")[1],
+                "first release": "SETUP-012" in notes("v1.0.0", "abc", []),
+                "release notes": "added" in notes("v1.0.1", "abc added", []) and "#12" in notes("v1.0.1", "", [12]),
+            }
+    for name, result in checks.items():
+        if not result:
+            fail(f"setup_release selftest failed: {name}")
+    print(f"setup_release selftest passed: {len(checks)} checks")
+
+
+def release(options):
+    revision = head()
+    if options.action == "suggest":
+        previous = previous_tag()
+        commits = command("git", "log", "--format=%B", f"{previous}..HEAD" if previous else "HEAD")
+        print(suggest(previous, commits.decode("utf-8")))
+        return
+    if options.action == "baseline":
+        revision = legacy_revision(options.revision)
+        number = "0.0.0"
+    else:
+        number = options.version
+        if number == "0.0.0":
+            fail("version 0.0.0 is reserved for legacy baselines")
+    target = version(number)
+    tag = "v" + number
+    path = options.out.resolve() / f"ai-template-{number}.zip"
+    if options.action in ("baseline", "export"):
+        digest = package(project_files(revision, number), path)
+        print(f"{digest}  {path}")
+        return
+    if branch() != "main" or dirty_files():
+        fail("release checks need a clean main branch")
+    previous = previous_tag(tag)
+    base = options.previous
+    if previous:
+        if target <= version(previous[1:]):
+            fail(f"choose a version above {previous}")
+        base = base or path.with_name(f"ai-template-{previous[1:]}.zip")
+        info = lock(load_zip(base)[LOCK])
+        if info["version"] != previous[1:] or info["revision"] != command("git", "rev-parse", previous + "^{}").decode().strip():
+            fail(f"expected the previous release ZIP for {previous}")
+    if base and base.resolve() == path:
+        fail("the previous ZIP must differ from the new ZIP")
+    issues = sorted(set(options.issue))
+    if any(issue <= 0 or issue >= 2**31 for issue in issues):
+        fail("invalid issue number")
+    commits = command("git", "log", "--format=%h %s", f"{previous}..HEAD").decode("utf-8") if previous else revision
+    if not commits.strip():
+        fail("no new commits")
+    text = notes(tag, commits, issues)
+    with tempfile.TemporaryDirectory() as folder:
+        candidate = Path(folder) / path.name
+        digest = package(project_files(revision, number), candidate)
+        check(candidate, base)
+        if revision != head() or dirty_files():
+            fail("the release tree changed during the checks")
+        plan, approval = preview(tag, revision, digest, text)
+        print(plan)
+        if options.action == "publish":
+            if options.approve != approval:
+                fail("approval does not match the release preview")
+            publish(tag, revision, candidate, text, issues)
+        else:
+            write_bytes(path, candidate.read_bytes())
+            write_bytes(path.with_suffix(".sha256"), candidate.with_suffix(".sha256").read_bytes())
+            write(path.with_suffix(".md"), text)
+            print(f"Artifacts: {path.parent}\nApproval digest: {approval}")
+
+
+def run(args):
+    parser = argparse.ArgumentParser(prog="python -m tools.setup_release")
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("selftest")
+    actions.add_parser("suggest")
+    for action in ("baseline", "export", "check", "publish"):
+        sub = actions.add_parser(action)
+        sub.add_argument("revision" if action == "baseline" else "version")
+        sub.add_argument("--out", type=Path, required=True)
+        if action in ("check", "publish"):
+            sub.add_argument("--previous", type=Path)
+            sub.add_argument("--issue", action="append", type=int, default=[])
+        if action == "publish":
+            sub.add_argument("--approve", required=True)
+    options = parser.parse_args(args)
+    try:
+        if options.action == "selftest":
+            return selftest()
+        release(options)
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
+        fail(f"setup_release: {error}")
+
+
+if __name__ == "__main__":
+    main(run)

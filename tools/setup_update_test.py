@@ -1,0 +1,119 @@
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from tools._lib import ROOT, dirty_files, fail, write, write_bytes
+from tools.setup_archive import LOCK, MANIFEST, REPOSITORY
+
+
+def package(path, number, files):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(LOCK, f'schema = 1\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{"a" * 40}"\n')
+        archive.writestr(MANIFEST, (ROOT / MANIFEST).read_bytes())
+        for name, data in files.items():
+            archive.writestr(name, data)
+    data = buffer.getvalue()
+    write_bytes(path, data)
+    write(path.with_suffix(".sha256"), f"{hashlib.sha256(data).hexdigest()}  {path.name}\n")
+
+
+def selftest():
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder) / "game"
+        root.mkdir()
+        old, new = root.parent / "old.zip", root.parent / "new.zip"
+
+        def command(*args, expected="", cwd=root):
+            result = subprocess.run(args, cwd=cwd, capture_output=True)
+            output = (result.stdout + result.stderr).decode("utf-8", "replace")
+            if expected not in output or (result.returncode != 0) != bool(expected):
+                fail(f"setup_update selftest: {args}, expected {expected or 'success'}, got {output}")
+            return output
+
+        def update(action, expected="", *args):
+            return command(sys.executable, "-B", "-m", "tools.setup_update", action, "--target", root, "--base", old, "--zip", new,
+                           *args, expected=expected, cwd=ROOT)
+
+        skill = ".agents/skills/sample/SKILL.md"
+        source = "---\nname: sample\ndescription: Show a sample\n---\n"
+        package(old, "0.0.0", {"AGENTS.md": "base\nline\nend\n", "tools/removed.py": "", "README.md": "old\n", skill: source})
+        package(new, "1.0.0", {"../escape": ""})
+        update("check", "unsafe setup path")
+        write(new.with_suffix(".sha256"), "wrong\n")
+        update("check", "SHA256 mismatch")
+        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"):
+            for path in ROOT.glob(pattern):
+                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        write(root / skill, source)
+        write(root / ".agents/skills/local/SKILL.md", source.replace("sample", "local"))
+        write(root / ".codex/local.toml", "custom = true\n")
+        write(root / ".agents/mcp.yaml", "[]\n")
+        write(root / "tools/project.toml", 'main_branch = "main"\n')
+        write(root / "AGENTS.md", "local\nline\nend\n")
+        write(root / "tools/removed.py", "")
+        write(root / "README.md", "local\n")
+        command(sys.executable, "-B", "-m", "tools.provider")
+        command("git", "init", "-b", "main")
+        for key, value in (("user.name", "Setup"), ("user.email", "setup@example.invalid"), ("commit.gpgSign", "false")):
+            command("git", "config", "--local", key, value)
+        command("git", "add", ".")
+        command("git", "commit", "-m", "Install")
+        package(new, "1.0.0", {"AGENTS.md": "conflict\nline\nend\n", "tools/added.py": ""})
+        update("apply", "setup conflicts")
+        if dirty_files(root):
+            fail("setup_update selftest: conflict changed the tree")
+        package(new, "1.0.0", {"AGENTS.md": "base\nline\nchanged\n", "tools/added.py": "", "README.md": "new\n", ".codex/hooks.json": "{}\n"})
+        write(root / "untracked", "")
+        update("apply", "commit or stash")
+        (root / "untracked").unlink()
+        command("git", "switch", "-c", "plan/M001-P001")
+        update("apply", "check out main", "--allow-milestone")
+        command("git", "switch", "main")
+        command("git", "switch", "-c", "milestone/M001-sample")
+        write(root / "docs/milestones/M001-sample.md", "---\nstatus: open\n---\n")
+        write(root / "docs/plans/M001-P001-sample/plan.md", "---\nstatus: in progress\n---\n")
+        command("git", "add", "docs")
+        command("git", "commit", "-m", "Plan")
+        command("git", "switch", "main")
+        update("apply", "check out the open milestone branch", "--allow-milestone")
+        command("git", "switch", "milestone/M001-sample")
+        before = command("git", "rev-parse", "HEAD")
+        update("diff", "close the open milestone")
+        diff = update("diff", "", "--allow-milestone")
+        if "README.md" in diff or not all(item in diff for item in ["merge AGENTS.md", "add tools/added.py", "delete tools/removed.py"]):
+            fail(f"setup_update selftest: unexpected diff {diff}")
+        if "add .codex/hooks.json (provider estimate)" not in diff:
+            fail("setup_update selftest: missing provider estimate")
+        output = ".claude/skills/sample/SKILL.md"
+        exact = update("diff", "", "--allow-milestone", "--trust-preview")
+        if f"delete {output}" not in exact or ".codex/hooks.json" in exact or ".codex/local.toml" in exact:
+            fail(f"setup_update selftest: incorrect provider preview {exact}")
+        approved = new.read_bytes()
+        write_bytes(new, approved + b"changed")
+        update("apply", "SHA256 mismatch", "--allow-milestone")
+        write_bytes(new, approved)
+        update("apply", "tools/project.toml: the key 'product_terms' is missing", "--allow-milestone")
+        if dirty_files(root) or command("git", "rev-parse", "HEAD") != before or (root / LOCK).exists():
+            fail("setup_update selftest: failed validation changed the tree or lock")
+        write(root / output, "Local provider edit\n")
+        command("git", "commit", "-am", "Local provider edit")
+        before = command("git", "rev-parse", "HEAD")
+        for action in ("diff", "apply"):
+            message = update(action, "provider files differ", "--allow-milestone")
+            if output not in message or dirty_files(root) or command("git", "rev-parse", "HEAD") != before:
+                fail(f"setup_update selftest: {action} lost a provider edit or failed to report it")
+        details = root / ".agents/.generated/manifest.json"
+        data = json.loads(details.read_bytes())
+        data["files"].append(".codex/local.toml")
+        write(details, json.dumps(data, indent=2) + "\n")
+        command("git", "commit", "-am", "Extra manifest entry")
+        message = update("apply", "provider files differ", "--allow-milestone")
+        if details.name not in message or dirty_files(root):
+            fail("setup_update selftest: missed extra provider manifest entry")
+    print("setup_update selftest passed")

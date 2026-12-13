@@ -23,7 +23,7 @@ The template gives the agents a fixed procedure: milestones, plans, steps, revie
 - Claude Code, Codex or Kilo
 
 ## Use the template
-1. Copy the repository into a new folder for your project.
+1. Download the project ZIP and checksum from [Releases](https://github.com/dskw/ai-template/releases/latest). Verify and extract the ZIP per [Setup](tools/SETUP.md).
 2. Put your design documents into `docs/design/`. Describe the product, the platforms and the stack.
 3. Run `python -m tools.setup` in the project folder. It installs the Python packages and the Git pre-commit hook.
 4. Start an agent session in the project folder.
@@ -53,8 +53,10 @@ Run `python -m tools.progress status` to see the next step.
 - Write and change the design documents.
 - Answer the questions of the agents and approve changes to protected paths.
 - Run the manual checks.
-- Push the branches and the tags. No tool pushes.
+- Push the project branches and tags. The template maintainer publishes releases separately.
 
 ## More information
+- [Setup and upgrades](tools/SETUP.md)
+- [Setup issues](https://github.com/dskw/ai-template/issues)
 - `docs/DOCS_CONVENTIONS.md`: the full procedure, the file formats and the tool reference
 - `AGENTS.md`: the list of skills

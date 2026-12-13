@@ -1,0 +1,33 @@
+schema = 1
+
+setup = [
+    ".agents/cases/", ".agents/hooks.yaml", ".agents/skills/", ".agents/source/",
+    ".vale.ini", "tools/",
+]
+
+project = [
+    ".agents/mcp.yaml", ".editorconfig", "tools/project.toml",
+    "README.md", "CHANGELOG.md", "DEPLOYMENT.md",
+    "docs/ARCHITECTURE.md", "docs/PROJECT_RULES.md", "docs/IDEAS.md",
+    "docs/LICENSES.md", "docs/MEMORY.md",
+    "docs/design/", "docs/memories/", "docs/milestones/", "docs/plans/",
+    "docs/research/", "docs/wiki/",
+]
+
+mixed = [
+    ".gitignore", ".gitattributes", "AGENTS.md", "docs/REVIEW.md",
+    "docs/wiki/assets/offline.js", "docs/wiki/index.html", "docs/wiki/assets/theme.css",
+    "docs/ARCHITECTURE_CONVENTIONS.md", "docs/CODE_CONVENTIONS.md",
+    "docs/DOCS_CONVENTIONS.md", "docs/TEST_CONVENTIONS.md",
+]
+
+generated = [
+    ".agents/.generated/", ".agents/agents/", ".agents/hooks.json",
+    ".agents/mcp_config.json", ".claude/", ".codex/", ".kilo/",
+    "CLAUDE.md", ".mcp.json", "kilo.jsonc",
+]
+
+template = [
+    ".github/", ".agents/skills/setup-apply/", ".agents/skills/setup-release/",
+    "tools/setup_release.py", "tools/distribution/", "docs/RELEASING.md",
+]

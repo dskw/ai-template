@@ -7,7 +7,7 @@ description: Binds the setup to one project. Asks for the product, the platforms
 The procedure and the formats are in `BINDINGS.md` beside this file.
 
 ## Start
-1. Run `python -m tools.setup`. It is safe to run again. Follow Provider verification in `tools/PROVIDER.md` under the signed-in OS user.
+1. Check that the release includes `tools/setup.lock`. If absent, get the project ZIP per `tools/SETUP.md` before initialization. Keep the lock in Git. Run `python -m tools.setup`. It is safe to run again. Follow Provider verification in `tools/PROVIDER.md` under the signed-in OS user.
 2. Run `python -m tools.project check`. When it passes, stop and tell the user to use `project-update`.
 3. Read each document in `docs/design/`.
 4. When `docs/design/` holds no document, ask question 1. When the user adds documents first, stop.
