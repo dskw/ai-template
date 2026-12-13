@@ -9,6 +9,7 @@ from pathlib import Path
 
 from tools._lib import ROOT, dirty_files, fail, write, write_bytes
 from tools.setup_archive import LOCK, MANIFEST, REPOSITORY
+from tools.setup_update import git
 
 
 def package(path, number, files):
@@ -116,4 +117,19 @@ def selftest():
         message = update("apply", "provider files differ", "--allow-milestone")
         if details.name not in message or dirty_files(root):
             fail("setup_update selftest: missed extra provider manifest entry")
+        command("git", "config", "--local", "core.hooksPath", ".git/hooks")
+        write(root / ".git/info/exclude", "/target/\n")
+        hook = root / ".git/hooks/pre-commit"
+        write(hook, "#!/bin/sh\ngit check-ignore -q --no-index -- target/debug/assets || exit 1\necho checked > .git/checked\n")
+        hook.chmod(0o755)
+        literal, other = "tools/value [ab].txt", "tools/value a.txt"
+        for name in (literal, other):
+            write(root / name, "setup\n")
+        git(root, "add", "-A", paths=[literal])
+        if command("git", "diff", "--cached", "--name-only").strip() != literal:
+            fail("setup_update selftest: add expanded a literal path")
+        command("git", "add", "--", other)
+        git(root, "commit", "--only", "-m", "Setup update", paths=[literal])
+        if not (root / ".git/checked").is_file() or command("git", "diff", "--cached", "--name-only").strip() != other:
+            fail("setup_update selftest: the commit skipped the hook or included an unrelated path")
     print("setup_update selftest passed")

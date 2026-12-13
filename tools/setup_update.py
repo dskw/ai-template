@@ -56,11 +56,15 @@ def release(number):
 
 def git(root, *args, paths=None):
     data = None
+    env = os.environ.copy()
     if paths:
+        for key in ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
+            env.pop(key, None)
         args = (*args, "--pathspec-from-file=-", "--pathspec-file-nul")
-        data = b"".join(name.encode() + b"\0" for name in paths)
-    result = subprocess.run(["git", "--literal-pathspecs", *args], cwd=root, input=data, capture_output=True,
-                            env={**os.environ, TOOL_COMMIT: "1"} if args[0] == "commit" else None)
+        data = b"".join(b":(literal)" + name.encode() + b"\0" for name in paths)
+    if args[0] == "commit":
+        env[TOOL_COMMIT] = "1"
+    result = subprocess.run(["git", *args], cwd=root, input=data, capture_output=True, env=env)
     if result.returncode:
         fail(f"git {args[0]} failed: {(result.stderr + result.stdout).decode('utf-8', 'replace').strip()}")
     return result.stdout.decode("utf-8").rstrip("\n")
