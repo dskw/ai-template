@@ -1,24 +1,32 @@
 from collections import Counter, defaultdict
 from datetime import date
 
-from tools import _lib, agent_report, benchmark, review_yield
+from tools import _lib, agent_report, benchmark, delivery, measurements, review_yield
+from tools.provider import PROVIDERS
 
 
-def _runs(owners):
+def _runs(owners, unfinished):
     groups = defaultdict(list)
     if not owners:
         return groups
+    roles = agent_report.agents()
     try:
         with (_lib.milestone_logs() / agent_report.RUN_LOG).open("rb") as log:
             for row in agent_report.entries(log):
                 plan = benchmark.label(row.get("plan"))
-                if plan not in owners or row.get("run") or not benchmark.label(row.get("agent")):
+                role = benchmark.label(row.get("agent"))
+                if plan not in owners or row.get("run") or not role or benchmark.label(row.get("step")) in unfinished[plan]:
                     continue
                 legacy = "provider" not in row and "invocation" not in row
+                provider = "claude" if legacy else row.get("provider")
                 tokens = row.get("tokens")
-                if tokens is None and (legacy or row.get("provider") == "claude"):
+                if tokens is None and provider == "claude":
                     tokens = agent_report.claude_total(row)
-                groups[owners[plan]].append({"tokens": tokens, "seconds": row.get("seconds")})
+                groups[owners[plan]].append({
+                    "provider": provider if provider in PROVIDERS else "unknown",
+                    "role": role if role in roles else "unknown",
+                    "tokens": tokens, "seconds": row.get("seconds"),
+                })
     except FileNotFoundError:
         pass
     return groups
@@ -57,7 +65,7 @@ def _reviews(problems, counts):
     )
 
 
-def _summary(milestone, plans, runs):
+def _summary(milestone, plans, runs, events):
     closed = milestone["meta"]["closed"]
     if closed == "" and not milestone["archived"]:
         closed = _lib.today()
@@ -71,11 +79,18 @@ def _summary(milestone, plans, runs):
     title = next((line[len(prefix):].strip() for line in milestone["text"].splitlines() if line.startswith(prefix)), "")
     counts = Counter()
     bugs = set()
+    records = []
     for plan in plans:
         counts["steps"] += sum(row["State"] == "complete" for row in plan["progress"])
         if plan["field"] == "bugs":
             bugs.update(set(plan["ids"]).intersection(plan["meta"]["done"]))
-        _reviews(_lib.Problems(plan), counts)
+        problems = _lib.Problems(plan)
+        _reviews(problems, counts)
+        records.append((plan, problems))
+    groups = defaultdict(list)
+    for run in runs:
+        groups[run["provider"], run["role"]].append(run)
+    agents = [{"provider": provider, "role": role, **_usage(group)} for (provider, role), group in sorted(groups.items())]
     return {
         "schema": 1,
         "id": milestone["id"],
@@ -91,12 +106,14 @@ def _summary(milestone, plans, runs):
         "important_fixed": counts["important_fixed"],
         "bugs_fixed": len(bugs) if plans else None,
         "usage": _usage(runs),
+        "delivery": delivery.summary(milestone, records, events, agents),
     }
 
 
 def _summaries(milestones):
     plans = {milestone["id"]: [] for milestone in milestones}
     owners = {}
+    unfinished = {}
     for folder in _lib.plan_dirs():
         if folder.parent.name != "archive" or folder.name.partition("-")[0] not in plans:
             continue
@@ -105,8 +122,14 @@ def _summaries(milestones):
             owner = plan["meta"]["milestone"]
             plans[owner].append(plan)
             owners[plan["id"]] = owner
-    runs = _runs(owners)
-    return [_summary(m, plans[m["id"]], runs[m["id"]]) for m in milestones]
+            unfinished[plan["id"]] = {row["Step"] for row in plan["progress"] if row["State"] != "complete"}
+    runs = _runs(owners, unfinished)
+    events = defaultdict(list)
+    if owners:
+        for event in measurements.events():
+            if event["plan"] in owners:
+                events[owners[event["plan"]]].append(event)
+    return [_summary(m, plans[m["id"]], runs[m["id"]], events[m["id"]]) for m in milestones]
 
 
 def snapshot(milestone):

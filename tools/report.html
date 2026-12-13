@@ -91,6 +91,9 @@ section, #stats, #empty {
 #reviews p { margin-top: 6px }
 .note { margin-top: 12px; font-size: .88rem; color: var(--muted) }
 .notice { background: var(--tint); padding: 12px; border-radius: 6px; font-size: .9rem }
+details { border-top: 1px solid var(--line); margin-top: 12px }
+summary { padding: 10px 0 2px; font-weight: 650; color: var(--teal); cursor: pointer }
+summary:hover { text-decoration: underline }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 12px }
 td, th { text-align: right; padding: 10px; border-bottom: 1px solid var(--line) }
 td { white-space: nowrap }
@@ -158,11 +161,51 @@ tbody th:first-child { padding-left: 10px }
           <button id="newer" aria-controls="plot">Newer &rarr;</button>
         </div>
         <p class="note" id="scale"></p>
+        <p class="note" id="partial" hidden>* Partial record. The report rebuilt delivery data from the archive.</p>
       </section>
       <section>
         <h2>Reviews with findings</h2>
         <div id="reviews" aria-live="polite"></div>
         <p class="notice" id="evidence"></p>
+      </section>
+      <section class="wide" id="deliveryPanel" hidden>
+        <h2>Delivery</h2>
+        <p id="change" class="note" aria-live="polite"></p>
+        <div class="scroll" tabindex="0" role="region" aria-label="Delivery">
+          <table aria-label="Delivery">
+            <thead><tr>
+              <th>Milestone</th><th>Mean step time</th><th>Timed steps</th>
+              <th>Mean feature time</th><th>Timed features</th><th>First pass rate</th>
+              <th>Retries</th><th>Interventions</th><th>Later defects</th>
+            </tr></thead>
+            <tbody id="delivery"></tbody>
+          </table>
+        </div>
+        <p class="note">Step times include retries. Feature times span the first step start to the last close. A dash means no data.</p>
+        <details>
+          <summary>Counting rules</summary>
+          <p class="note">First pass counts completed steps without a revert among those with a recorded start. Each revert counts as a retry.</p>
+          <p class="note">Interventions count explicit decisions. Later defects count defects this milestone links to earlier milestones.</p>
+        </details>
+        <details>
+          <summary>Review rounds</summary>
+          <div class="scroll" tabindex="0" role="region" aria-label="Review rounds">
+            <table aria-label="Findings by round">
+              <thead><tr><th>Milestone</th><th>Scope</th><th>Round</th><th>Important</th><th>Nit</th></tr></thead>
+              <tbody id="rounds"></tbody>
+            </table>
+          </div>
+        </details>
+        <details>
+          <summary>Context selection</summary>
+          <div class="scroll" tabindex="0" role="region" aria-label="Context selection">
+            <table aria-label="Rule selection">
+              <thead><tr><th>Milestone</th><th>Selections</th><th>Selected bytes</th><th>Full bytes</th><th>Selected share</th></tr></thead>
+              <tbody id="context"></tbody>
+            </table>
+          </div>
+          <p class="note">Each selection compares the rules in the context index with the full rule set. These byte totals cannot measure token use.</p>
+        </details>
       </section>
       <section class="wide">
         <h2>Agent usage</h2>
@@ -176,6 +219,18 @@ tbody th:first-child { padding-left: 10px }
           </table>
         </div>
         <p class="note" id="coverage"></p>
+        <details id="breakdown">
+          <summary>Provider and role</summary>
+          <div class="scroll" tabindex="0" role="region" aria-label="Provider and role">
+            <table aria-label="Agent groups">
+              <thead><tr>
+                <th>Milestone</th><th>Provider</th><th>Role</th><th>Logged runs</th>
+                <th>Tokens</th><th>Runs with tokens</th><th>Agent time</th><th>Timed runs</th>
+              </tr></thead>
+              <tbody id="agents"></tbody>
+            </table>
+          </div>
+        </details>
       </section>
       <section class="wide">
         <h2>Milestone details</h2>
@@ -204,19 +259,63 @@ const current = get("current"), previous = get("previous"), metric = get("metric
 const missing = "\u2014";
 const number = value => value == null ? missing : value > 0 && value < .1 ? "<0.1" :
   value.toLocaleString("en-US", {maximumFractionDigits: 1});
-const ratio = (count, total) => total ? number(count) + " / " + number(total) : missing;
+const ratio = (count, total) => total && count != null ? number(count) + " / " + number(total) : missing;
+const percent = (count, total) => total && count != null ? 100 * count / total : null;
+const formatPercent = value => value == null ? missing : number(value) + "%";
+const recordLabel = row => row.id + (row.reconstructed ? "*" : "");
 const types = ["step", "plan"];
 const findings = (row, type) => ratio(row[type + "_with_findings"], row[type + "_reviews"]);
-const share = (row, type) => row?.[type + "_reviews"] ? 100 * row[type + "_with_findings"] / row[type + "_reviews"] : null;
+const share = (row, type) => percent(row?.[type + "_with_findings"], row?.[type + "_reviews"]);
 const average = (sum, count) => count && sum != null ? sum / count : null;
 const stats = {
   steps: "Completed steps", features: "Features done",
   important_fixed: "Important fixes", bugs_fixed: "Bugs fixed"
 };
-const metrics = {
-  ...stats, plans: "Archived plans", step: "Step finding rate", plan: "Plan finding rate",
-  tokens: "Tokens per run", seconds: "Seconds per run"
-};
+const metrics = {};
+for (const [key, label] of Object.entries({...stats, plans: "Archived plans"})) {
+  metrics[key] = {label, value: row => row[key]};
+}
+for (const type of types) {
+  metrics[type] = {
+    label: type === "step" ? "Step finding rate" : "Plan finding rate",
+    value: row => share(row, type), count: row => findings(row, type), rate: true,
+    note: "Each share shows rounds with findings out of all rounds. The scale runs from 0 to 100%."
+  };
+}
+for (const [key, runs, label] of [["tokens", "token_runs", "Tokens per run"], ["seconds", "timed_runs", "Seconds per run"]]) {
+  metrics[key] = {
+    label, value: row => average(row.usage?.[key], row.usage?.[runs]),
+    count: row => ratio(row.usage?.[runs], row.usage?.runs),
+    note: "Counts below each bar show measured runs out of all logged runs."
+  };
+}
+if (rows.some(row => row.delivery)) {
+  for (const [key, label] of Object.entries({retries: "Retries", interventions: "Interventions", later_defects: "Later defects"})) {
+    metrics[key] = {label, value: row => row.delivery?.[key]};
+  }
+  metrics.step_seconds = {
+    label: "Seconds per step", value: row => row.delivery?.step_seconds,
+    count: row => ratio(row.delivery?.timed_steps, row.steps),
+    note: "Counts show timed steps out of all completed steps. The mean includes retries."
+  };
+  metrics.feature_seconds = {
+    label: "Seconds per feature", value: row => row.delivery?.feature_seconds,
+    count: row => ratio(row.delivery?.timed_features, row.features),
+    note: "Counts show timed features out of all completed features."
+  };
+  metrics.first_pass = {
+    label: "First pass rate", rate: true,
+    value: row => percent(row.delivery?.first_pass, row.delivery?.attempted_steps),
+    count: row => ratio(row.delivery?.first_pass, row.delivery?.attempted_steps),
+    note: "Counts show completed steps without a revert out of those with a recorded start."
+  };
+  metrics.selected_bytes = {
+    label: "Context selection share", rate: true,
+    value: row => percent(row.delivery?.selected_bytes, row.delivery?.full_bytes),
+    count: row => number(row.delivery?.context_reads),
+    note: "Bars show the share of rule bytes selected. Counts show context selections."
+  };
+}
 function element(tag, value = "", style = "") {
   const node = document.createElement(tag);
   node.textContent = value;
@@ -255,11 +354,8 @@ function fitChart() {
 get("older").onclick = () => showPage(start - capacity);
 get("newer").onclick = () => showPage(start + capacity);
 function plot() {
-  const key = metric.value;
-  const rate = types.includes(key);
-  const runs = key === "tokens" ? "token_runs" : key === "seconds" ? "timed_runs" : null;
-  const values = rows.map(row => rate ? share(row, key) :
-    runs ? average(row.usage?.[key], row.usage?.[runs]) : row[key]);
+  const {value: measure, count, rate, note} = metrics[metric.value];
+  const values = rows.map(row => measure(row) ?? null);
   const max = rate ? 100 : Math.max(0, ...values);
   chart.replaceChildren();
   rows.forEach((row, i) => {
@@ -269,24 +365,59 @@ function plot() {
     const bar = element("div", "", "bar");
     bar.style.height = (max && value ? 100 * value / max : 0) + "%";
     track.append(bar);
-    column.append(element("strong", number(value) + (rate && value != null ? "%" : "")), track, element("b", row.id));
-    if (rate) column.append(findings(row, key));
-    if (runs) column.append(ratio(row.usage?.[runs], row.usage?.runs));
+    column.append(element("strong", rate ? formatPercent(value) : number(value)), track, element("b", recordLabel(row)));
+    if (count) column.append(count(row));
     chart.append(column);
   });
   fitChart();
   get("scale").textContent = values.every(v => v == null) ? "No records for this metric." :
-    rate ? "Each share shows rounds with findings out of all rounds. The scale runs from 0 to 100%." :
-    runs ? "Counts below each bar show measured runs out of all logged runs." :
-    "Bars start at zero. Milestones follow their close dates.";
+    note || "Bars start at zero. Milestones follow their close dates.";
 }
 function tableRow(id, row, cells) {
   const tr = element("tr", "", highlight(row));
-  const label = element("th", row.id);
+  const label = element("th", recordLabel(row));
   label.scope = "row";
   if (id === "details") label.append(element("span", row.title, "title"));
   tr.append(label, ...cells.map(value => element("td", value)));
   get(id).append(tr);
+}
+function delivery(selection) {
+  const [now, before] = selection;
+  get("deliveryPanel").hidden = !selection.some(row => row.delivery);
+  get("breakdown").hidden = !selection.some(row => row.delivery?.agents.length);
+  if (get("deliveryPanel").hidden) return;
+  for (const id of ["delivery", "rounds", "context", "agents"]) get(id).replaceChildren();
+  for (const row of selection) {
+    const d = row.delivery;
+    const rate = metrics.first_pass.value(row);
+    tableRow("delivery", row, [duration(d?.step_seconds), metrics.step_seconds.count(row),
+      duration(d?.feature_seconds), metrics.feature_seconds.count(row),
+      rate == null ? missing : formatPercent(rate) + " (" + metrics.first_pass.count(row) + ")",
+      number(d?.retries), number(d?.interventions), number(d?.later_defects)]);
+    tableRow("context", row, [number(d?.context_reads), number(d?.selected_bytes),
+      number(d?.full_bytes), formatPercent(metrics.selected_bytes.value(row))]);
+    if (!d?.rounds.length) tableRow("rounds", row, Array(4).fill(missing));
+    for (const round of d?.rounds ?? []) {
+      tableRow("rounds", row, [round.scope, number(round.round), number(round.important), number(round.nit)]);
+    }
+    if (!d?.agents.length) tableRow("agents", row, Array(7).fill(missing));
+    for (const agent of d?.agents ?? []) {
+      tableRow("agents", row, [agent.provider, agent.role, number(agent.runs), number(agent.tokens),
+        ratio(agent.token_runs, agent.runs), duration(agent.seconds), ratio(agent.timed_runs, agent.runs)]);
+    }
+  }
+  const changes = [];
+  if (before && now.delivery && before.delivery) {
+    for (const [key, label] of [["step_seconds", "Mean step time"], ["feature_seconds", "Mean feature time"]]) {
+      const value = now.delivery[key], prior = before.delivery[key];
+      if (value == null || prior == null) continue;
+      const change = value - prior;
+      const direction = change > 0 ? " rose by " : " fell by ";
+      const delta = change === 0 ? " stayed the same" : direction + duration(Math.abs(change));
+      changes.push(label + delta + " since " + recordLabel(before) + ".");
+    }
+  }
+  get("change").textContent = changes.join(" ");
 }
 function render() {
   const now = rows[current.value], before = rows[previous.value];
@@ -310,7 +441,7 @@ function render() {
     const value = share(now, type), prior = share(before, type);
     const box = element("div");
     const head = element("h3", type === "step" ? "Step reviews" : "Plan reviews", "row");
-    head.append(element("strong", value == null ? "No rounds" : number(value) + "%", "highlight"));
+    head.append(element("strong", value == null ? "No rounds" : formatPercent(value), "highlight"));
     box.append(head);
     const counts = row => row.id + "  " + (row[type + "_reviews"] ? findings(row, type) : "No rounds");
     box.append(element("p", counts(now) + (before ? "  \u00b7  " + counts(before) : ""), "small"));
@@ -327,7 +458,9 @@ function render() {
     "Per 100 completed steps, " + now.id + " had " + fixes(now) + " Important fixes versus " + fixes(before) +
     " in " + before.id + ". Different scopes and small samples limit this comparison.";
   get("usage").replaceChildren();
-  for (const row of before ? [now, before] : [now]) {
+  const selection = before ? [now, before] : [now];
+  delivery(selection);
+  for (const row of selection) {
     const u = row.usage;
     tableRow("usage", row, [number(u?.runs), number(u?.tokens), ratio(u?.token_runs, u?.runs),
       number(average(u?.tokens, u?.token_runs)), duration(u?.seconds), ratio(u?.timed_runs, u?.runs),
@@ -345,7 +478,7 @@ function render() {
 function options(select, count) {
   select.replaceChildren();
   for (let i = count - 1; i >= 0; i--) {
-    select.add(new Option(rows[i].id + "  " + rows[i].title, i));
+    select.add(new Option(recordLabel(rows[i]) + "  " + rows[i].title, i));
   }
   if (!count) select.add(new Option("None earlier", ""));
   select.disabled = !count;
@@ -354,8 +487,9 @@ document.querySelector("h1").textContent = document.title;
 get("count").textContent = number(rows.length) + " closed milestone" + (rows.length === 1 ? "" : "s");
 if (rows.length) {
   get("report").hidden = false;
+  get("partial").hidden = !rows.some(row => row.reconstructed);
   options(current, rows.length);
-  for (const [key, label] of Object.entries(metrics)) metric.add(new Option(label, key));
+  for (const [key, {label}] of Object.entries(metrics)) metric.add(new Option(label, key));
   metric.onchange = plot;
   previous.onchange = render;
   current.onchange = () => {

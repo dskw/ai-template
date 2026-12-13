@@ -67,9 +67,16 @@ def selftest():
 | N03 | plan | 1 | Important | C001 | a | b | c | d | fix S04-fix | confirmed |
 
 ## Records
+- step started S01 abc1234 2026-01-02
 - step reviewed S01 2026-01-02
 - step reviewed S01 2026-01-02
+- step reverted S01 2026-01-02
+- step reviewed S01 2 review 2026-01-02
+- approved S01 abc1234 2026-01-02
+- manual passed S01 check abc1234 2026-01-02
+- step started S02 abc1234 2026-01-02
 - review deferred S02 abc1234 isolated text 2026-01-02
+- step started S03 abc1234 2026-01-02
 - plan reviewed 2 review security 2026-01-02
 - review completed plan 1 abc1234 review 0 2026-01-02
 - review completed plan 1 abc1234 security 0 2026-01-02
@@ -89,27 +96,61 @@ def selftest():
                 dict(first, plan="M001-P003"),
                 dict(first, plan="M001-P0010"),
                 dict(first, plan=["M001-P001"]),
+                dict(first, step="S03"),
                 dict(first, run="parked"),
                 dict(first, agent=None),
             ]
             write(_lib.milestone_logs() / agent_report.RUN_LOG, "partial\n" + "\n".join(map(json.dumps, logs)))
+            start = {"kind": "start", "at": 1, "plan": "M001-P001", "step": "S01"}
+            context = dict(start, kind="context", at=2, selected=15, full=100)
+            samples = [
+                start, context, dict(start, kind="revert", at=3), dict(context, at=4, selected=25),
+                dict(start, kind="close", at=6), dict(start, step="S02", at=10),
+                dict(start, step="S02", kind="close", at=12.5),
+                dict(start, step="S03"), dict(start, step="S03", kind="close", at=15), dict(context, step="S03"),
+                dict(context, plan="M001-P003"), dict(start, plan="M001-P002", kind="close", at=17),
+                dict(start, plan="M002-P001", at=10), dict(start, plan="M002-P001", kind="close", at=5),
+            ]
+            for number, sample in enumerate(samples):
+                write(_lib.milestone_logs() / "measurements" / f"{number:02}.json", json.dumps(sample))
             rows = report_metrics.history()
             cases["order"] = [row["id"] for row in rows] == ["M002", "M003", "M001"]
             cases["no plans"] = rows[1]["bugs_fixed"] is rows[1]["usage"] is None
             cases["missing counters"] = rows[0]["usage"] == {
                 "runs": 1, "tokens": None, "token_runs": 0, "seconds": None, "timed_runs": 0,
             }
+            cases["unknown measurements"] = all(rows[0]["delivery"][key] is None for key in (
+                "step_seconds", "feature_seconds", "first_pass", "retries", "interventions", "later_defects", "selected_bytes",
+            ))
             cases["closed history"] = rows[2] == {
                 "schema": 1, "id": "M001", "title": "Save routes", "closed": "2026-01-04",
                 "features": 1, "plans": 2, "steps": 3, "bugs_fixed": 1, "important_fixed": 2,
-                "step_reviews": 2, "step_with_findings": 1, "plan_reviews": 2, "plan_with_findings": 1,
+                "step_reviews": 3, "step_with_findings": 1, "plan_reviews": 2, "plan_with_findings": 1,
                 "usage": {"runs": 3, "tokens": 17, "token_runs": 2, "seconds": 1.5, "timed_runs": 2},
+                "delivery": {
+                    "timed_steps": 2, "step_seconds": 3.75, "timed_features": 1, "feature_seconds": 11.5,
+                    "attempted_steps": 2, "first_pass": 1, "retries": 1, "interventions": 1, "later_defects": None,
+                    "context_reads": 2, "selected_bytes": 40, "full_bytes": 200,
+                    "rounds": [
+                        {"scope": "plan", "round": 1, "important": 1, "nit": 0},
+                        {"scope": "step", "round": 1, "important": 1, "nit": 1},
+                        {"scope": "step", "round": 2, "important": 0, "nit": 0},
+                    ],
+                    "agents": [
+                        {"provider": "claude", "role": "implementor", "runs": 2, "tokens": 17,
+                         "token_runs": 2, "seconds": 1.5, "timed_runs": 1},
+                        {"provider": "codex", "role": "implementor", "runs": 1, "tokens": None,
+                         "token_runs": 0, "seconds": 0, "timed_runs": 1},
+                    ],
+                },
             }
             latest = report_metrics.snapshot(current)
             cases["closing"] = latest["closed"] == _lib.today() and latest["usage"] == {
                 "runs": 1, "tokens": 0, "token_runs": 1, "seconds": 1.5, "timed_runs": 1,
             }
             cases["private fields"] = "private" not in json.dumps(rows, allow_nan=False)
+            write(_lib.milestone_logs() / agent_report.RUN_LOG, json.dumps(dict(first, provider="private", agent="private")))
+            cases["private labels"] = "private" not in json.dumps(report_metrics.history())
             for value in ("", "yesterday", "2026-02-29", "'2026-02-29'", "20260103"):
                 write(archived["path"], archived["text"].replace("2026-01-03", value))
                 try:

@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from tools import architecture, memory_index, progress, rule_ids, step_close, test, workers
+from tools import architecture, measurements, memory_index, progress, rule_ids, step_close, test, workers
 from tools._lib import (
     PROJECT_FILE, ROOT, STEP_ID, any_match, approval_patterns, fail, find_step, git, head,
     load_project, main, plan_ranges, read_meta, rel, setup_patterns, split_row, table_span,
@@ -339,7 +339,10 @@ def prepare(options):
                 remaining -= cost
     if head() != revision:
         fail("revision changed while preparing context")
-    return encode(data)
+    result = encode(data)
+    if options.step:
+        measurements.record("context", task["plan"], options.step, **data["rule_bytes"])
+    return result
 
 
 def run(args):

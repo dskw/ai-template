@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from tools import licenses, milestone_create, plan_create
-from tools._lib import ROOT, fail, read, run, table_lines, write, write_bytes
+from tools._lib import PROGRESS_HEADER, ROOT, fail, read, run, table_lines, write, write_bytes
 
 
 def selftest():
@@ -31,7 +31,7 @@ def selftest():
             command("git", "add", ".")
             command("git", "commit", "-qm", title)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/report.html"):
+        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/report.html", ".agents/source/agents/*.md"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / ".gitignore", "docs/milestones/tmp/\n__pycache__/\n")
@@ -45,7 +45,19 @@ def selftest():
             command("git", "config", key, value)
         for key, date in (("M004", "2020-03-01"), ("M003", "2020-04-02")):
             text = milestone_create.TEMPLATE.format(id=key, name="map", date="2020-01-01", title="Map </script><script>attack()")
+            if key == "M003":
+                text = text.replace("\n\n## Bugs", "\n| F01 | Scale | new | TEST scale passes | M003-P001 | **done** |\n\n## Bugs")
+                prior = plan_create.TEMPLATE.format(id="M003-P001", title="Scale", milestone=key, type="feature", field="features")
+                write(root / "docs/plans/archive/M003-P001-scale/plan.md",
+                      prior.replace("[]", "[F01]").replace("draft", "closed").replace("closed:\n", "closed: 2020-04-02\n"))
             write(milestones / f"archive/{key}-map.md", text.replace("draft", "closed").replace("closed:\n", f"closed: {date}\n"))
+        legacy = data / "M004.json"
+        original_bytes = json.dumps({
+            "schema": 1, "id": "M004", "closed": "2020-03-01", "title": "Original map", "features": 0, "plans": 0,
+            "steps": 0, "step_reviews": 0, "step_with_findings": 0, "plan_reviews": 0, "plan_with_findings": 0,
+            "important_fixed": 0, "bugs_fixed": None, "usage": None,
+        }).encode("ascii")
+        write_bytes(legacy, original_bytes)
         commit("Initial project")
         command("git", "checkout", "-qb", "milestone/M001-map")
         for key, state in (("M001", "open"), ("M002", "draft")):
@@ -56,10 +68,19 @@ def selftest():
         text = plan_create.TEMPLATE.format(id="M001-P001", title="Map", milestone="M001", type="refactor", field="features")
         write(plan / "plan.md", text.replace("draft", "closed").replace("closed:\n", "closed: 2021-02-01\n"))
         plan_create.skeleton(plan)
+        row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "complete", "evidence/S01.txt", "1")))
+        write(plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
+        write(plan / "evidence/S01.txt", "Passed\n")
+        write(plan / "problems.md", read(plan / "problems.md") + "- step started S01 abc1234 2021-01-02\n")
         command("git", "add", ".")
         tool("progress")
         commit("Milestone created: M001")
         write(log, '{"agent":"implementor","plan":"M001-P001","step":"S01","tokens":91,"seconds":12}\n')
+        for number, action in enumerate(("start", "context", "close")):
+            event = {"kind": action, "plan": "M001-P001", "step": "S01", "at": number}
+            if action == "context":
+                event.update(selected=5, full=9)
+            write(log.parent / "measurements" / f"{number}.json", json.dumps(event))
         note = reviews / "notes.txt"
         write(note, "Keep <script> & text\n")
         tool("milestone_close", "migrate", "M002", refused="commit other changes")
@@ -75,6 +96,11 @@ def selftest():
         first = data / "M001.json"
         if log.exists() or json.loads(read(first))["usage"]["tokens"] != 91 or "</script><script>attack()" in read(page):
             fail("early close lost usage data or inserted active HTML")
+        delivery = json.loads(read(first))["delivery"]
+        if delivery["step_seconds"] != 2 or delivery["selected_bytes"] != 5 or delivery["agents"][0]["tokens"] != 91:
+            fail("close retry lost measurements")
+        if legacy.read_bytes() != original_bytes or '"reconstructed": true' not in read(page):
+            fail("expected reconstructed metrics without a change to the original snapshot")
         frozen = root / tool("reports", "one-off", "Map & route")
         if not re.fullmatch(r"[0-9]{8}-[0-9]{4}-Map-route.html", frozen.name) or "Map &amp; route" not in read(frozen):
             fail("expected a timestamp and an escaped title")
@@ -84,7 +110,12 @@ def selftest():
         write(current, read(current).replace("| open |", "| dropped |"))
         tool("progress")
         commit("Feature dropped: M002 F01")
-        command("git", "commit", "--allow-empty", "-qm", "Bug fixed: M002 B01", "-m", "Correct map scale")
+        clean = read(current)
+        bug = "| B01 | Scale error | M003-F01 | user | TEST scale passes | | none |\n"
+        write(current, clean.replace("\n## Out of scope", bug + "\n## Out of scope"))
+        commit("Bug reported: M002 B01")
+        write(current, clean)
+        command("git", "commit", "-qam", "Bug fixed: M002 B01", "-m", "Correct map scale")
         tool("milestone_close", "reviewed")
         previous_page = page.read_bytes()
         write(first, json.dumps({**json.loads(before[1]), "usage": None}))
@@ -103,6 +134,8 @@ def selftest():
         if read(changelog) != previous or command("git", "status", "--porcelain", "--", "CHANGELOG.md"):
             fail("a refused release changed the changelog")
         tool("milestone_close")
+        if json.loads(read(data / "M002.json"))["delivery"]["later_defects"] != 1 or legacy.read_bytes() != original_bytes:
+            fail("the close lost a linked defect or changed an original snapshot")
         if read(changelog).count("# v1.2.4 ") != 1 or not read(changelog).endswith(previous):
             fail("the close retry did not preserve the previous release")
         index = data / "index.json"
@@ -130,7 +163,11 @@ def selftest():
         tool("reports", "one-off", "Escape", "--text", "../outside", refused="unsafe report path")
         command("git", "rm", "--cached", "--", original)
         command("git", "commit", "-qm", "Test a project before the first snapshot")
-        for change in ({"steps": None}, {"plans": "1"}, {"usage": {"runs": "bad"}}):
+        for change in ({"steps": None}, {"plans": "1"}, {"usage": {"runs": "bad"}}, {"delivery": None},
+                       {"delivery": dict(delivery, step_seconds=float("inf"))}, {"delivery": dict(delivery, timed_steps=True)},
+                       {"delivery": dict(delivery, selected_bytes=10, full_bytes=9)},
+                       {"delivery": dict(delivery, agents=[dict(delivery["agents"][0], provider="private")])},
+                       {"delivery": dict(delivery, rounds=[{"scope": "plan", "round": 1, "important": -1, "nit": 0}])}):
             bad = json.dumps({**json.loads(before[1]), **change})
             write(first, bad)
             tool("reports", "milestone", refused="expected the snapshot")

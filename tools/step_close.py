@@ -2,7 +2,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import docs_lint, progress, review as reviews, security, test
+from tools import docs_lint, measurements, progress, review as reviews, security, test
 from tools.review import rounds
 from tools._lib import (
     AGENT_ANSWER,
@@ -125,7 +125,8 @@ def start(step_id):
     save_plan(plan)
     problems.record("step started", step_id, git("rev-parse", "--short=12", "HEAD"))
     problems.save()
-    commit(f"Step started: {plan['id']} {step_id}", [plan["dir"]])
+    if commit(f"Step started: {plan['id']} {step_id}", [plan["dir"]]):
+        measurements.record("start", plan["id"], step_id)
     print(started)
 
 
@@ -326,7 +327,8 @@ def revert(step_id):
             item["Answer"] = "reverted"
     problems.record("step reverted", step_id)
     problems.save()
-    commit(f"Revert step {plan['id']} {step_id}")
+    if commit(f"Revert step {plan['id']} {step_id}"):
+        measurements.record("revert", plan["id"], step_id)
     shell(["git", "revert", "--quit"])
     print(f"step {step_id} is reverted, the new attempt starts at round 1")
 
@@ -491,8 +493,8 @@ def close(step_id, answer, by=None):
     plan, milestone, problems, row = context(step_id)
     subject = f"Step closed: {plan['id']} {step_id}"
     if row["State"] == "complete":
-        if not has_commit(subject):
-            commit(subject)
+        if not has_commit(subject) and commit(subject):
+            measurements.record("close", plan["id"], step_id)
         print(subject)
         return
     if row["State"] != "in progress":
@@ -551,7 +553,8 @@ def close(step_id, answer, by=None):
     row["State"], row["Evidence"], row["Round"] = "complete", f"evidence/{step_id}-test.txt", str(count)
     save_plan(plan)
     progress.regenerate()
-    commit(subject, step_commit_paths(plan, step_id, None))
+    if commit(subject, step_commit_paths(plan, step_id, None)):
+        measurements.record("close", plan["id"], step_id)
     print(subject)
 
 

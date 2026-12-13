@@ -7,8 +7,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import report_metrics
-from tools._lib import DOCS, ROOT, fail, git_ok, main, read, rel
+from tools import agent_report, report_metrics
+from tools._lib import DOCS, MAX_ROUNDS, ROOT, fail, git_ok, main, read, rel
+from tools.provider import PROVIDERS
+from tools.routing import unique
 
 REVIEWS = DOCS / "reviews"
 DATA = REVIEWS / "milestone-performance-report"
@@ -50,10 +52,15 @@ def save(path, text, exclusive=False):
         temp.unlink(missing_ok=True)
 
 
-def valid_snapshot(stored):
-    def count(value):
-        return type(value) is int and value >= 0
+def count(value):
+    return type(value) is int and value >= 0
 
+
+def duration(value):
+    return count(value) or (type(value) is float and math.isfinite(value) and value >= 0)
+
+
+def valid_snapshot(stored):
     if not count(stored["schema"]) or stored["schema"] != 1 or not isinstance(stored["title"], str):
         return False
     try:
@@ -62,12 +69,15 @@ def valid_snapshot(stored):
         return False
     if closed.isoformat() != stored["closed"]:
         return False
-    for key in stored.keys() - {"schema", "id", "title", "closed", "usage"}:
+    for key in stored.keys() - {"schema", "id", "title", "closed", "usage", "delivery"}:
         if not count(stored[key]) and not (key == "bugs_fixed" and stored[key] is None):
             return False
-    usage = stored["usage"]
-    if usage is None:
-        return True
+    if "delivery" in stored and not valid_delivery(stored):
+        return False
+    return stored["usage"] is None or valid_usage(stored["usage"])
+
+
+def valid_usage(usage):
     if not isinstance(usage, dict) or usage.keys() != {"runs", "tokens", "token_runs", "seconds", "timed_runs"}:
         return False
     if not all(count(usage[key]) for key in ("runs", "token_runs", "timed_runs")):
@@ -76,11 +86,61 @@ def valid_snapshot(stored):
         return False
     seconds = usage["seconds"]
     if usage["timed_runs"]:
-        if not count(seconds) and not (type(seconds) is float and math.isfinite(seconds) and seconds >= 0):
+        if not duration(seconds):
             return False
     elif seconds is not None:
         return False
     return count(usage["tokens"]) if usage["token_runs"] else usage["tokens"] is None
+
+
+def valid_delivery(stored):
+    data = stored["delivery"]
+    keys = {
+        "timed_steps", "step_seconds", "timed_features", "feature_seconds", "attempted_steps", "first_pass", "retries",
+        "interventions", "later_defects", "context_reads", "selected_bytes", "full_bytes", "rounds", "agents",
+    }
+    if not isinstance(data, dict) or data.keys() != keys:
+        return False
+    for key in ("timed_steps", "timed_features", "attempted_steps", "context_reads"):
+        if not count(data[key]):
+            return False
+    if max(data["attempted_steps"], data["timed_steps"]) > stored["steps"] or data["timed_features"] > stored["features"]:
+        return False
+    for key, fields, valid in (
+        ("timed_steps", ("step_seconds",), duration), ("timed_features", ("feature_seconds",), duration),
+        ("attempted_steps", ("first_pass", "retries"), count), ("context_reads", ("selected_bytes", "full_bytes"), count),
+    ):
+        for field in fields:
+            if not (valid(data[field]) if data[key] else data[field] is None):
+                return False
+    if data["attempted_steps"] and not 0 <= data["attempted_steps"] - data["first_pass"] <= data["retries"]:
+        return False
+    if data["context_reads"] and not (data["selected_bytes"] <= data["full_bytes"] and data["full_bytes"] >= data["context_reads"]):
+        return False
+    if any(data[key] is not None and not count(data[key]) for key in ("interventions", "later_defects")):
+        return False
+    if not isinstance(data["rounds"], list) or not isinstance(data["agents"], list):
+        return False
+    rounds = set()
+    for row in data["rounds"]:
+        if not isinstance(row, dict) or row.keys() != {"scope", "round", "important", "nit"}:
+            return False
+        if row["scope"] not in ("step", "plan") or not all(count(row[key]) for key in ("round", "important", "nit")):
+            return False
+        if not 1 <= row["round"] <= MAX_ROUNDS or (row["scope"], row["round"]) in rounds:
+            return False
+        rounds.add((row["scope"], row["round"]))
+    roles = agent_report.agents() | {"unknown"}
+    agents = set()
+    for row in data["agents"]:
+        if not isinstance(row, dict) or row.get("provider") not in (*PROVIDERS, "unknown"):
+            return False
+        if not isinstance(row.get("role"), str) or row["role"] not in roles or (row["provider"], row["role"]) in agents:
+            return False
+        if not valid_usage({key: value for key, value in row.items() if key not in ("provider", "role")}) or not row["runs"]:
+            return False
+        agents.add((row["provider"], row["role"]))
+    return True
 
 
 def snapshots(closing=None):
@@ -100,16 +160,31 @@ def snapshots(closing=None):
         path = checked(DATA / f"{key}.json")
         if path.exists():
             try:
-                stored = json.loads(load(path))
+                stored = json.loads(load(path), object_pairs_hook=unique)
             except (ValueError, RecursionError) as error:
                 fail(f"{rel(path)}: invalid snapshot: {error}")
-            if not isinstance(stored, dict) or stored.keys() != row.keys() or stored["id"] != key or not valid_snapshot(stored):
+            if (not isinstance(stored, dict) or stored.keys() | {"delivery"} != row.keys()
+                    or stored["id"] != key or not valid_snapshot(stored)):
                 fail(f"{rel(path)}: expected the snapshot for {key}")
             if closing and closing["id"] == key:
                 row["usage"] = stored["usage"] or row["usage"]
+                if "delivery" in stored:
+                    prior = stored["delivery"]
+                    if prior["agents"]:
+                        row["delivery"]["agents"] = prior["agents"]
+                    if prior["context_reads"]:
+                        for field in ("context_reads", "selected_bytes", "full_bytes"):
+                            row["delivery"][field] = prior[field]
+                    for metric in ("step", "feature"):
+                        field = f"timed_{metric}s"
+                        if prior[field] > row["delivery"][field]:
+                            row["delivery"][field] = prior[field]
+                            row["delivery"][f"{metric}_seconds"] = prior[f"{metric}_seconds"]
+            elif "delivery" not in stored:
+                row = {**stored, "delivery": row["delivery"], "reconstructed": True}
             else:
                 row = stored
-        elif not valid_snapshot(row):
+        if not row.get("reconstructed") and not valid_snapshot(row):
             fail(f"invalid milestone metrics for {key}")
         found[key] = row
     return sorted(found.values(), key=lambda item: (item["closed"], item["id"]))
@@ -130,7 +205,13 @@ def render(title, rows):
 
 def milestone_files(closing=None):
     rows = snapshots(closing)
-    files = {DATA / (row["id"] + ".json"): json.dumps(row, sort_keys=True, indent=2, allow_nan=False) + "\n" for row in rows}
+    files = {}
+    for row in rows:
+        path = DATA / (row["id"] + ".json")
+        if path.exists() and (not closing or closing["id"] != row["id"]):
+            files[path] = load(path)
+        else:
+            files[path] = json.dumps(row, sort_keys=True, indent=2, allow_nan=False) + "\n"
     index = {"schema": 1, "milestones": [path.name for path in files]}
     files[checked(DATA / "index.json")] = json.dumps(index, indent=2) + "\n"
     files[checked(PAGE)] = render("Milestone performance report", rows)
