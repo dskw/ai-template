@@ -13,10 +13,12 @@ Not initialized. Run the `project-init` skill. The design documents are in `docs
 - `docs/ARCHITECTURE.md`: read it before you write a plan or implement a step.
 
 ## Status
-Run `python -m tools.progress status` at session start when no hook injected its output. In the worktree of a plan, continue with the step it prints. Never start a different step. In the main repository it prints each active plan with its worktree. When it prints `bugfix phase`, start a fix plan with `plan-create`.
+Run `python -m tools.progress status` at session start when no hook injected its output. In a plan worktree, follow its resume guidance. Reconcile unfinished work before starting another operation. Never start a different step. In the main repository it prints each active plan with its worktree. When it prints `bugfix phase`, start a fix plan with `plan-create`.
 
 ## Skills
 - The main session orchestrates: it runs the tools, asks the user and reads the agent reports. The `implementor` agent writes the code, the `reviewer` agent reviews it and the `researcher` agent writes a research file. In Codex, start each agent in a fresh context. Pass the model and effort of its tier from `tools/project.toml` when it binds Codex.
+- Use only the current provider for this session and its agents. Follow Session and delegation in `tools/PROVIDER.md` before delegation or GPU jobs. Never delegate between local and cloud models.
+- `worker-batch`: split independent read-only work across light agents. Keep one writer per worktree.
 - Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
 - An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
 - `setup-finding`: report a setup problem. Keep project details private. A plan records it in extensions until the close.
@@ -51,7 +53,8 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `review-pattern`: adds, changes or removes a failure pattern of the review rules. `plan-close` calls it for a tuning change.
 
 ## Agents
-Each agent of `.agents/source/agents/` follows this section. The main session skips it.
+Full agents follow this section. The main session and excerpt-only workers skip it. The batch tool checks the checkout and supplies the workers' only inputs.
+- Repeat a `setup-request=` marker from your task on its own line at the end of the report. Leave it out of commits, review files and evidence.
 - Worktree check: run `git rev-parse --show-toplevel` and compare it with the worktree or the repository that the task names.
 - When they differ and the task names a worktree, use the absolute paths of that worktree. Run git as `git -C <worktree>`, each other command as `cd <worktree> && <command>`.
 - When they differ and the task names no worktree, stop and report both paths.

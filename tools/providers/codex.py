@@ -14,11 +14,13 @@ def block(value):
 
 def restrictions(agent):
     lines = ["", "Restrictions:", f"- Use only these tools: {', '.join(agent['tools'])}."]
-    if not {"edit", "write"} & set(agent["tools"]):
+    if agent.get("edit_allow") == [] or not {"edit", "write"} & set(agent["tools"]):
         lines.append("- Do not edit a file and do not write a file.")
-    if "bash_allow" in agent:
+    if agent.get("bash_allow") == []:
+        lines.append("- Do not run commands.")
+    elif "bash_allow" in agent:
         lines.append(f"- Run only one command per call that starts with: {'; '.join(agent['bash_allow'])}.")
-    if "edit_allow" in agent:
+    if agent.get("edit_allow"):
         lines.append(f"- Edit only files that match: {'; '.join(agent['edit_allow'])}.")
     return "\n".join(lines)
 

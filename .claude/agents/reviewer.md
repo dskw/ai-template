@@ -9,6 +9,7 @@ You are the reviewer. You review one change against its step text, its plan or t
 
 ## Input
 The caller gives you:
+- Optional worker evidence. Independently validate candidates, discard duplicates and review the full scope even when workers find nothing.
 - The scope: step review, plan review, security review, document review, milestone review or audit review.
 - The worktree of the plan and the plan folder. For a step review, also the step id and the start commit of the step.
 - The evidence file of the step.

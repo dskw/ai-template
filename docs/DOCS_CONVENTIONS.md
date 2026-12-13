@@ -758,10 +758,12 @@ Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000
 ## Agent tasks
 | ID | Rule |
 |---|---|
-| D2500 | An agent task holds the goal and the items that the agent cannot read itself. These are the scope, the round, the worktree, the plan folder, the step or the problems, the start commit and the evidence path. The task also holds the design sections and research files that no plan file names. It holds the decisions of the user that no memory holds yet, and tool output that the agent cannot produce. |
+| D2500 | An agent task holds the goal, an invocation marker and the items that the agent cannot read itself. These are the scope, the round, the worktree, the plan folder, the step or the problems, the start commit and the evidence path. The task also holds the design sections and research files that no plan file names. It holds the decisions of the user that no memory holds yet, and tool output that the agent cannot produce. |
+| D2508 | A session uses one provider. Each excerpt worker receives one numbered input and a request marker. It runs no tools. The session validates its output. Only a full reviewer can file a review problem. |
+| D2509 | Derive progress from Git, plan rows, evidence and review records. Never rely on a previous session or its temporary files. Reconcile interrupted operations before a new write. |
 | D2505 | An agent task names no file and no fact that its agent definition reads itself. Examples are the memories, the conventions, the step row, the dependency rows and the plan commit. Each skill that starts an agent follows this rule. |
 | D2506 | An agent runs each build and each test in the foreground with the longest timeout of its shell tool. When a tool prints `still running`, the agent calls the `wait` mode of that tool until it prints the result. The agent never ends its turn while a run of its worktree is active. |
-| D2507 | An agent task ends with the report as the final text. The stop hook of `agent_report` refuses while a run of the worktree is active or the worktree holds an uncommitted change outside `docs/research/`. It skips the uncommitted changes for an agent whose `edit_allow` holds only temporary folders. A stop that passes saves the final text in `tmp/reports/` of the plan folder, else of `docs/milestones/tmp/`. |
+| D2507 | An agent task ends with the report as the final text. The stop hook of `agent_report` refuses while a run of the worktree is active or the worktree holds an uncommitted change outside `docs/research/`. It skips uncommitted changes for read-only excerpt workers and agents whose `edit_allow` holds only temporary folders. A stop that passes saves the final text in `tmp/reports/` of the plan folder, else of `docs/milestones/tmp/`. |
 | D2501 | An agent task holds no implementation step and no test instruction. These are the files to change, a value that no source states, the tests to write or run, test bounds and mutation runs. |
 | D2502 | The agent derives the work from the sources and the conventions. An exception needs an explicit request of the user for that task. |
 | D2503 | Each agent definition and each skill with a need of its own has a model tier. A tier names the need, never a product. `[models]` of `tools/project.toml` binds the model of each tier per provider. |
@@ -791,6 +793,10 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 
 | Tool | Purpose |
 |---|---|
+| `local_status` | Checks local model identity or broker availability on request. |
+| `benchmark` | Reports agent measurements and compares matched trials. |
+| `routing` | Selects workers within the current provider and records each request. |
+| `workers` | Prepares bounded excerpts and checks worker reports. |
 | `setup_finding` | Prepares a private draft and submits approved public evidence. |
 | `setup_update` | Checks a release and updates the installation. |
 | `setup` | Bootstraps a machine: hooks, packages, wiki bundle and provider files. |

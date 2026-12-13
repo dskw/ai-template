@@ -148,7 +148,10 @@ def table_errors(tiers, place, provider):
     if not all(isinstance(table, dict) and table and set(table) <= set(TIERS) and all(valid_binding(value) for value in table.values()) for table in own.values()):
         return [f"tools/project.toml: {place} takes a further key only as the name of an agent, with a table that binds tiers of {', '.join(TIERS)}"]
     values = [tiers[tier] for tier in TIERS] + [value for table in own.values() for value in table.values()]
-    if provider == "antigravity" and not {model_of(value) for value in values} <= set(antigravity.CLASSES):
+    names = {model_of(value) for value in values}
+    if provider == "kilo" and kilo.LOCAL_MODEL in names and len(names) != 1:
+        return [f"tools/project.toml: {place} must use {kilo.LOCAL_MODEL} for every tier and agent with the local provider"]
+    if provider == "antigravity" and not names <= set(antigravity.CLASSES):
         return [f"tools/project.toml: {place} takes a model class of {', '.join(antigravity.CLASSES)}"]
     return []
 
@@ -320,6 +323,29 @@ def selftest():
         codex_agent = files[".codex/agents/reviewer.toml"].split("\n")
         expect("the codex agent accepts the model and effort of its start", not any(line.startswith(("model =", "model_reasoning_effort =")) for line in codex_agent))
         expect("the kilo agent takes the model of its tier", "model: p/large-c" in head(files[".kilo/agents/reviewer.md"]))
+        expect("ordinary Kilo bindings leave session models alone", not {"enabled_providers", "model", "small_model", "memory_model"} & json.loads(files["kilo.jsonc"]).keys())
+        local = dict.fromkeys(TIERS, kilo.LOCAL_MODEL)
+        expect("a local Kilo binding passes", not binding_errors({"models": {"kilo": local}}))
+        for override in ({"deep": "remote/model"}, {"reviewer": {"light": {"model": "remote/model"}}}):
+            expect("a mixed local Kilo binding fails", bool(binding_errors({"models": {"kilo": {**local, **override}}})))
+        source = sample_source(folder, {"kilo": local})
+        for name in ("setup-explorer", "review-worker"):
+            _, meta, body = split(SOURCE / "source" / "agents" / f"{name}.md")
+            source["agents"].append({**meta, "body": body})
+        made = {path: data for module in MODULES.values() for path, data in module.generate(source, matcher).items()}
+        config = json.loads(made["kilo.jsonc"])
+        expect("Kilo pins the local provider and all session models", config["enabled_providers"] == ["local-llamacpp"] and all(config[key] == kilo.LOCAL_MODEL for key in ("model", "small_model", "memory_model")))
+        for agent in source["agents"]:
+            name = agent["name"]
+            meta = yaml.safe_load(made[f".kilo/agents/{name}.md"].split("---")[1])
+            expect(f"Kilo pins {name}", meta["model"] == kilo.LOCAL_MODEL)
+            if name == "reviewer":
+                continue
+            expect(f"Kilo limits {name} to read", meta["permission"] == {"*": "deny", "read": "allow"})
+            expect(f"Antigravity limits {name} to read", yaml.safe_load(made[f".agents/agents/{name}.md"].split("---")[1])["tools"] == ["read_file"])
+            expect(f"Claude limits {name} to read", yaml.safe_load(made[f".claude/agents/{name}.md"].split("---")[1])["tools"] == "Read")
+            instructions = tomllib.loads(made[f".codex/agents/{name}.toml"])["developer_instructions"]
+            expect(f"Codex limits {name} to read", "Use only these tools: read." in instructions and "Do not run commands." in instructions and "Do not edit" in instructions and ": ." not in instructions)
         agent_head = head(files[".agents/agents/reviewer.md"])
         expect("the antigravity agent takes the class of its tier and its tools", "model: pro" in agent_head and "- read_file" in agent_head and "- send_message" in agent_head and "mainAgent: false" in agent_head)
         later = claude.generate(sample_source(folder, changed), matcher)[".claude/skills/sample-show/SKILL.md"].decode("utf-8")

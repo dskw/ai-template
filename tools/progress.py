@@ -30,6 +30,7 @@ from tools._lib import (
     ask,
     branch,
     commit,
+    dirty_files,
     evidence_data,
     evidence_source,
     in_worktree,
@@ -41,6 +42,8 @@ from tools._lib import (
     fail,
     find_milestone,
     git,
+    git_dir,
+    merging,
     main,
     milestones,
     next_id,
@@ -228,6 +231,9 @@ def status():
     if project.errors():
         print("not initialized, run project-init")
         return
+    if merging():
+        print("resume: inspect the unfinished merge or rebase with git status before continuing")
+        return
     if branch() != expected_branch():
         print(f"wrong branch {branch() or 'detached HEAD'}, check out {expected_branch()}")
         return
@@ -238,7 +244,10 @@ def status():
     if not plan:
         print(f"the branch {branch()} has no active plan, work in the main repository")
         return
+    from tools import recovery
+
     print(f"plan {plan['id']}: {plan['meta']['status']}")
+    dirty = dirty_files()
     problems = Problems(plan)
     blocked = [row["Step"] for row in plan["progress"] if row["State"] == "blocked"]
     for step_id in blocked:
@@ -247,6 +256,16 @@ def status():
     if plan["meta"]["status"] == "blocked" and not blocked:
         record = problems.last(("plan blocked",))
         print(f"blocked plan: open problems {' '.join(record['ids']) if record else ''}")
+    step_id = blocked[0] if blocked else None
+    progress = f"{plan['rel']}/progress.md"
+    if progress in dirty:
+        previous = branch_text(plan, "progress.md")
+        rows = read_table(previous, None, PROGRESS_HEADER, progress) if previous else []
+        for row in plan["progress"]:
+            if row not in rows:
+                print(f"uncommitted step {row['Step']}: {row['State']}")
+        print("resume: inspect the uncommitted step transition in progress.md before continuing")
+        return
     if plan["meta"]["status"] == "in progress":
         # a stopped plan goes to its close with its complete steps
         step_id = None if stopped_ids(problems) else next_step(plan, milestone)
@@ -256,12 +275,22 @@ def status():
         else:
             print("no open step, run plan-close")
     print(f"undecided extensions: {len(undecided(plan))}")
+    recovery.report(plan, problems, step_id, dirty)
 
 
 def main_status(milestone):
     """The status of the main repository: each active plan with its worktree, and the features and bugs that no
     active plan holds."""
+    if (git_dir() / "PLAN_MERGE").exists():
+        print("resume: inspect the interrupted plan merge and preserve local changes before continuing plan-close")
+        return
+    dirty = dirty_files()
+    if any(name.startswith("docs/plans/archive/") for name in dirty):
+        print("resume: inspect the uncommitted plan archive before continuing plan-close")
+        return
     found = active_plans()
+    if found and dirty:
+        print("resume: inspect uncommitted changes in the main repository with git status and git diff --cached before continuing")
     for plan in found:
         if merged(plan["id"]):
             print(f"plan {plan['id']}: in close, run plan-close")
@@ -813,8 +842,10 @@ def setup_acceptance_cases():
 
 
 def selftest():
+    from tools.recovery_test import recovery_cases
+
     errors, count = [], 0
-    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases, setup_acceptance_cases):
+    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases, setup_acceptance_cases, recovery_cases):
         found, number = cases()
         errors += found
         count += number

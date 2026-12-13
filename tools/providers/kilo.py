@@ -4,6 +4,7 @@ import yaml
 
 from tools._lib import agent_bindings
 
+LOCAL_MODEL = "local-llamacpp/strata"
 PERMISSIONS = {
     "read": ["read", "list"],
     "edit": ["edit"],
@@ -63,6 +64,8 @@ def agent_file(agent, models):
         permission["bash"] = rules
     if "edit_allow" in agent and "edit" in granted:
         permission["edit"] = {"*": "deny", **{glob: "allow" for glob in agent["edit_allow"]}}
+    if agent["tools"] == ["read"] and agent.get("bash_allow") == [] and agent.get("edit_allow") == []:
+        permission = {"*": "deny", "read": "allow"}
     meta = {"description": agent["description"], "mode": "subagent", "permission": permission}
     if agent["tier"] in models:
         meta["model"] = models[agent["tier"]]
@@ -91,5 +94,7 @@ def generate(source, matcher):
     ]
     files[".kilo/plugin/setup-hooks.ts"] = PLUGIN.replace("HOOKS", json.dumps(hooks, indent=2))
     config = {"$schema": "https://app.kilo.ai/config.json", "permission": {"external_directory": "deny"}, "mcp": {server["name"]: server_entry(server) for server in source["mcp"]}}
+    if set(source["models"].get("kilo", {}).values()) == {LOCAL_MODEL}:
+        config.update(enabled_providers=[LOCAL_MODEL.split("/")[0]], model=LOCAL_MODEL, small_model=LOCAL_MODEL, memory_model=LOCAL_MODEL)
     files["kilo.jsonc"] = json.dumps(config, indent=2) + "\n"
     return files

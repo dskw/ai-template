@@ -308,7 +308,7 @@ def clean_tree():
 
 
 def dirty_files(cwd=None):
-    result = subprocess.run(["git", "status", "--porcelain", "--no-renames", "--untracked-files=all"], cwd=cwd or ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "--no-renames", "--untracked-files=all"], cwd=cwd or ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
         fail(f"git status failed:\n{result.stderr.strip()}")
     return [line[3:].strip('"') for line in result.stdout.splitlines() if len(line) > 3]
@@ -435,7 +435,6 @@ def worktree_path(plan_id):
 MODEL_TIERS = ("light", "standard", "deep")
 # the branch of a parked plan is trial/<label>/<plan id>
 PARK_BRANCH = "trial"
-ASKED_FILE = "asked.json"
 
 
 def profile_in_use(project, provider):
@@ -480,40 +479,45 @@ def agent_bindings(source, provider, agent):
     return models, efforts
 
 
-def profile_project():
+def profile_project(strict=False):
     """The bindings of the main repository. Each worktree asks for the profile that the main repository names, so one
     switch there holds for each plan."""
     path = main_root() / "tools" / "project.toml"
     try:
         return tomllib.loads(read(path)) if path.exists() else {}
-    except tomllib.TOMLDecodeError:
+    except tomllib.TOMLDecodeError as error:
+        if strict:
+            fail(f"tools/project.toml: {error}")
         return {}
 
 
-def asked_lines(agent, tier, project):
-    """One line per provider with a binding: the model and the effort that an agent start on this tier asks for."""
-    lines = []
-    for provider in project.get("models", {}):
-        name, table = profile_in_use(project, provider)
-        model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
-        if provider == "codex" and model and not effort:
-            effort = {"light": "low", "standard": "medium", "deep": "high"}[tier]
-        if model:
-            lines.append(f"{provider}: model {model}" + (f", effort {effort}" if effort else "") + (f", profile {name}" if name else ""))
-    return lines
+def model_request(table, provider, agent, tier):
+    model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
+    if provider == "codex" and model and model != "inherit" and not effort:
+        effort = {"light": "low", "standard": "medium", "deep": "high"}[tier]
+    if provider in ("antigravity", "kilo"):
+        effort = ""
+    return model, effort
+
+
+def asked_lines(agent, tier, project, provider=None):
+    if not provider:
+        providers = list(project.get("models", {}))
+        if len(providers) != 1:
+            return []
+        provider = providers[0]
+    name, table = profile_in_use(project, provider)
+    model, effort = model_request(table, provider, agent, tier)
+    if not model or provider == "kilo":
+        return []
+    return [f"{provider}: model {model}" + (f", effort {effort}" if effort else "") + (f", profile {name}" if name else "")]
 
 
 def asked(plan_dir, agent, tier):
-    """The lines of `asked_lines` for the next start of an agent. The tier goes into a file of the temporary folder of
-    the plan, where the stop hook of the agent reads it for the run log."""
-    try:
-        path = Path(plan_dir) / "tmp" / ASKED_FILE
-        found = json.loads(read(path)) if path.exists() else {}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({**found, agent: tier}) + "\n", encoding="utf-8", newline="\n")
-    except (OSError, ValueError):
-        pass
-    return asked_lines(agent, tier, profile_project())
+    provider = os.environ.get("SETUP_PROVIDER")
+    bound = asked_lines(agent, tier, profile_project(), provider) if provider else []
+    option = "" if provider else " --provider <session-provider>"
+    return [*bound, f"python -m tools.routing request{option} --agent {agent} --tier {tier}"]
 
 
 def require_main():

@@ -14,6 +14,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from tools._lib import ROOT, fail, hook_input, main, milestone_logs
+from tools.workers import ROLES
 
 LOG_DIR = milestone_logs()
 SLOWEST = 15
@@ -55,6 +56,9 @@ def pending_store(session):
 
 def start():
     data = hook_input()
+    if data.get("agent_type") in ROLES.values():
+        print("Excerpt workers use only the supplied input. Tool calls are disabled.", file=sys.stderr)
+        return 2
     with pending_store(session_of(data)) as database:
         database.execute("INSERT OR REPLACE INTO pending VALUES (?, ?)", (call_id(data), time.time()))
 
@@ -82,11 +86,15 @@ def selftest():
     session = f"timing-selftest-{time.time_ns()}"
     count = 32
 
-    def invoke(phase, number):
-        data = {"session_id": session, "tool_use_id": f"call-{number}", "tool_name": "Bash", "tool_input": {"command": f"call {number}"}}
+    def invoke(phase, number, **fields):
+        data = {"session_id": session, "tool_use_id": f"call-{number}", "tool_name": "Bash", "tool_input": {"command": f"call {number}"}, **fields}
         return subprocess.run([sys.executable, "-m", "tools.timing", phase], cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, encoding="utf-8")
 
     try:
+        for agent in set(ROLES.values()):
+            for tool in ("Read", "Bash", "Write", "Agent", "WebSearch", "mcp__test__call"):
+                if invoke("start", tool, agent_type=agent, tool_name=tool).returncode != 2 or pending_path(session).exists():
+                    fail(f"timing selftest failed: {agent} can call {tool}")
         with ThreadPoolExecutor(max_workers=count) as executor:
             results = list(executor.map(lambda number: invoke("start", number), range(count)))
             results += list(executor.map(lambda number: invoke("end", number), range(count)))
@@ -100,12 +108,12 @@ def selftest():
     finally:
         log_path(session).unlink(missing_ok=True)
         pending_path(session).unlink(missing_ok=True)
-    print(f"timing selftest passed: {count} concurrent calls, {count * 3} hook processes, duplicate ends ignored")
+    print(f"timing selftest passed: excerpt workers denied, {count} concurrent calls, duplicate ends ignored")
 
 
 def report(path=None):
     if path is None:
-        logs = sorted(LOG_DIR.glob("*.jsonl"), key=lambda item: item.stat().st_mtime) if LOG_DIR.exists() else []
+        logs = sorted((item for item in LOG_DIR.glob("*.jsonl") if item.name != "agent-runs.jsonl"), key=lambda item: item.stat().st_mtime) if LOG_DIR.exists() else []
         if not logs:
             fail(f"no timing log in {LOG_DIR}")
         path = logs[-1]
@@ -126,7 +134,7 @@ def report(path=None):
 
 def run(args):
     if args == ["start"]:
-        start()
+        return start()
     elif args == ["end"]:
         end()
     elif args[:1] == ["report"] and len(args) <= 2:

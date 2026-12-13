@@ -54,7 +54,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Claude Code: hook input in a subagent | `agent_type` and `agent_id` since 2.1.290. A project hook runs inside each subagent. |
 | Claude Code: hook of a subagent stop | `SubagentStop` with `agent_type`, `agent_transcript_path` and `stop_hook_active`. Exit code 2 keeps the subagent working with the error text. Read in the documentation, not run. |
 | Claude Code: effort of an agent | The field `effort` of the agent definition, with `low`, `medium`, `high`, `xhigh` or `max`. An effort of the agent start overrides it since 2.1.292. The variable `CLAUDE_CODE_EFFORT_LEVEL` overrides both. Read in the documentation of December 2026. |
-| Claude Code: run log of an agent | The stop hook reads the model, the tokens and the times from `agent_transcript_path` and adds one line to `agent-runs.jsonl` of the milestone logs. The seconds count the time from the line before to each line of the model. An effort of the agent start is not in the hook input. |
+| Claude Code and Codex run log | The stop hook records available transcript measurements in `agent-runs.jsonl` of the milestone logs. It matches requests by invocation id. |
 | Claude Code: environment variable in `.mcp.json` | `${NAME}` in `command`, `args`, `env`, `url` and `headers`. |
 | Claude Code: provider memory | `autoMemoryEnabled: false` in `.claude/settings.json`. |
 | Claude Code: question tool | `AskUserQuestion`, one to four questions, two to four options, multiple select. |
@@ -74,7 +74,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Kilo: line offset of the read tool | Not verified. The audit counts an offset as the first line from 1. |
 | Codex: provider memory | `[features] memories`, off by default. |
 | Codex: question tool | Use the question tool available in the session. Some sessions expose `request_user_input_async`. Ask in text when none exists. |
-| Kilo: provider memory | Off by default. No configuration key exists. |
+| Kilo: provider memory | Check the client setting. A model selection for memory does not turn memory on. |
 | Kilo: Claude Code compatibility | No configuration key exists. It is a setting of the VS Code extension. Keep it off. |
 | Kilo: session start | No plugin event adds text to a new session. The `AGENTS.md` instruction applies. |
 | Kilo: plugin dependencies | The plugin has none. Kilo installs its own plugin package at startup. |
@@ -94,6 +94,78 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Antigravity: provider memory | Not verified. No configuration key is documented. |
 | Antigravity: question tool | `ask_question` with questions, options and multiple select. |
 | Each provider: an agent that starts sub agents | Not verified. The tool `agent` maps to `Agent` in Claude Code, to the permission `task` in Kilo and to `invoke_subagent` in Antigravity. The prompt of the agent holds the fallback. |
+
+## Session and delegation
+
+Start a fresh session in the intended checkout. Run `python -m tools.progress status` when the hook did not run.
+Follow `resume:` before any new operation. Use Git, the plan, problem rows and evidence to check prior work.
+Do not infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round.
+Keep previous conversations, agent logs and worker outputs optional. A provider switch needs no change to the project.
+
+### Routing
+
+1. Identify the current provider from the session. Use `claude`, `codex`, `antigravity` or `kilo` throughout. Never infer it from installed programs.
+2. Check the available roles, model choices, tool permissions and thread slots in the current client. `python -m tools.routing show --provider NAME` shows policy only.
+3. Before each full agent launch run `python -m tools.routing request --provider NAME --agent ROLE --tier TIER`. Use the tier of the skill or role. The batch tool does this for excerpt workers.
+4. Put the returned `marker` alone on a line of the task. This invocation id links the request to its result. Follow D2500 for everything else. When a transcript is unavailable, ask the full agent to repeat the marker on its own final line. Keep it out of repository records.
+5. Apply the route through the current provider. Never send a task to a different provider. If a binding cannot run, report it and retain the current session.
+6. If `stop_hook` is false, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. A batch merge handles these entries for workers.
+7. For missing or conflicting evidence, have a full specialist check the disputed inputs. On a failed verification revisit the cause before raising the tier. Keep all mandatory gates.
+
+Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default for the current client.
+Keep both variables out of shared configuration. Execution profiles control dispatch. Model profiles in the project control model bindings.
+
+| Execution profile | Dispatch |
+|---|---|
+| economy | Use tools first. Skip optional workers or run one at a time. |
+| balanced | Default for cloud sessions. Split independent investigations when they save work. |
+| fast | Fill available worker slots with independent tasks. |
+| quality | Ask another worker to try to disprove high-risk findings. Preserve independent full review. |
+| local | Kilo with the Strata binding only. Use one local model sequentially. |
+
+Stay within the smaller of the available slots and the worker limit across concurrent batches.
+The limits are four workers for Claude Code, three for Codex or Antigravity and one for Kilo.
+Reduce concurrency for rate limits, shared builds or a busy host. Workers never start workers.
+
+| Client | Model selection |
+|---|---|
+| Claude Code | Use native subagents. Bind light work to Haiku when available. Check the actual model against any session overrides. |
+| Codex | Start fresh agents with explicit model and effort when bound. Leave both unset for inheritance. |
+| Antigravity | Select the session planner and executor in the client. Where available, use Neon or Carbon for planning and Hydrogen for execution. Keep custom agent classes separate. |
+| Kilo | For the Strata binding verify the local session below. Other projects retain their own Kilo bindings. |
+
+Antigravity's custom agent schema accepts `inherit`, `flash` and `pro`. Do not equate these classes with any particular current model.
+Use the native planner when available. Do not duplicate its planning step through another agent.
+
+### Local inference and GPU jobs
+
+For the optional Strata setup, define the OpenAI-compatible provider `local-llamacpp` with model key `strata` in the user's Kilo configuration.
+Use `http://127.0.0.1:8080/v1` for its base URL. Bind all three Kilo tiers to `local-llamacpp/strata` in the project.
+The generator restricts Kilo to that provider and pins the session, small tasks, automatic memory model and subagents.
+Verify the effective client configuration and the selected Qwen model. The alias alone cannot identify the loaded weights.
+
+Before using this configuration run `python -m tools.local_status strata` under the signed-in user.
+It checks both configuration files and the service identity at `/v1/status`. An open port alone does not identify Strata.
+If the check fails, stop local tasks. Never start, stop or switch services or fall back to another provider.
+For difficult tasks, narrow the scope, inspect more evidence or repeat an independent check with the same model.
+
+In a project with a local GPU broker, run `python -m tools.local_status broker` before submitting generation jobs.
+If Strata owns the GPU or the queue cannot accept work, report the blocked step. A local session must never swap out its own model.
+Normal progress and routing commands make no network request.
+
+### Worker controls
+
+When a hook supplies the role, the pre-tool timing hook refuses every tool for `setup-explorer` and `review-worker`.
+When role identity is absent, use native permissions and the no-tools role instructions. If the client cannot enforce the boundary, process excerpts sequentially in session.
+The session gives workers only scoped evidence. It validates citations against the checkout and discards stale batches.
+The `worker_outcomes` table in the ignored `agent-requests.sqlite3` holds the latest validation result per invocation.
+The lifecycle status in `agent-runs.jsonl` cannot establish correctness. Missing or invalid replies can still receive a corrected merge.
+
+### Measurement
+
+Run `python -m tools.benchmark report` on the local agent log. See [Benchmark](BENCHMARK.md) for controlled comparisons.
+An unavailable measurement is unknown. A binding records intent. Only the provider can supply an observation.
+Never use logs or benchmarks as a requirement for continuing work.
 
 ## Bootstrap
 `python -m tools.setup` runs once per machine and per copy of the repository.

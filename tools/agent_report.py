@@ -2,19 +2,24 @@
 and that hold the stop of an agent while a run of its worktree is active or the worktree holds an uncommitted change.
 At a stop that passes, the final text of the agent is its report, and the hook saves it in the folder of the reports."""
 
+import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
+import secrets
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
 
-from tools._lib import ASKED_FILE, PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, profile_project, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
+from tools._lib import PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
+from tools.routing import INVOCATION, REPLY_KEYS, ROLES, request_store, unique
 
-USAGE = "usage: python -m tools.agent_report <background | stop> [--provider codex] | selftest"
+USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex] | finish INVOCATION --provider kilo|antigravity --agent AGENT [--status STATUS] | selftest"
 REPORTS = "reports"
 # the research files that the caller of a researcher commits
 RESEARCH = "docs/research/**"
@@ -29,7 +34,9 @@ def temporary_only(meta):
     """Whether an agent definition lets its agent write only in the temporary folders, which git ignores. Such an
     agent cannot clear an uncommitted change, so the gate skips that check for it."""
     allowed = meta.get("edit_allow")
-    return isinstance(allowed, list) and bool(allowed) and all(glob.endswith("tmp/**") for glob in allowed)
+    if allowed == []:
+        return bool(meta.get("tools")) and not {"edit", "write", "bash", "agent"}.intersection(meta["tools"])
+    return isinstance(allowed, list) and all(glob.endswith("tmp/**") for glob in allowed)
 
 
 def temporary_agents():
@@ -210,7 +217,7 @@ def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
             return "The agent task cannot end yet:\n" + "\n".join(f"- {line}" for line in found) + "\nThen end with the report as the final text."
     text = final_text(data)
     if text and root is not None:
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         key = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("agent_id") or "run"))[:24] or "run"
         write(report_folder(root) / f"{stamp}-{agent}-{key}.md", text + "\n")
     return None
@@ -221,45 +228,76 @@ RUN_LOG = "agent-runs.jsonl"
 EFFORT_VARIABLE = "CLAUDE_CODE_EFFORT_LEVEL"
 
 
-def run_usage(lines):
-    """The model, the tokens and the seconds of an agent run from the lines of its transcript. A message that the
-    transcript holds twice counts once. The seconds count the time that the model worked: the time from the line
-    before to each line of the model. The run of a tool and the wait for the user end with a line that is not of the
-    model, so they stay out."""
-    models, usage, seconds, before = Counter(), {}, 0.0, None
+def entries(lines):
     for line in lines:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(entry, dict):
+        if isinstance(entry, dict):
+            yield entry
+
+
+def count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def run_usage(lines, provider="claude"):
+    models, efforts, usage = set(), set(), {}
+    seconds = before = duration = None
+    for entry in entries(lines):
+        if provider == "codex":
+            message = entry.get("payload")
+            if not isinstance(message, dict):
+                continue
+            if entry.get("type") == "event_msg":
+                if message.get("type") == "token_count":
+                    info = message.get("info")
+                    total = info.get("total_token_usage") if isinstance(info, dict) else None
+                    if isinstance(total, dict):
+                        usage["total"] = total
+                elif message.get("type") == "task_complete":
+                    duration = count(message.get("duration_ms"))
+            if entry.get("type") != "response_item" or message.get("role") != "assistant":
+                continue
+        elif provider == "claude":
+            try:
+                stamp = datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (KeyError, AttributeError, ValueError, TypeError, OSError, OverflowError):
+                stamp = None
+            message = entry.get("message")
+            own = isinstance(message, dict) and message.get("role") == "assistant"
+            if own and stamp is not None and before is not None:
+                seconds = (seconds or 0) + max(stamp - before, 0)
+            before = stamp
+            if not own:
+                continue
+            if isinstance(message.get("usage"), dict):
+                usage[message.get("id") or len(usage)] = message["usage"]
+        else:
             continue
-        try:
-            stamp = datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
-        except (KeyError, AttributeError, ValueError, TypeError):
-            stamp = None
-        message = entry.get("message")
-        own = isinstance(message, dict) and message.get("role") == "assistant"
-        if own and stamp and before:
-            seconds += max((stamp - before).total_seconds(), 0)
-        before = stamp or before
-        if not own:
-            continue
-        if message.get("model"):
-            models[message["model"]] += 1
-        if isinstance(message.get("usage"), dict):
-            usage[message.get("id") or len(usage)] = message["usage"]
+        for field, values in (("model", models), ("effort", efforts)):
+            value = message.get(field)
+            if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9._:/@+-]{1,128}", value):
+                values.add(value)
 
     def total(key):
-        return sum(int(item.get(key) or 0) for item in usage.values())
+        counts = [count(item.get(key)) for item in usage.values()]
+        return sum(counts) if counts and None not in counts else None
 
+    tokens = total("input_tokens")
+    cache = total("cached_input_tokens" if provider == "codex" else "cache_read_input_tokens")
+    if provider == "codex":
+        tokens = tokens - cache if tokens is not None and cache is not None and tokens >= cache else None
     return {
-        "model": models.most_common(1)[0][0] if models else "",
-        "input": total("input_tokens"),
+        "model": next(iter(models)) if len(models) == 1 else "",
+        "effort": next(iter(efforts)) if len(efforts) == 1 else "",
+        "input": tokens,
         "output": total("output_tokens"),
-        "cache_read": total("cache_read_input_tokens"),
+        "cache_read": cache,
         "cache_write": total("cache_creation_input_tokens"),
-        "seconds": int(seconds),
+        "seconds": int(seconds) if seconds is not None else None,
+        "duration_ms": duration,
     }
 
 
@@ -292,40 +330,109 @@ def run_place(root):
     return plan, step, label, folder
 
 
-def record_run(data, agent):
-    """Adds the run of a setup agent to the run log of the milestone. A failure never holds the stop."""
-    try:
-        lines = Path(data.get("agent_transcript_path") or "").read_text(encoding="utf-8", errors="replace").splitlines()
-        root = agent_root(data)
-        plan, step, label, folder = run_place(root) if root is not None else ("", "", "", None)
-        path = ROOT / ".agents" / "source" / "agents" / f"{agent}.md"
-        tier = read_meta(read(path), path.name).get("tier") if path.exists() else None
-        try:
-            tier = json.loads(read(folder / "tmp" / ASKED_FILE)).get(agent) or tier
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
-        project = profile_project()
-        profile, table = profile_in_use(project, "claude")
-        effort, source = run_effort(tier, project, os.environ, agent)
+MARKER = re.compile(r"^setup-request=([0-9a-f]{32})\r?$", re.M)
+
+
+def marker(lines, provider):
+    matches = set()
+    for entry in entries(lines):
+        if provider == "codex":
+            message = entry.get("payload")
+            if entry.get("type") == "event_msg" and isinstance(message, dict) and message.get("type") == "user_message":
+                message = {"role": "user", "content": message.get("message")}
+            elif entry.get("type") != "response_item":
+                continue
+        else:
+            message = entry.get("message")
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        parts = [content] if isinstance(content, str) else [item.get("text") for item in content or [] if isinstance(item, dict) and item.get("type") in ("text", "input_text")]
+        for part in parts:
+            if isinstance(part, str):
+                matches.update(MARKER.findall(part))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def save_run(logs, invocation, provider, agent, status, root, usage, tracked=True):
+    plan, step, label, _ = run_place(root) if root is not None else ("", "", "", None)
+    with request_store(logs) as database:
+        found = database.execute("SELECT metadata FROM requests WHERE id = ?", (invocation,)).fetchone()
+        if (found and found[0] is None) or (tracked and not found):
+            return False
+        selected = json.loads(found[0]) if found else {}
+        if found and (selected["provider"], selected["agent"]) != (provider, agent):
+            return False
         row = {
             "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "invocation": invocation,
+            "provider": provider,
             "agent": agent,
             "plan": plan,
             "step": step,
             "run": label,
-            "profile": profile,
-            "tier": tier or "",
-            "asked_model": model_and_effort(bound_tiers(table, agent).get(tier))[0],
-            "effort": effort,
-            "effort_source": source,
-            **run_usage(lines),
+            "status": status,
+            "profile": selected.get("profile"),
+            "binding_profile": selected.get("binding_profile") or None,
+            "tier": selected.get("tier"),
+            "asked_model": selected.get("model") if selected.get("model") != "inherit" else None,
+            "asked_effort": selected.get("effort") or None,
+            "observed_model": usage["model"] or None,
+            "observed_effort": usage["effort"] or None,
+            "effort_source": "transcript" if usage["effort"] else "unknown",
+            **usage,
         }
-        folder = milestone_logs()
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / RUN_LOG, "a", encoding="utf-8", newline="\n") as handle:
+        database.execute("INSERT OR REPLACE INTO requests VALUES (?, NULL)", (invocation,))
+        with open(logs / RUN_LOG, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(row) + "\n")
+        return True
+
+
+def finish(invocation, provider, agent, status="completed", logs=None):
+    if not isinstance(invocation, str) or not INVOCATION.fullmatch(invocation) or provider not in ("kilo", "antigravity") or status not in ("completed", "failed", "incomplete"):
+        return False
+    try:
+        return save_run(logs or milestone_logs(), invocation, provider, agent, status, ROOT, run_usage([], provider))
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+        return False
+
+
+def report_invocation(text, worker):
+    if not worker:
+        found = MARKER.findall(text)
+        return found[0] if len(found) == 1 else None
+    if len(text) > 16384:
+        return None
+    from tools._lib import Fail
+
+    try:
+        reply = json.loads(text, object_pairs_hook=unique)
+    except (Fail, ValueError, RecursionError):
+        return None
+    if not isinstance(reply, dict) or reply.keys() != REPLY_KEYS:
+        return None
+    value = reply["id"]
+    if isinstance(value, str) and INVOCATION.fullmatch(value):
+        return value
+    return None
+
+
+def record_run(data, agent, provider="claude", logs=None):
+    try:
+        try:
+            lines = read(data.get("agent_transcript_path") or "").splitlines()
+        except (OSError, UnicodeError):
+            lines = []
+        worker = agent in ROLES.values()
+        invocation = marker(lines, provider) or report_invocation(final_text(data), worker)
+        tracked = bool(invocation)
+        if not tracked:
+            key = [provider, agent, data.get("session_id"), data.get("agent_id"), data.get("agent_transcript_path")]
+            invocation = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:32] if any(key[3:]) else secrets.token_hex(16)
+        status = "stopped" if worker else "completed"
+        return save_run(logs or milestone_logs(), invocation, provider, agent, status, agent_root(data), run_usage(lines, provider), tracked=tracked)
     except Exception:
-        pass
+        return False
 
 
 def hook(refusal, provider="claude"):
@@ -334,8 +441,8 @@ def hook(refusal, provider="claude"):
     if message:
         print(message, file=sys.stderr)
         return 2
-    if provider == "claude" and data.get("agent_transcript_path") and data.get("agent_type") in agents():
-        record_run(data, data["agent_type"])
+    if refusal is stop_refusal and data.get("agent_type") in agents():
+        record_run(data, data["agent_type"], provider)
     return 0
 
 
@@ -476,7 +583,7 @@ def selftest():
     ]
     checks += 4
     found = run_usage(lines)
-    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 110}:
+    if found != {"model": "small", "input": 20, "output": 8, "cache_read": 14, "cache_write": 4, "seconds": 110, "effort": "", "duration_ms": None}:
         errors.append(f"a run counts each message once, and its seconds leave the time before a tool result out: {found}")
     bound = {"models": {"claude": {"deep": {"model": "large", "effort": "high"}, "light": "small"}}}
     if run_effort("deep", bound, {}) != ("high", "binding"):
@@ -513,6 +620,82 @@ def selftest():
             errors.append("a Codex tool call selects the worktree in its arguments or patch")
         if final_text(data) != "Codex final report":
             errors.append("a Codex response item supplies the final report")
+    from tools.routing import request, route
+
+    with tempfile.TemporaryDirectory() as folder:
+        logs = Path(folder)
+        write(logs / "asked.json", '{"reviewer":"deep"}')
+        project = {"models": {"codex": {"light": "small", "standard": "normal", "deep": "large"}}}
+        selected = route("codex", "fast", "reviewer", project=project, environment={})
+        job = request(selected, logs)
+        other = request({**selected, "model": "other"}, logs)
+        script = logs / "transcript"
+        data = {"agent_transcript_path": str(script), "cwd": folder, "agent_id": "test"}
+        total = {"input_tokens": 15, "cached_input_tokens": 4, "output_tokens": 9}
+        event = {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": total}}}
+        user = {"type": "response_item", "payload": {"role": "user", "content": [{"type": "input_text", "text": "task\n" + job["marker"]}]}}
+        assistant = {"type": "response_item", "payload": {"role": "assistant", "model": "actual", "content": other["marker"]}}
+        write(script, "\n".join(json.dumps(item) for item in [user, event, event, assistant, {"type": "event_msg", "payload": {"type": "task_complete", "duration_ms": 600}}]))
+        checks += 9
+        if record_run(data, "researcher", "codex", logs):
+            errors.append("a request must match the agent")
+        if not record_run(data, "reviewer", "codex", logs) or record_run(data, "reviewer", "codex", logs):
+            errors.append("a Codex stop logs once")
+        claude = request(route("claude", "fast", "reviewer", project={}, environment={}), logs)
+        write(script, json.dumps({"message": {"role": "user", "content": claude["marker"]}}) + "\n" + json.dumps({"message": turn}))
+        if not record_run(data, "reviewer", "claude", logs):
+            errors.append("a Claude stop logs a separate invocation")
+        if not record_run({"cwd": folder, "agent_id": "missing"}, "reviewer", "codex", logs):
+            errors.append("an absent transcript still records a stop")
+        from tools.providers.kilo import LOCAL_MODEL
+
+        pinned = {"models": {"kilo": dict.fromkeys(("light", "standard", "deep"), LOCAL_MODEL)}}
+        local = request(route("kilo", "local", "reviewer", project=pinned, environment={}), logs)
+        if finish(local["invocation"], "antigravity", "reviewer", logs=logs):
+            errors.append("a request must match the provider")
+        if not finish(local["invocation"], "kilo", "reviewer", "failed", logs) or finish(local["invocation"], "kilo", "reviewer", logs=logs):
+            errors.append("a local completion logs once")
+        rows = [json.loads(line) for line in read(logs / RUN_LOG).splitlines()]
+        if len(rows) != 4 or [rows[0][key] for key in ("asked_model", "observed_model", "asked_effort", "observed_effort", "input", "cache_read", "output", "duration_ms")] != ["small", "actual", "low", None, 11, 4, 9, 600]:
+            errors.append("Codex keeps requests separate from observations and counts each cumulative total once")
+        elif rows[1]["asked_model"] is not None or rows[1]["observed_model"] != "small" or rows[1]["provider"] != "claude":
+            errors.append("inheritance does not identify a requested model")
+        elif rows[2]["tier"] or rows[2]["input"] is not None or rows[3]["status"] != "failed" or rows[3]["observed_model"]:
+            errors.append("missing metrics and old tier files must not supply a measurement")
+        if not temporary_only({"tools": ["read", "grep"], "edit_allow": []}) or temporary_only({"tools": ["read", "write"], "edit_allow": []}):
+            errors.append("a read-only worker can finish on a dirty worktree, a writer cannot")
+        from concurrent.futures import ThreadPoolExecutor
+
+        checks += 1
+        completed = [request(selected, logs) for _ in range(8)]
+        def stop_job(item):
+            script = logs / item["invocation"]
+            write(script, json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": item["marker"]}}))
+            return record_run({**data, "agent_transcript_path": str(script)}, "reviewer", "codex", logs)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            outcomes = list(pool.map(stop_job, completed))
+        ids = [json.loads(line)["invocation"] for line in read(logs / RUN_LOG).splitlines()[4:]]
+        if not all(outcomes) or sorted(ids) != sorted(item["invocation"] for item in completed):
+            errors.append("concurrent stops retain each invocation")
+        checks += 6
+        worker = request({**selected, "agent": "setup-explorer"}, logs)
+        reply = {"id": worker["invocation"], "status": "blocked", "summary": "no context", "findings": []}
+        stopped = {"cwd": folder, "agent_id": "native", "last_assistant_message": json.dumps(reply)}
+        if record_run(stopped, "review-worker", "codex", logs) or record_run(stopped, "setup-explorer", "claude", logs):
+            errors.append("a final reply must match the provider and role")
+        if not record_run(stopped, "setup-explorer", "codex", logs) or record_run(stopped, "setup-explorer", "codex", logs):
+            errors.append("a worker id in the final reply matches a request once without a transcript")
+        row = json.loads(read(logs / RUN_LOG).splitlines()[-1])
+        if row["invocation"] != reply["id"] or row["status"] != "stopped" or row["observed_model"] or row["input"] is not None:
+            errors.append("a worker stop without a transcript records no usage or validation")
+        if report_invocation(json.dumps({"id": reply["id"]}), True) or report_invocation(worker["marker"], True):
+            errors.append("a worker reply must have the complete JSON shape")
+        report = {"cwd": folder, "agent_id": "full", "last_assistant_message": "done\n" + other["marker"]}
+        if not record_run(report, "reviewer", "codex", logs) or json.loads(read(logs / RUN_LOG).splitlines()[-1])["invocation"] != other["invocation"]:
+            errors.append("a full report matches its standalone marker when no transcript exists")
+        if report_invocation("prefix " + other["marker"], False) or report_invocation(other["marker"] + "\n" + worker["marker"], False):
+            errors.append("an embedded or ambiguous marker cannot identify a request")
     if errors:
         fail("agent_report selftest failed:\n" + "\n".join(errors))
     print(f"agent_report selftest passed: {checks} checks")
@@ -522,9 +705,18 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    if args[:1] == ["finish"]:
+        parser = argparse.ArgumentParser(prog="python -m tools.agent_report finish")
+        parser.add_argument("invocation")
+        parser.add_argument("--provider", choices=("antigravity", "kilo"), required=True)
+        parser.add_argument("--agent", required=True)
+        parser.add_argument("--status", choices=("completed", "failed", "incomplete"), default="completed")
+        if not finish(**vars(parser.parse_args(args[1:]))):
+            print("No matching open request or telemetry unavailable", file=sys.stderr)
+        return 0
     provider = "claude"
-    if args[-2:] == ["--provider", "codex"]:
-        args, provider = args[:-2], "codex"
+    if args[-2:] in (["--provider", "codex"], ["--provider", "claude"]):
+        args, provider = args[:-2], args[-1]
     if args == ["background"]:
         return hook(background_refusal, provider)
     if args == ["stop"]:

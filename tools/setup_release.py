@@ -206,7 +206,10 @@ def check(path, previous):
         if name.startswith(("tools/setup_release", ".github/", "tools/distribution/")) or "/skills/setup-apply/" in name or "/skills/setup-release/" in name:
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
-    for name in ("provider", "setup", "setup_update", "setup_finding", "setup_release"):
+    for name in (
+        "provider", "setup", "setup_update", "setup_finding", "setup_release",
+        "progress", "agent_report", "routing", "benchmark", "local_status", "workers",
+    ):
         tool(ROOT, name, "selftest")
     install(files, path, None)
     if not previous:

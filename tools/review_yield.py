@@ -132,21 +132,31 @@ def model_report(runs, found):
     implementor run of it. `found` maps a plan id and a run label to the problem rows and the reviewed steps."""
 
     def key(row):
-        return (row.get("run") or "-", row.get("profile") or "-", row.get("model") or "?", row.get("effort") or "?")
+        profile = row.get("profile") or "-"
+        if row.get("binding_profile"):
+            profile += "/" + row["binding_profile"]
+        return (row.get("provider") or "claude", row.get("run") or "-", profile, row.get("model") or "?", row.get("effort") or "?")
 
     def group_of(row):
-        return (*key(row)[:2], row["agent"], *key(row)[2:])
+        return (*key(row)[:3], row["agent"], *key(row)[3:])
 
-    lines = ["| Run | Profile | Agent | Model | Effort | Runs | Tokens in | Tokens out | Cache read | Model minutes |", "|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Provider | Run | Profile | Agent | Model | Effort | Runs | Tokens in | Tokens out | Cache read | Model minutes |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for group in sorted({group_of(row) for row in runs}):
         own = [row for row in runs if group_of(row) == group]
-        total = lambda name: sum(int(row.get(name) or 0) for row in own)
-        lines.append(f"| {' | '.join(group)} | {len(own)} | {total('input') + total('cache_write')} | {total('output')} | {total('cache_read')} | {total('seconds') // 60} |")
+        def total(name):
+            if any(row.get(name) is None for row in own):
+                return "?"
+            value = sum(row[name] for row in own)
+            if name == "input":
+                value += sum(row.get("cache_write") or 0 for row in own)
+            return value // 60 if name == "seconds" else value
+
+        lines.append(f"| {' | '.join(group)} | {len(own)} | {total('input')} | {total('output')} | {total('cache_read')} | {total('seconds')} |")
     owner = {}
     for row in runs:
         if row["agent"] == "implementor" and row.get("plan") and row.get("step"):
             owner.setdefault((row["plan"], row.get("run") or "", row["step"].removesuffix("-fix")), key(row))
-    lines += ["", "| Run | Profile | Implementor model | Effort | Steps | Review rounds | Important | Nit | " + " | ".join(CAUSES) + " |", "|---|---|---|---|---|---|---|---|" + "---|" * len(CAUSES)]
+    lines += ["", "| Provider | Run | Profile | Implementor model | Effort | Steps | Review rounds | Important | Nit | " + " | ".join(CAUSES) + " |", "|---|---|---|---|---|---|---|---|---|" + "---|" * len(CAUSES)]
     for group in sorted(set(owner.values())):
         own = [place for place, value in owner.items() if value == group]
         rows = [row for plan, label, step in own for row in found.get((plan, label), ([], []))[0] if row["Step"] == step]
@@ -176,7 +186,7 @@ def selftest():
     cases = [
         ("a line without JSON is left out", len(runs) == 4),
         ("the runs of one label, profile, agent, model and effort add up", "| small | small | implementor | small | xhigh | 1 | 12 | 5 | 7 | 2 |" in text),
-        ("a run without a label and an effort shows the marks", "| - | large | implementor | large | ? | 1 | 20 | 9 | 0 | 1 |" in text),
+        ("a run without a label and an effort shows the marks", "| - | large | implementor | large | ? | 1 | 20 | 9 | ? | 1 |" in text),
         ("a step counts for its first implementor run, with the rounds and the causes of its run", "| small | small | small | xhigh | 1 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |" in text),
         ("a later run of the same step on another effort counts no step", "| small | small | small | medium | 1 |" not in text.split("\n\n")[1]),
         ("the same step of another run counts for that run", "| - | large | large | ? | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |" in text),

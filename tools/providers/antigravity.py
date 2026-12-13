@@ -25,10 +25,12 @@ ADAPTER = "python -m tools.antigravity_hook"
 
 def agent_file(agent, models):
     names = [name for tool in agent["tools"] for name in TOOLS[tool]]
+    if not (agent["tools"] == ["read"] and agent.get("bash_allow") == [] and agent.get("edit_allow") == []):
+        names.append("send_message")
     meta = {
         "name": agent["name"],
         "description": agent["description"],
-        "tools": [*dict.fromkeys(names), "send_message"],
+        "tools": list(dict.fromkeys(names)),
         "model": models.get(agent["tier"], "inherit"),
         "mainAgent": False,
         "subagent": True,
