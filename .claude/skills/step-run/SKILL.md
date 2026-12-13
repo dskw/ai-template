@@ -10,8 +10,8 @@ Change the directory to the worktree of the plan right before each agent start, 
 ## Procedure
 1. Run `python -m tools.progress status` in the worktree of the plan. Take the step that it prints. Follow any `resume:` guidance first. Reconcile local changes, commits, verification, evidence, approval and open review rows. Resume the first unfinished operation. Never replay a completed write or reuse a chat answer.
 2. Run `python -m tools.step_close start <step>` before the first write to a source or test file. The pre-commit check rejects code of a step that has not started.
-3. Read the step row in `plan.md`. For independent questions across files, run `worker-batch` for exploration or test gaps before implementation. The implementor reads the design sections and the dependency rows of the step itself.
-4. Start the `implementor` agent with the worktree, the plan folder, the step id and the task. Start it on the tier that the step start printed: the tier `light`, the tier `standard` or the tier `deep`. Use the current provider and tier in the routing request of `tools/PROVIDER.md`. Pass a validated batch reference as optional evidence. It implements the step, runs the verification and the tests whose files it changes, and commits.
+3. Read the step row in `plan.md`. For a research step, follow Research step below. Otherwise run `python -m tools.context prepare --role implementor --step <step>`. Use the index to select independent questions for `worker-batch`. The implementor reads the design sections and dependency rows itself.
+4. Follow Routing in `tools/PROVIDER.md` for the `implementor` with the printed tier as the minimum. Omit `--task` on the tier `light`. Use `--task implementation` on the tier `standard` or the tier `deep`. Use `--task architecture` for structural decisions. Start a fresh agent with the worktree, plan folder, step id and goal under D2500. Pass a validated batch reference as optional evidence. Never forward the index. The agent implements the step, runs its verification and the tests whose files it changes, and commits.
 5. Read its report. Answer each open question with the user when the report names one.
 6. Run `review-step` with the notes of the report.
 7. Start the `implementor` agent with the problem ids for the fixes, on the tier `standard` when each problem of the round is a `Nit`. It commits each fix and answers each problem with `python -m tools.step_close answer-problem`, a fix with `--fixed-by HEAD`. A new answer to a re-raised problem takes `--replace`.
@@ -26,7 +26,7 @@ Change the directory to the worktree of the plan right before each agent start, 
 4. The hooks judge a write of an agent against the root of its path. When the hook input names no agent, the directory of the session stays the root. Parallel plans then need one session per worktree.
 
 ## Research step
-A step with the verification `COMMAND research_check passes` is a research step. Check existing research and evidence before resuming it. Run `python -m tools.step_close start <step>`, then the skill `research-run` with its section Research step of a plan. No implementor agent runs, and the step changes no source file and no test file. Then continue at step 9 of the procedure.
+A step with the verification `COMMAND research_check passes` is a research step. After the step starts, follow Research step of a plan in `research-run`. No implementor agent runs, and the step changes no source file and no test file. Then continue at step 9 of the procedure.
 When the research needs a new step, a different check or an early end, run the skill `plan-replan`. Never block the plan for it.
 
 ## Fix plan step

@@ -102,15 +102,34 @@ Follow `resume:` before any new operation. Use Git, the plan, problem rows and e
 Do not infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round.
 Keep previous conversations, agent logs and worker outputs optional. A provider switch needs no change to the project.
 
+### Task context
+
+For standalone work run `python -m tools.context prepare --role main --goal "GOAL" --base HEAD`.
+After a step starts, run `python -m tools.context prepare --role implementor --step S01` in its worktree. Substitute the current role and step.
+The JSON index cites sources for the task, acceptance, dependencies, rules, memories and role limits. Inspect `omitted` before using its change list.
+Use `--budget BYTES` to adjust the 16384-byte default. Add `--evidence FILE:START-END` for each range you want to check.
+Only send selected evidence to excerpt workers. Keep the index in the current session. Follow all required reading and D2500.
+
 ### Routing
 
 1. Identify the current provider from the session. Use `claude`, `codex`, `antigravity` or `kilo` throughout. Never infer it from installed programs.
-2. Check the available roles, model choices, tool permissions and thread slots in the current client. `python -m tools.routing show --provider NAME` shows policy only.
-3. Before each full agent launch run `python -m tools.routing request --provider NAME --agent ROLE --tier TIER`. Use the tier of the skill or role. The batch tool does this for excerpt workers.
-4. Put the returned `marker` alone on a line of the task. This invocation id links the request to its result. Follow D2500 for everything else. When a transcript is unavailable, ask the full agent to repeat the marker on its own final line. Keep it out of repository records.
-5. Apply the route through the current provider. Never send a task to a different provider. If a binding cannot run, report it and retain the current session.
-6. If `stop_hook` is false, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. A batch merge handles these entries for workers.
-7. For missing or conflicting evidence, have a full specialist check the disputed inputs. On a failed verification revisit the cause before raising the tier. Keep all mandatory gates.
+2. Run `python -m tools.routing capabilities --provider NAME --free-slots N`. Check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` if the client lacks native agents.
+3. Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum. Keep it for routine work. Use the task options below to select a higher minimum when needed.
+4. Before each full agent launch use `request` in place of `show` with the same options. Resolve any `blocked` condition first. The batch tool handles excerpt requests.
+5. Put the returned `marker` alone on a line of the task. This invocation id links the request to its result. Follow D2500 for everything else. When a transcript is unavailable, ask the full agent to repeat the marker on its own final line. Keep it out of repository records.
+6. Apply the route through the current provider. Never send a task to a different provider. If a binding cannot run, report it and retain the current session.
+7. For Kilo and Antigravity, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. The batch tool handles these entries for workers.
+
+| Situation | Option or action |
+|---|---|
+| A deterministic check suffices | Run the tool directly. |
+| Independent evidence questions | Use `worker-batch` on light. For a lookup use `--task lookup`. |
+| Bounded implementation | Use `--task implementation` for a standard minimum. |
+| Structural decision or a high-risk review | Use `--task architecture` or `--task review` for a deep minimum. |
+| Required security review | Use `--task security` with a separate full reviewer. |
+| Failed verification, conflicting evidence or scope growth | Investigate the cause. Repeat `--escalate` with each applicable value from `failed-verification`, `conflicting-evidence` and `expanded-scope`. |
+| Missing prerequisite | Use `--escalate missing-evidence`. Obtain the input before a new request. |
+| Unresolved result at the highest tier | Narrow the question or ask the user. Keep all mandatory gates. |
 
 Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default for the current client.
 Keep both variables out of shared configuration. Execution profiles control dispatch. Model profiles in the project control model bindings.
@@ -142,10 +161,10 @@ Use the native planner when available. Do not duplicate its planning step throug
 For the optional Strata setup, define the OpenAI-compatible provider `local-llamacpp` with model key `strata` in the user's Kilo configuration.
 Use `http://127.0.0.1:8080/v1` for its base URL. Bind all three Kilo tiers to `local-llamacpp/strata` in the project.
 The generator restricts Kilo to that provider and pins the session, small tasks, automatic memory model and subagents.
-Verify the effective client configuration and the selected Qwen model. The alias alone cannot identify the loaded weights.
+Verify the effective client configuration and the selected Qwen model.
 
-Before using this configuration run `python -m tools.local_status strata` under the signed-in user.
-It checks both configuration files and the service identity at `/v1/status`. An open port alone does not identify Strata.
+Before local work run `python -m tools.local_status strata --expect-model NAME` under the signed-in user. Use the exact server model name from the installation.
+The check verifies configuration, role pins, service identity, loaded model and context limits. The alias alone cannot verify the weights.
 If the check fails, stop local tasks. Never start, stop or switch services or fall back to another provider.
 For difficult tasks, narrow the scope, inspect more evidence or repeat an independent check with the same model.
 
@@ -157,7 +176,7 @@ Normal progress and routing commands make no network request.
 
 When a hook supplies the role, the pre-tool timing hook refuses every tool for `setup-explorer` and `review-worker`.
 When role identity is absent, use native permissions and the no-tools role instructions. If the client cannot enforce the boundary, process excerpts sequentially in session.
-The session gives workers only scoped evidence. It validates citations against the checkout and discards stale batches.
+Use the `worker-batch` skill for mixed jobs. Dispatch only the current wave. The tool checks the provider, source revision, citations and retry limit.
 The `worker_outcomes` table in the ignored `agent-requests.sqlite3` holds the latest validation result per invocation.
 The lifecycle status in `agent-runs.jsonl` cannot establish correctness. Missing or invalid replies can still receive a corrected merge.
 
