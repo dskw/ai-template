@@ -12,14 +12,16 @@ from pathlib import Path
 from tools._lib import ROOT, Fail, fail, main, milestone_logs, read, read_table, write
 from tools.agent_report import RUN_LOG, claude_total, run_usage
 from tools.provider import PROVIDERS
-from tools.routing import PROFILES, unique
+from tools.routing import LIMITS, PROFILES, unique
 
 USAGE = ("usage: python -m tools.benchmark report [PATH] | observe FILE [--thread ID] | cases | "
          "template CHECKOUT PROVIDER PROFILE [STRATEGY] [--billing metered|subscription] [--goal GOAL] | "
-         "validate FILE | compare A B | gate A B | recommend A B | selftest")
+         "validate FILE | compare A B | gate A B | recommend A B | project A B [A2 B2 ...] | selftest")
 RESOURCES = ("elapsed_ms", "tokens", "premium_tokens", "cost_usd")
 MEASURES = ("retries", "escaped_defects", *RESOURCES, "quota_units")
 SETTINGS = ("profile", "model", "strategy")
+PROJECT_SETTINGS = ("model", "workers", "strategy")
+PROJECT_CONTROLS = ("provider", "profile", "billing", "controls", "effort")
 BILLING = ("metered", "subscription")
 PRIMARY = {
     "speed": ("elapsed_ms",),
@@ -168,9 +170,11 @@ def template(checkout, provider, profile, strategy=None, billing="metered", goal
             for task in catalog()]
 
 
-def trials(path, strict=False):
+def trials(path, strict=False, project=False):
+    strict = strict or project
     tasks, targets = {}, set()
-    expected = catalog() if strict else None
+    expected = catalog() if strict and not project else None
+    fields = ("provider", "profile", "billing", "goal", "model", "strategy", "controls", "effort", "run", "workers")
     for number, row in rows(path, trial=True):
         task, checkout, provider, profile = (label(row.get(key)) for key in ("task", "checkout", "provider", "profile"))
         if not all((task, checkout, provider, profile)) or task in tasks:
@@ -192,7 +196,7 @@ def trials(path, strict=False):
         identity = (provider, profile, billing, goal)
         if strict:
             target(checkout, provider, profile)
-            if task not in expected:
+            if expected is not None and task not in expected:
                 fail(f"{path}:{number}: unknown task")
             model, strategy, controls = (label(row.get(key)) for key in ("model", "strategy", "controls"))
             if any(not value or value.lower() in ("inherit", "unknown") for value in (model, strategy, controls)):
@@ -201,15 +205,28 @@ def trials(path, strict=False):
                 if not re.fullmatch(r"(?:qwen/)?qwen[0-9][a-z0-9._+-]*", model, re.I) or not valid(row.get("workers")) or row["workers"] != 1:
                     fail(f"{path}:{number}: local trials require one worker and the observed Qwen model")
             identity += (model, strategy, controls)
+            if project:
+                if goal is not None or row.keys() - {*fields, *MEASURES, "task", "checkout", "passed", "verified"}:
+                    fail(f"{path}:{number}: use the project trial fields without a goal")
+                effort, run = label(row.get("effort")), label(row.get("run"))
+                if any(not value or value.lower() in ("inherit", "unknown") for value in (effort, run)):
+                    fail(f"{path}:{number}: expected observed effort and a run label")
+                workers = row.get("workers")
+                limit = 1 if profile == "economy" else LIMITS[provider]
+                if not valid(workers) or not 1 <= workers <= limit:
+                    fail(f"{path}:{number}: expected 1 to {limit} concurrent workers")
+                if not row["elapsed_ms"] or row.get("tokens") == 0:
+                    fail(f"{path}:{number}: elapsed_ms and measured tokens must be positive")
+                identity += (effort, run, workers)
         tasks[task] = row
         targets.add(identity)
     if len(targets) != 1:
         fail(f"{path}: expected one consistent trial configuration")
-    if strict and expected.keys() != tasks.keys():
+    if expected is not None and expected.keys() != tasks.keys():
         fail(f"{path}: missing tasks {', '.join(sorted(expected.keys() - tasks.keys()))}")
     group = list(tasks.values())
     summary = {
-        **dict(zip(("provider", "profile", "billing", "goal", "model", "strategy", "controls"), targets.pop())),
+        **dict(zip(fields, targets.pop())),
         "tasks": len(tasks),
         "pass_rate": sum(row["passed"] for row in group) / len(tasks),
         **{key: measure(group, key) for key in MEASURES},
@@ -238,9 +255,9 @@ def delta(a, b):
     return b - a
 
 
-def compare(first, second, strict=False):
-    tasks, left = trials(first, strict)
-    other, right = trials(second, strict)
+def compare(first, second, strict=False, project=False):
+    tasks, left = trials(first, strict, project)
+    other, right = trials(second, strict, project)
     if tasks.keys() != other.keys() or any(row["checkout"] != other[task]["checkout"] for task, row in tasks.items()):
         fail("The trials need the same tasks and the same checkout for each task")
     pairs = {}
@@ -255,14 +272,16 @@ def compare(first, second, strict=False):
     totals = {key: None if left[key]["missing"] or right[key]["missing"] else delta(left[key]["sum"], right[key]["sum"])
               for key in MEASURES}
     result = {"A": left, "B": right, "pairs": pairs, "delta": totals}
-    if strict:
-        if any(left[key] != right[key] for key in ("provider", "controls", "billing", "goal")):
-            fail("Match provider, controls, billing and goal for a tuning decision")
+    if strict or project:
+        controls = PROJECT_CONTROLS if project else ("provider", "controls", "billing", "goal")
+        if any(left[key] != right[key] for key in controls):
+            fail(f"Match {', '.join(controls)} for a tuning decision")
         if "local" in (left["profile"], right["profile"]) and (left["profile"], left["model"]) != (right["profile"], right["model"]):
             fail("Keep both local trials on the same Kilo profile and Qwen model")
-        changed = [key for key in SETTINGS if left[key] != right[key]]
+        settings = PROJECT_SETTINGS if project else SETTINGS
+        changed = [key for key in settings if left[key] != right[key]]
         if len(changed) != 1:
-            fail("Change exactly one of profile, model or strategy")
+            fail(f"Change exactly one of {', '.join(settings)}")
         blocked = []
         for name, summary in (("A", left), ("B", right)):
             if summary["missing"]:
@@ -273,6 +292,18 @@ def compare(first, second, strict=False):
                 blocked.append(f"{name} failed tasks")
             if summary["defects"]:
                 blocked.append(f"{name} escaped defects")
+        if project:
+            if any(pair["delta"]["retries"] > 0 for pair in pairs.values()):
+                blocked.append("more retries on a task")
+            if right["billing"] == "metered" and totals["cost_usd"] is not None and totals["cost_usd"] > 0:
+                blocked.append("increased cost_usd")
+            faster = sum(pair["delta"]["elapsed_ms"] < 0 for pair in pairs.values())
+            if totals["elapsed_ms"] >= 0 or faster * 2 <= len(pairs):
+                blocked.append("need lower total time and a majority of faster tasks")
+            tradeoffs = [key for key in ("tokens", "premium_tokens", "cost_usd", "quota_units")
+                         if totals[key] is not None and totals[key] > 0]
+            result.update(setting=changed[0], faster=faster, tradeoffs=tradeoffs, blocked=blocked)
+            return result
         default = "balanced"
         allowed = ()
         if right["billing"] == "subscription":
@@ -295,6 +326,39 @@ def recommend(result):
     key = result["setting"]
     note = " Check increased " + ", ".join(result["tradeoffs"]) + " and subscription limits." if result["tradeoffs"] else ""
     return f"Repeat the pair independently before considering {key} {result['B'][key]} for {result['B']['provider']}." + note
+
+
+def project_report(paths):
+    if len(paths) < 2 or len(paths) % 2:
+        fail(USAGE)
+    rounds, runs, blocked = [], set(), []
+    reference = None
+    for first, second in zip(paths[::2], paths[1::2], strict=True):
+        result = compare(first, second, project=True)
+        rounds.append(result)
+        tasks = {task: pair["checkout"] for task, pair in result["pairs"].items()}
+        settings = tuple(result[side][key] for side in ("A", "B") for key in (*PROJECT_CONTROLS, *PROJECT_SETTINGS))
+        if reference is not None and reference != (tasks, settings):
+            fail("Repeat the same tasks, checkouts, controls and settings in A and B order")
+        reference = tasks, settings
+        for side in ("A", "B"):
+            run = result[side]["run"]
+            if run in runs:
+                fail("Use a fresh run label for each trial")
+            runs.add(run)
+        blocked.extend(f"pair {len(rounds)}: {reason}" for reason in result["blocked"])
+    count = rounds[0]["A"]["tasks"]
+    pilot = len(rounds) < 2 or count < 5
+    if pilot:
+        blocked.insert(0, "need at least five tasks and two independent pairs")
+    key = rounds[0]["setting"]
+    candidate = rounds[0]["B"]
+    advice = "Keep the baseline. Resolve the blockers before tuning."
+    if not blocked:
+        advice = (f"Consider {key} {candidate[key]} for these {candidate['provider']} tasks only. "
+                  "Review individual results and usage limits with the user before any change.")
+    return {"evidence": "pilot" if pilot else "repeated", "tasks": count, "setting": key, "blocked": blocked,
+            "recommendation": advice, "rounds": rounds}
 
 
 def selftest():
@@ -469,6 +533,51 @@ def selftest():
         save(second, [dict(row, strategy="new", quota_units=0.2) for row in sub])
         status, advice = command("gate", first, second)
         cases["measured quota increase"] = status == 1 and advice["delta"]["quota_units"] == 3.0
+        repeat_a, repeat_b = Path(folder) / "repeat-a", Path(folder) / "repeat-b"
+        project = [dict(row, task=f"case-{index}", run="a", effort="medium", workers=1)
+                   for index, row in enumerate(sub[:5])]
+        candidate = [dict(row, model="candidate", run="b", elapsed_ms=40) for row in project]
+        save(first, project[:3])
+        save(second, [dict(row, escaped_defects=None) for row in candidate[:3]])
+        status, pilot = command("project", first, second)
+        cases["project pilot"] = (status == 0 and pilot["evidence"] == "pilot" and pilot["recommendation"].startswith("Keep")
+                                  and pilot["rounds"][0]["delta"]["elapsed_ms"] == -30
+                                  and pilot["rounds"][0]["delta"]["escaped_defects"] is None)
+        save(first, project)
+        save(second, reversed(candidate))
+        save(repeat_a, [dict(row, run="a2", elapsed_ms=51) for row in project])
+        repeat = [dict(row, run="b2", elapsed_ms=41) for row in candidate]
+        save(repeat_b, repeat)
+        paths = (first, second, repeat_a, repeat_b)
+        advice = command("project", *paths)[1]
+        cases["project repeats"] = (advice["evidence"] == "repeated" and not advice["blocked"]
+                                    and advice["recommendation"].startswith("Consider model candidate"))
+        cases["project repeated files"] = rejected(project_report, [first, second, first, second])
+        cases["project missing side"] = rejected(project_report, paths[:-1])
+        cases["project single pair"] = command("project", first, second)[1]["recommendation"].startswith("Keep")
+        for key, value in (("verified", False), ("passed", False), ("escaped_defects", None), ("escaped_defects", 1),
+                           ("tokens", None), ("elapsed_ms", 100), ("retries", 2)):
+            save(repeat_b, [dict(repeat[0], **{key: value}), *repeat[1:]])
+            advice = command("project", *paths)[1]
+            cases[f"project blocker {key} {value}"] = advice["blocked"] and advice["recommendation"].startswith("Keep")
+        save(repeat_b, [repeat[0], repeat[1], *(dict(row, elapsed_ms=52) for row in repeat[2:])])
+        cases["project majority"] = command("project", *paths)[1]["recommendation"].startswith("Keep")
+        for key, value in (("checkout", "abc"), ("checkout", "e" * 40), ("workers", True), ("workers", 4), ("workers", 2),
+                           ("provider", "claude"), ("profile", "fast"), ("effort", "high"), ("run", "a2"), ("tokens", 0),
+                           ("controls", "other"), ("strategy", "other"), ("model", "different"), ("extra", True)):
+            save(repeat_b, [dict(row, **{key: value}) for row in repeat])
+            cases[f"project mismatch {key} {value}"] = rejected(project_report, paths)
+        for key, value in (("workers", 2), ("strategy", "independent")):
+            save(second, [dict(row, run="b", **{key: value}) for row in project])
+            cases[f"project axis {key}"] = command("project", first, second)[1]["setting"] == key
+        save(second, candidate)
+        save(repeat_a, [dict(row, run="a2", checkout="e" * 40) for row in project])
+        save(repeat_b, [dict(row, checkout="e" * 40) for row in repeat])
+        cases["project changed repeat inputs"] = rejected(project_report, paths)
+        save(first, [dict(row, billing="metered", cost_usd=1, premium_tokens=10) for row in project])
+        save(second, [dict(row, billing="metered", cost_usd=2, premium_tokens=10, tokens=110) for row in candidate])
+        pair = command("project", first, second)[1]["rounds"][0]
+        cases["project metered increase"] = pair["blocked"] == ["increased cost_usd"] and "tokens" in pair["tradeoffs"]
     errors = [name for name, result in cases.items() if not result]
     if errors:
         fail(f"benchmark selftest failed: {', '.join(errors)}")
@@ -503,6 +612,8 @@ def run(args):
     elif len(args) == 2 and args[0] == "validate":
         _, result = trials(Path(args[1]), strict=True)
         status = int(bool(result["missing"] or result["unverified"]))
+    elif args[:1] == ["project"]:
+        result = project_report(list(map(Path, args[1:])))
     elif len(args) == 3 and args[0] in ("compare", "gate", "recommend"):
         result = compare(Path(args[1]), Path(args[2]), strict=args[0] != "compare")
         if args[0] == "recommend":

@@ -19,6 +19,66 @@ The command prints counters without storing the events. The stop hook also reads
 - `account/rateLimits/updated` describes account windows. Other sessions can affect them. Never convert window percentages to task charges or quota usage.
 - `usage_source` and `rate_limits_source` identify observations independently. Missing observations stay `null`.
 
+## Historical project tasks
+
+Use `project` for local tasks from one project. Use the separate 30 setup cases below to compare setup procedures.
+The evaluator selects the tasks before either trial. Keep the case list, expected results and trial files outside each session.
+
+```mermaid
+flowchart TD
+    select[Select independent tasks from local history] --> pin[Pin inputs before each solution]
+    pin --> measure[Run A and B on identical inputs]
+    measure --> check[Score both results and check for escaped defects]
+    check --> repeat{At least five tasks and two independent pairs?}
+    repeat -->|no| pilot[Keep the baseline and report a pilot]
+    repeat -->|yes| clean{Every pair passes quality and time checks?}
+    clean -->|no| keep[Keep the baseline]
+    clean -->|yes| consider[Review the evidence with the user]
+```
+
+1. Select a task type and a fixed period. Take consecutive independent cases that represent that work. Include difficult cases and failures.
+2. Read archived plans and local Git history as the evaluator. Record a neutral task ID and the original request for each case.
+3. Use `git rev-parse SOLUTION^1` for a single solution commit. For multiple commits, select the parent of the first change.
+4. Check that the input lacks the answer. For review tasks, include the original diff before the review or fix.
+5. Prepare identical excerpts with `git show BEFORE:PATH` or export a disposable tree with `git archive --output=case.tar BEFORE`.
+6. Exclude Git history, later reports, acceptance answers, hidden tests and credentials. Give each fresh session only its request and inputs.
+7. Fix the grading criteria and follow-up checks in advance. Use one `controls` label for this case list and the controls in Trial fields.
+8. Alternate the order of A and B between tasks. Keep the same side as A in each report. Repeat with fresh sessions in reverse order.
+9. Score each result independently of its configuration. Include mandatory checks, retries and verification in task time. Keep every failure in the report.
+10. Run the same separate follow-up checks for both sides. Count missed defects against the hidden cases or independent review. Use `null` without follow-up.
+
+Run `python -m tools.review_yield` in the project for archived review counts, fixed Important problems by round and later bug counts.
+Use `python -m tools.review_yield models` to inspect available run labels, model usage and problem causes.
+Use these counts to select a question for a trial. Differences in task difficulty and missing records can affect them.
+Never attribute later bugs to one review strategy from these totals. Preserve all mandatory reviews and security checks.
+
+### Project records
+
+Write one JSONL row per task per file. Follow Trial fields below with these additions. This example shows one subscription observation.
+
+```json
+{"task":"case-1","checkout":"0123456789abcdef0123456789abcdef01234567","provider":"codex","profile":"balanced","billing":"subscription","model":"model-a","effort":"medium","workers":1,"strategy":"standard","controls":"history-v1","run":"pilot-A","passed":true,"verified":true,"retries":0,"elapsed_ms":12500,"tokens":3100,"escaped_defects":null}
+```
+
+- Give each file a unique `run` label. Use a single configuration per file. Keep the same case IDs and starting commits across all files.
+- Hold provider, profile, billing, controls and observed `effort` constant. Omit `goal`. Change one of `model`, `workers` or review `strategy` between A and B.
+- Record peak concurrent workers within the routing limit. Use 1 for sequential work. Keep the same local model for local trials.
+- Record positive time and measured token counts. Leave unknown token counts at `null`. Subscription cost, premium tokens and quota remain optional.
+- Set `verified` for completed initial checks. Score their outcome under `passed`. Record follow-up results separately under `escaped_defects`.
+
+```powershell
+python -m tools.benchmark project A.jsonl B.jsonl
+python -m tools.benchmark project A.jsonl B.jsonl A2.jsonl B2.jsonl
+```
+
+The command returns zero for a valid report, including a pilot. Inspect `blocked`, `recommendation` and the task deltas in each round.
+Treat a trial as a pilot until you have at least five tasks and two independent pairs. These counts give no statistical guarantee.
+Each pair must pass all checks on both sides with complete measurements and zero escaped defects.
+The candidate must avoid additional retries on every task and higher total metered cost.
+It must reduce total time and finish faster on a majority of tasks in each pair.
+Review outliers, token and quota increases, and measurement noise before a decision. A label cannot prove independence or prevent answer disclosure.
+Apply any approved change separately. The command never changes settings.
+
 ## Trial procedure
 
 1. Run `python -m tools.benchmark cases` to read the 30 prompts and evaluator checks from the task table.
