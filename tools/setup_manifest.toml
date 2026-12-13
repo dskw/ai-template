@@ -11,7 +11,7 @@ project = [
     "docs/ARCHITECTURE.md", "docs/PROJECT_RULES.md", "docs/IDEAS.md",
     "docs/LICENSES.md", "docs/MEMORY.md",
     "docs/design/", "docs/memories/", "docs/milestones/", "docs/plans/",
-    "docs/research/", "docs/wiki/",
+    "docs/research/", "docs/reviews/.gitkeep", "docs/wiki/",
 ]
 
 mixed = [

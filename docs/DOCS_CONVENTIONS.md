@@ -67,6 +67,9 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/design/PROJECT.md                        (product, platforms and stack)
 /docs/research/[ID]-[NAME].md                  (one research file per question, input only, ID in D2000)
 /docs/research/tmp/                            (experiments of a research outside a plan, ignored by git)
+/docs/reviews/[REPORT].html                    (recurring report with a stable name)
+/docs/reviews/[YYYYMMDD-HHMM]-[TITLE].html     (one-off report in local time)
+/docs/reviews/[REPORT]/                        (optional data folder with the same name as the page without .html)
 /docs/milestones/PROGRESS.md                   (one row per milestone, generated)
 /docs/milestones/M[NNN]-[NAME].md              (one milestone)
 /docs/milestones/archive/                      (closed milestones)
@@ -546,6 +549,9 @@ flowchart TD
 | D1305 | `python -m tools.milestone_close migrate <new id>` closes the old milestone and opens the committed draft. |
 | D1306 | A migrated feature keeps nothing from its old plans. The new milestone tracks it from the state `open`. |
 | D1307 | After a close, `milestone-close` offers the first draft. Before the draft opens, check it against the closed milestone and run a document review of the changes. |
+| D1308 | Both close commands save the milestone measurements before the temporary logs disappear. The archive commit includes the report and its data. |
+| D1309 | Keep one HTML page per report in `docs/reviews/`. Give a recurring report a stable name. Name a one-off report `YYYYMMDD-HHMM-Title.html`. |
+| D1310 | Put separate data files in a sibling folder with the page name minus `.html`. Omit that folder when the page needs no separate data. |
 
 ## Gates
 A gate runs its checks itself. A gate failure names the missing item.
@@ -812,6 +818,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 |---|---|
 | `local_status` | Checks local model identity or broker availability on request. |
 | `benchmark` | Reports agent measurements and compares matched trials. |
+| `reports` | Builds the recurring milestone report and one-off pages. See `tools/REPORTS.md`. |
 | `routing` | Selects workers within the current provider and records each request. |
 | `workers` | Prepares bounded excerpts and checks worker reports. |
 | `setup_finding` | Prepares a private draft and submits approved public evidence. |

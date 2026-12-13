@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@@TITLE@@</title>
+<style>
+:root {
+  --ink: #132d3a;
+  --muted: #4b626e;
+  --line: #d7e2e4;
+  --teal: #00796f;
+  --amber: #ae6316;
+  --tint: #e6f4f1;
+  font: 15px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: #f5f8f8;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body, p, h1, h2, h3, ul { margin: 0 }
+main, header { max-width: 1200px; margin: auto; padding: 0 3% }
+header, .row, .brand, .key { display: flex; align-items: center; gap: 12px }
+header, .row { justify-content: space-between; flex-wrap: wrap }
+header { padding-block: 20px; border-bottom: 1px solid var(--line) }
+svg { flex: none; color: var(--teal) }
+h1 { font-size: 1.25rem; letter-spacing: -.03em }
+h2 { font-size: 1.12rem; letter-spacing: -.02em }
+h3, select, strong { font-size: .94rem; font-weight: 650 }
+label, .small, .key, th { font-size: .85rem; color: var(--muted) }
+label { font-weight: 600 }
+select {
+  display: block; min-height: 38px; max-width: 100%; margin-top: 4px;
+  border: 1px solid #aebfc2; border-radius: 6px; padding: 5px 8px;
+  color: var(--ink); background: white; font-family: inherit; text-overflow: ellipsis;
+}
+select:enabled { cursor: pointer }
+select:enabled:hover { border-color: var(--teal) }
+select:disabled { color: var(--muted); background: transparent }
+:focus-visible { outline: 3px solid #036ac4; outline-offset: -2px }
+main { padding-block: 28px 40px }
+.intro, .controls, .panels, #stats { display: grid; gap: 16px }
+.intro { grid-template-columns: minmax(0, 1fr) 40%; align-items: center }
+.controls { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.controls select { width: 100% }
+#name { font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.2; margin-top: 6px }
+#name, h1, .title { overflow-wrap: anywhere }
+#identifier { color: var(--teal); margin-right: 10px; letter-spacing: .06em }
+section, #stats, #empty {
+  background: white; padding: 22px; border: 1px solid var(--line); border-radius: 12px;
+}
+#stats { margin-block: 22px 16px; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+#stats > div { padding-left: 16px; border-left: 2px solid #bbdcd7 }
+#stats > div:first-child { border-color: var(--teal) }
+.number { font-size: 2rem; font-weight: 650; letter-spacing: -.04em; line-height: 1.35 }
+.panels { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) }
+.wide { grid-column: 1 / -1; min-width: 0 }
+.key { margin: 14px 0; gap: 10px 16px; flex-wrap: wrap }
+.key span::before {
+  content: ""; display: inline-block; width: 10px; height: 10px;
+  margin-right: 6px; border-radius: 2px; background: var(--color); vertical-align: middle;
+}
+.selected { --color: var(--teal) }
+.baseline { --color: var(--amber) }
+.other { --color: #87a3b3 }
+.scroll { overflow-x: auto }
+#plot { display: flex; list-style: none; padding: 0 }
+#plot li { flex: none; min-width: 3rem; padding: 0 2px; text-align: center; font-size: .82rem }
+#plot.fitted li { flex: 1 }
+#plot:not(.fitted) .track { display: none }
+#pages:not([hidden]) { display: flex; align-items: center; gap: 8px; margin-top: 12px }
+#pages button {
+  border: 1px solid #aebfc2; color: var(--teal); background: white; border-radius: 6px;
+  min-height: 36px; padding: 4px 10px; font: inherit; font-weight: 600;
+}
+#pages button:disabled { color: var(--muted); border-color: var(--line); background: #f5f8f8 }
+#pages button:enabled { cursor: pointer }
+#pages button:enabled:hover { background: var(--tint) }
+#range { margin: auto }
+.track {
+  height: 145px; display: flex; align-items: end; justify-content: center;
+  margin: 8px 0; border-bottom: 1px solid #aebfc2;
+  background: repeating-linear-gradient(to top, transparent 0 35px, #e6ecee 35px 36px);
+}
+.bar { width: min(60%, 52px); background: var(--color); border-radius: 4px 4px 0 0 }
+#plot b { display: block; font-size: .87rem }
+#plot .selected b, .highlight { color: var(--teal) }
+#plot .baseline b { color: var(--amber) }
+#plot .selected b, #plot .baseline b { text-decoration: underline; text-underline-offset: 3px }
+#reviews > div { margin: 14px 0; padding-top: 12px; border-top: 1px solid var(--line) }
+#reviews p { margin-top: 6px }
+.note { margin-top: 12px; font-size: .88rem; color: var(--muted) }
+.notice { background: var(--tint); padding: 12px; border-radius: 6px; font-size: .9rem }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 12px }
+td, th { text-align: right; padding: 10px; border-bottom: 1px solid var(--line) }
+td { white-space: nowrap }
+th:first-child { text-align: left; padding-left: 6px; color: var(--ink) }
+tbody .selected { background: var(--tint) }
+tbody .baseline { background: #fff6e8 }
+tbody th { box-shadow: inset 3px 0 0 var(--color, transparent) }
+tbody th:first-child { padding-left: 10px }
+.title { display: block; min-width: 124px; font-weight: 400 }
+#empty { text-align: center; padding: 48px 16px }
+@media (max-width: 930px) {
+  .intro, .panels { grid-template-columns: minmax(0, 1fr) }
+  section, #stats { padding: 16px }
+}
+@media (max-width: 640px) {
+  #stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #stats > div { padding-left: 10px }
+  main { padding-block: 18px }
+  header { gap: 4px }
+  .controls { gap: 8px }
+  .row select { margin: 0 }
+  select { font-size: 16px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+      <path d="M1 17h8v12H1z" fill="#87a3b3"/><path d="M12 10h8v19h-8z"/><path d="M23 3h8v26h-8z" fill="#132d3a"/>
+    </svg>
+    <h1></h1>
+  </div>
+  <span id="count" class="small"></span>
+</header>
+<main>
+  <noscript>Enable JavaScript to view this offline report.</noscript>
+  <div id="empty" hidden>
+    <h2>No closed milestones</h2>
+    <p class="note">The first milestone record will provide a baseline for later comparisons.</p>
+  </div>
+  <div id="report" hidden>
+    <div class="intro">
+      <div aria-live="polite">
+        <strong id="identifier"></strong><span id="date" class="small"></span>
+        <h2 id="name"></h2>
+      </div>
+      <div class="controls">
+        <label>Milestone<select id="current"></select></label>
+        <label>Compare with<select id="previous"></select></label>
+      </div>
+    </div>
+    <div id="stats"></div>
+    <div class="panels">
+      <section>
+        <div class="row">
+          <h2>Milestone history</h2>
+          <select id="metric" aria-label="History metric"></select>
+        </div>
+        <div id="legend" class="key"></div>
+        <ul id="plot" aria-label="History by close date"></ul>
+        <div id="pages" class="small" hidden>
+          <button id="older" aria-controls="plot">&larr; Older</button>
+          <span id="range" aria-live="polite"></span>
+          <button id="newer" aria-controls="plot">Newer &rarr;</button>
+        </div>
+        <p class="note" id="scale"></p>
+      </section>
+      <section>
+        <h2>Reviews with findings</h2>
+        <div id="reviews" aria-live="polite"></div>
+        <p class="notice" id="evidence"></p>
+      </section>
+      <section class="wide">
+        <h2>Agent usage</h2>
+        <div class="scroll" tabindex="0" role="region" aria-label="Agent usage">
+          <table aria-label="Agent usage">
+            <thead><tr>
+              <th>Milestone</th><th>Logged runs</th><th>Tokens</th><th>Runs with tokens</th>
+              <th>Tokens per run</th><th>Agent time</th><th>Timed runs</th><th>Time per run</th>
+            </tr></thead>
+            <tbody id="usage"></tbody>
+          </table>
+        </div>
+        <p class="note" id="coverage"></p>
+      </section>
+      <section class="wide">
+        <h2>Milestone details</h2>
+        <div class="scroll" tabindex="0" role="region" aria-label="Milestone details">
+          <table aria-label="Milestone details">
+            <thead><tr>
+              <th>Milestone</th><th>Closed</th><th>Features done</th><th>Archived plans</th>
+              <th>Completed steps</th><th>Step findings</th><th>Plan findings</th>
+              <th>Important fixes</th><th>Bugs fixed</th><th>Tokens</th><th>Agent time</th>
+            </tr></thead>
+            <tbody id="details"></tbody>
+          </table>
+        </div>
+        <p class="note">Findings show rounds with at least one finding out of all review rounds. Important fixes count problems that reviewers rated Important and the team fixed.</p>
+        <p class="note">Usage totals include only runs with measurements. A dash means the record lacks data.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const rows = JSON.parse(get("data").textContent);
+const current = get("current"), previous = get("previous"), metric = get("metric");
+const missing = "\u2014";
+const number = value => value == null ? missing : value > 0 && value < .1 ? "<0.1" :
+  value.toLocaleString("en-US", {maximumFractionDigits: 1});
+const ratio = (count, total) => total ? number(count) + " / " + number(total) : missing;
+const types = ["step", "plan"];
+const findings = (row, type) => ratio(row[type + "_with_findings"], row[type + "_reviews"]);
+const share = (row, type) => row?.[type + "_reviews"] ? 100 * row[type + "_with_findings"] / row[type + "_reviews"] : null;
+const average = (sum, count) => count && sum != null ? sum / count : null;
+const stats = {
+  steps: "Completed steps", features: "Features done",
+  important_fixed: "Important fixes", bugs_fixed: "Bugs fixed"
+};
+const metrics = {
+  ...stats, plans: "Archived plans", step: "Step finding rate", plan: "Plan finding rate",
+  tokens: "Tokens per run", seconds: "Seconds per run"
+};
+function element(tag, value = "", style = "") {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  node.className = style;
+  return node;
+}
+function duration(seconds) {
+  if (seconds == null) return missing;
+  if (seconds < 60) return number(seconds) + " s";
+  return number(seconds / 60) + " min";
+}
+function highlight(row) {
+  if (row === rows[current.value]) return "selected";
+  return row === rows[previous.value] ? "baseline" : "other";
+}
+const chart = get("plot");
+let start, capacity;
+function showPage(first) {
+  start = Math.max(0, Math.min(first, rows.length - capacity));
+  const end = Math.min(start + capacity, rows.length);
+  Array.from(chart.children).forEach((column, i) => { column.hidden = i < start || i >= end; });
+  get("pages").hidden = capacity >= rows.length;
+  get("older").disabled = start === 0;
+  get("newer").disabled = end === rows.length;
+  get("range").textContent = (start + 1) + "\u2013" + end + " of " + rows.length;
+}
+function fitChart() {
+  chart.classList.remove("fitted");
+  const columns = Array.from(chart.children);
+  for (const column of columns) column.hidden = false;
+  const width = Math.max(...columns.map(column => column.offsetWidth));
+  capacity = Math.max(1, Math.floor(chart.clientWidth / width));
+  chart.classList.add("fitted");
+  showPage(Number(current.value) - Math.floor(capacity / 2));
+}
+get("older").onclick = () => showPage(start - capacity);
+get("newer").onclick = () => showPage(start + capacity);
+function plot() {
+  const key = metric.value;
+  const rate = types.includes(key);
+  const runs = key === "tokens" ? "token_runs" : key === "seconds" ? "timed_runs" : null;
+  const values = rows.map(row => rate ? share(row, key) :
+    runs ? average(row.usage?.[key], row.usage?.[runs]) : row[key]);
+  const max = rate ? 100 : Math.max(0, ...values);
+  chart.replaceChildren();
+  rows.forEach((row, i) => {
+    const value = values[i];
+    const column = element("li", "", highlight(row));
+    const track = element("div", "", "track");
+    const bar = element("div", "", "bar");
+    bar.style.height = (max && value ? 100 * value / max : 0) + "%";
+    track.append(bar);
+    column.append(element("strong", number(value) + (rate && value != null ? "%" : "")), track, element("b", row.id));
+    if (rate) column.append(findings(row, key));
+    if (runs) column.append(ratio(row.usage?.[runs], row.usage?.runs));
+    chart.append(column);
+  });
+  fitChart();
+  get("scale").textContent = values.every(v => v == null) ? "No records for this metric." :
+    rate ? "Each share shows rounds with findings out of all rounds. The scale runs from 0 to 100%." :
+    runs ? "Counts below each bar show measured runs out of all logged runs." :
+    "Bars start at zero. Milestones follow their close dates.";
+}
+function tableRow(id, row, cells) {
+  const tr = element("tr", "", highlight(row));
+  const label = element("th", row.id);
+  label.scope = "row";
+  if (id === "details") label.append(element("span", row.title, "title"));
+  tr.append(label, ...cells.map(value => element("td", value)));
+  get(id).append(tr);
+}
+function render() {
+  const now = rows[current.value], before = rows[previous.value];
+  get("identifier").textContent = now.id;
+  get("date").textContent = "Closed " + now.closed;
+  get("name").textContent = now.title;
+  get("stats").replaceChildren();
+  for (const [key, label] of Object.entries(stats)) {
+    const stat = element("div");
+    const change = before && before[key] != null && now[key] != null ? now[key] - before[key] : null;
+    const delta = change == null ? "No comparison" : (change > 0 ? "+" : "") + number(change) + " vs " + before.id;
+    stat.append(element("h3", label), element("div", number(now[key]), "number"), element("p", delta, "small"));
+    get("stats").append(stat);
+  }
+  get("legend").replaceChildren(element("span", now.id + " selected", "selected"));
+  if (before) get("legend").append(element("span", before.id + " comparison", "baseline"));
+  if (rows.length > (before ? 2 : 1)) get("legend").append(element("span", "Other milestones", "other"));
+  plot();
+  get("reviews").replaceChildren();
+  for (const type of types) {
+    const value = share(now, type), prior = share(before, type);
+    const box = element("div");
+    const head = element("h3", type === "step" ? "Step reviews" : "Plan reviews", "row");
+    head.append(element("strong", value == null ? "No rounds" : number(value) + "%", "highlight"));
+    box.append(head);
+    const counts = row => row.id + "  " + (row[type + "_reviews"] ? findings(row, type) : "No rounds");
+    box.append(element("p", counts(now) + (before ? "  \u00b7  " + counts(before) : ""), "small"));
+    if (value != null && prior != null) {
+      const gap = Math.abs(value - prior);
+      box.append(element("p", gap === 0 ? "The share stayed the same." :
+        number(gap) + (number(gap) === "1" ? " percentage point " : " percentage points ") + (value > prior ? "higher." : "lower.")));
+    }
+    get("reviews").append(box);
+  }
+  const fixes = row => number(100 * row.important_fixed / row.steps);
+  get("evidence").textContent = !before ? "This milestone has no earlier record for comparison." :
+    !now.steps || !before.steps ? "Both milestones need completed steps to compare fixes per step." :
+    "Per 100 completed steps, " + now.id + " had " + fixes(now) + " Important fixes versus " + fixes(before) +
+    " in " + before.id + ". Different scopes and small samples limit this comparison.";
+  get("usage").replaceChildren();
+  for (const row of before ? [now, before] : [now]) {
+    const u = row.usage;
+    tableRow("usage", row, [number(u?.runs), number(u?.tokens), ratio(u?.token_runs, u?.runs),
+      number(average(u?.tokens, u?.token_runs)), duration(u?.seconds), ratio(u?.timed_runs, u?.runs),
+      duration(average(u?.seconds, u?.timed_runs))]);
+  }
+  get("coverage").textContent = !now.usage?.runs && !before?.usage?.runs ? "No agent runs on record for this selection." :
+    "Totals and averages use only measured runs. Agent time adds run durations, including overlaps. It cannot show elapsed milestone time.";
+  get("details").replaceChildren();
+  for (const row of [...rows].reverse()) {
+    tableRow("details", row, [row.closed, number(row.features), number(row.plans), number(row.steps),
+      ...types.map(type => findings(row, type)), number(row.important_fixed), number(row.bugs_fixed),
+      number(row.usage?.tokens), duration(row.usage?.seconds)]);
+  }
+}
+function options(select, count) {
+  select.replaceChildren();
+  for (let i = count - 1; i >= 0; i--) {
+    select.add(new Option(rows[i].id + "  " + rows[i].title, i));
+  }
+  if (!count) select.add(new Option("None earlier", ""));
+  select.disabled = !count;
+}
+document.querySelector("h1").textContent = document.title;
+get("count").textContent = number(rows.length) + " closed milestone" + (rows.length === 1 ? "" : "s");
+if (rows.length) {
+  get("report").hidden = false;
+  options(current, rows.length);
+  for (const [key, label] of Object.entries(metrics)) metric.add(new Option(label, key));
+  metric.onchange = plot;
+  previous.onchange = render;
+  current.onchange = () => {
+    options(previous, Number(current.value));
+    render();
+  };
+  current.onchange();
+  new ResizeObserver(fitChart).observe(chart);
+} else {
+  get("empty").hidden = false;
+}
+</script>
+</body>
+</html>

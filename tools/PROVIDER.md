@@ -188,6 +188,7 @@ The lifecycle status in `agent-runs.jsonl` cannot establish correctness. Missing
 Run `python -m tools.benchmark report` on the local agent log. See [Benchmark](BENCHMARK.md) for controlled comparisons.
 An unavailable measurement is unknown. A binding records intent. Only the provider can supply an observation.
 Never use logs or benchmarks as a requirement for continuing work.
+See [Reports](REPORTS.md) for cross-milestone comparisons and one-off HTML pages.
 
 ## Bootstrap
 `python -m tools.setup` runs once per machine and per copy of the repository.

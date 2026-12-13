@@ -18,6 +18,10 @@ The rules are in `docs/DOCS_CONVENTIONS.md`, sections Milestone close and Gates,
 9. Run `python -m tools.check` and `python -m tools.test`. Then run `python -m tools.milestone_close` one more time.
 10. When the status prints a draft milestone, follow the section Next draft.
 
+## Performance report
+Both close commands update `docs/reviews/milestone-performance-report.html` and its data folder.
+Include the page path in the close summary. See `tools/REPORTS.md` for comparisons and missing measurements.
+
 ## Milestone review
 Run it in the close, and at any time on user request.
 1. Start the `reviewer` agent with the scope milestone review. Give it the design sections of the milestone, its research files and the problems files of all its plans.

@@ -2,9 +2,10 @@ import datetime
 import os
 import shutil
 
-from tools import licenses, milestone_create, progress, security, test
+from tools import licenses, milestone_create, progress, reports, security, test
 from tools._lib import (
     CHANGELOG,
+    Fail,
     LOG_FOLDER,
     MILESTONES,
     Problems,
@@ -16,6 +17,7 @@ from tools._lib import (
     branch,
     commit,
     current_version,
+    dirty_files,
     earlier_pass,
     fail,
     find_milestone,
@@ -187,7 +189,11 @@ def release(milestone):
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     entry = f"# v{version} - {stamp}\n" + "\n".join(lines) + "\n"
     write(CHANGELOG, entry + ("\n" + previous.strip("\n") + "\n" if previous.strip() else ""))
-    commit(f"Version: {version}", [CHANGELOG])
+    try:
+        commit(f"Version: {version}", [CHANGELOG])
+    except Fail:
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", rel(CHANGELOG))
+        raise
     print(f"Version: {version}")
     return version
 
@@ -203,12 +209,29 @@ def clear_tmp():
 def archive(milestone):
     milestone["meta"]["status"] = "closed"
     milestone["meta"]["closed"] = today()
-    save_milestone(milestone)
+    files = reports.milestone_files(milestone)
+    other = set(dirty_files()) - {rel(path) for path in files}
+    if other:
+        fail("commit other changes before the milestone close: " + ", ".join(sorted(other)))
     source = milestone["path"]
-    os.rename(source, MILESTONES / "archive" / source.name)
+    target = MILESTONES / "archive" / source.name
+    before = read(source)
+    reports.publish(files)
+    clear_tmp()
+    release(milestone)
+    save_milestone(milestone)
+    os.rename(source, target)
     progress.regenerate()
     subject = f"Milestone closed: {milestone['id']}"
-    commit(subject)
+    state = [source, target, progress.PROGRESS]
+    try:
+        commit(subject, [*state, *files])
+    except Fail as error:
+        os.rename(target, source)
+        write(source, before)
+        progress.regenerate()
+        git("reset", "-q", "--", *(rel(path) for path in state))
+        fail(f"the close commit failed, and the milestone is open again:\n{error}")
     print(subject)
 
 
@@ -288,8 +311,6 @@ def close():
     if milestone:
         require_branch(milestone_branch(milestone))
         gate(milestone, False)
-        clear_tmp()
-        release(milestone)
         archive(milestone)
     elif not closed_branch():
         require_branch()
@@ -319,8 +340,6 @@ def migrate(new_id):
         if errors:
             fail("\n".join(errors))
         gate(old, True)
-        clear_tmp()
-        release(old)
         for number, row in enumerate(moving, 1):
             row["State"], row["Plans"] = "migrated", f"{new_id}-F{number:02d}"
         old["bugs"] = []

@@ -208,7 +208,7 @@ def check(path, previous):
     tool(ROOT, "check")
     for name in (
         "provider", "setup", "setup_update", "setup_finding", "setup_release",
-        "progress", "context", "agent_report", "routing", "benchmark", "local_status", "workers",
+        "progress", "reports", "context", "agent_report", "routing", "benchmark", "local_status", "workers",
     ):
         tool(ROOT, name, "selftest")
     install(files, path, None)
