@@ -27,7 +27,7 @@ def add_hook_line(path, line):
 
 
 # the program of each provider, and the least version that a rule of tools/PROVIDER.md needs
-PROGRAMS = {"claude": "claude", "codex": "codex", "kilo": "kilo", "antigravity": "agy"}
+PROGRAMS = {"claude": "claude", "codex": "codex", "kilo": "kilo", "antigravity": "agy", "pi": "pi"}
 MINIMUMS = {"claude": ((2, 1, 292), "the effort of an agent start")}
 
 

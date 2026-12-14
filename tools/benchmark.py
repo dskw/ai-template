@@ -153,8 +153,10 @@ def catalog():
 def target(checkout, provider, profile):
     if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", checkout) or not checkout.strip("0"):
         fail("Use the full starting commit hash for checkout")
-    if provider not in PROVIDERS or profile not in PROFILES or (profile == "local" and provider != "kilo"):
-        fail("Unknown provider or execution profile. Only Kilo supports local trials.")
+    if provider not in PROVIDERS or profile not in PROFILES or (profile == "local" and provider not in ("kilo", "pi")):
+        fail("Unknown provider or execution profile. Only Kilo and Pi support local trials.")
+    if provider == "pi" and profile != "local":
+        fail("Pi requires the local profile.")
 
 
 def template(checkout, provider, profile, strategy=None, billing="metered", goal=None):
@@ -565,6 +567,8 @@ def selftest():
             save(second, records)
             cases[name] = rejected(compare, first, second, True)
         local = [dict(row, provider="kilo", model="Qwen3-Example", workers=1, profile="local", cost_usd=0, premium_tokens=0) for row in a]
+        target(local[0]["checkout"], "pi", "local")
+        cases["Pi rejects a cloud trial"] = rejected(target, local[0]["checkout"], "pi", "fast")
         save(first, local)
         candidate = [dict(row, strategy="bounded", tokens=80) for row in local]
         save(second, candidate)

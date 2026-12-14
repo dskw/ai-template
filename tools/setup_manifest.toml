@@ -23,7 +23,7 @@ mixed = [
 
 generated = [
     ".agents/.generated/", ".agents/agents/", ".agents/hooks.json",
-    ".agents/mcp_config.json", ".claude/", ".codex/", ".kilo/",
+    ".agents/mcp_config.json", ".claude/", ".codex/", ".kilo/", ".pi/extensions/setup-hooks.ts",
     "CLAUDE.md", ".mcp.json", "kilo.jsonc",
 ]
 

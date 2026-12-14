@@ -13,7 +13,7 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 | ID | Rule |
 |---|---|
 | D2700 | `tier` is `light`, `standard` or `deep`, as D2503 names it. A skill without `tier` runs on the model of the session. `tools` is a subset of `read edit write bash grep glob web agent`. The tool `agent` lets the agent start sub agents. `bash_allow` is a list of command prefixes. When the last word of an item holds `*`, each further word of the command matches that glob, and at least one follows. `edit_allow` is a list of globs. |
-| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Claude Code and Codex have `subagent_stop`; its matcher takes those provider keys and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex`, `kilo` and `antigravity`. A provider without a key gets no such hook. |
+| D2701 | `event` is `session_start`, `pre_tool_use`, `post_tool_use` or `subagent_stop`. Claude Code and Codex have `subagent_stop`; its matcher takes those provider keys and matches the agent name. A command has the form `python -m tools.<name>`. `matcher` is one string, or one string per provider with the keys `claude`, `codex`, `kilo`, `pi` and `antigravity`. A provider without a key gets no such hook. |
 | D2702 | `env` holds names of environment variables, never a value. A `url` entry has max one name, the bearer token. `used_for` has max 12 words. |
 
 ```yaml
@@ -25,7 +25,7 @@ The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
 ```
 
 ## Provider generation
-`.agents/` and `AGENTS.md` are the source. `python -m tools.provider` generates the files of Claude Code, Codex, Kilo and Antigravity. Commit the generated files.
+`.agents/` and `AGENTS.md` are the source. `python -m tools.provider` generates the files of Claude Code, Codex, Kilo, Pi and Antigravity. Commit the generated files.
 Antigravity reads `.agents/` itself, so its generated files lie there. It scans one level deep and never reads `.agents/source/`.
 
 | | Claude Code | Codex | Kilo | Antigravity |
@@ -105,6 +105,20 @@ Keep previous conversations, agent logs and worker outputs optional. A provider 
 For an explicit [benchmark experiment](BENCHMARK.md), a separate runner may send approved historical excerpts to the selected provider.
 Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context.
 
+### Pi with Strata
+
+Start the portable Pi launcher at the root of a trusted checkout. It sets `SETUP_PROVIDER=pi` and `SETUP_PROFILE=local`.
+Use the one Strata model in the launcher. Keep Pi out of the model tables in `tools/project.toml`.
+Run `python -m tools.local_status strata --provider pi` before local work. Wait for 262144 tokens of context and an idle server.
+Keep GPU generation jobs idle during the session.
+
+Pi reads `AGENTS.md` and discovers `.agents/skills`. Check that Pi loads `.pi/extensions/setup-hooks.ts`.
+This extension supplies progress and memory at startup. It runs the command and file guards, write checks, read audit and timing hooks.
+If the extension fails to load, stop before any project change. Restart Pi after an update.
+The checks apply to Pi tool events. They cannot isolate processes or control arbitrary terminal commands.
+Pi has no generated MCP settings, native subagents or stop hook. Work through excerpts in sequence.
+When a skill requires an independent agent, leave that gate open. Resume the work in a separate session that supports the role.
+
 ### Task context
 
 For standalone work run `python -m tools.context prepare --role main --goal "GOAL" --base HEAD`.
@@ -118,7 +132,7 @@ Only send selected evidence to excerpt workers. Keep the index in the current se
 
 ### Routing
 
-1. Identify the current provider from the session. Use `claude`, `codex`, `antigravity` or `kilo` throughout. Never infer it from installed programs.
+1. Identify the current provider from the session. Use `claude`, `codex`, `antigravity`, `kilo` or `pi` throughout. Never infer it from installed programs.
 2. Run `python -m tools.routing capabilities --provider NAME --free-slots N`. Check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` if the client lacks native agents.
 3. Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum. Keep it for routine work. Use the task options below to select a higher minimum when needed.
 4. Before each full agent launch use `request` in place of `show` with the same options. Resolve any `blocked` condition first. The batch tool handles excerpt requests.
@@ -146,7 +160,7 @@ Keep both variables out of shared configuration. Execution profiles control disp
 | balanced | Default for cloud sessions. Split independent investigations when they save work. |
 | fast | Fill available worker slots with independent tasks. |
 | quality | Ask another worker to try to disprove high-risk findings. Preserve independent full review. |
-| local | Kilo with the Strata binding only. Use one local model sequentially. |
+| local | Kilo with the Strata binding or Pi with its Strata profile. Use one local model sequentially. |
 
 Stay within the smaller of the available slots and the worker limit across concurrent batches.
 The limits are four workers for Claude Code, three for Codex or Antigravity and one for Kilo.

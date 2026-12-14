@@ -68,7 +68,7 @@ FEATURE_TYPES = ("new", "update", "refactor")
 GENERATED = [
     ".claude/**",
     ".codex/**",
-    ".kilo/**",
+    ".kilo/**", ".pi/extensions/setup-hooks.ts",
     ".agents/.generated/**",
     ".agents/agents/**",
     ".agents/hooks.json",
@@ -1322,7 +1322,7 @@ def ask(question, answer=None):
 # the records of a manual check; a record of the current form ends with the name of the check and the checked commit
 MANUAL_RECORDS = ("manual passed", "manual failed", "plan manual passed", "plan manual failed", "milestone manual passed", "milestone manual failed")
 ON_DEMAND_RECORDS = ("on demand passed", "on demand failed")
-SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".kilo/**", "CLAUDE.md", ".mcp.json", "kilo.jsonc", ".vale.ini"]
+SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".kilo/**", ".pi/extensions/setup-hooks.ts", "CLAUDE.md", ".mcp.json", "kilo.jsonc", ".vale.ini"]
 
 
 def product_files(names, folders):

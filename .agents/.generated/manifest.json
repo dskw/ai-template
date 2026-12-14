@@ -1,5 +1,5 @@
 {
-  "source_hash": "fd0629077b17b3083f1a746da27eb214cec28c1395a23a2754425f950aa17636",
+  "source_hash": "281e7d3d785933dfc9d68e7e77125371ff8578a72e255b11f6b5313713cf77d6",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/researcher.md",
@@ -62,6 +62,7 @@
     ".kilo/agents/setup-explorer.md",
     ".kilo/plugin/setup-hooks.ts",
     ".mcp.json",
+    ".pi/extensions/setup-hooks.ts",
     "CLAUDE.md",
     "kilo.jsonc"
   ]

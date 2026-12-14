@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from tools._lib import PROJECT_FILE, ROOT, agent_bindings, asked_lines, fail, main, profile_in_use, read, words, write
-from tools.providers import antigravity, claude, codex, kilo
+from tools.providers import antigravity, claude, codex, kilo, pi
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
@@ -18,13 +18,13 @@ TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-MODULES = {"claude": claude, "codex": codex, "kilo": kilo, "antigravity": antigravity}
+MODULES = {"claude": claude, "codex": codex, "kilo": kilo, "antigravity": antigravity, "pi": pi}
 PROVIDERS = tuple(MODULES)
 # the providers that have the hook event of a sub agent stop
 SUBAGENT_STOP = ("claude", "codex")
 # the generated files of a provider that reads the source folder itself
 SOURCE_OUTPUTS = (".agents/agents/", ".agents/hooks.json", ".agents/mcp_config.json")
-OUTPUT_ROOTS = (".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc", *SOURCE_OUTPUTS)
+OUTPUT_ROOTS = (pi.EXTENSION, ".claude/", ".codex/", ".kilo/", "CLAUDE.md", ".mcp.json", "kilo.jsonc", *SOURCE_OUTPUTS)
 
 
 def split(path):
@@ -179,6 +179,8 @@ def binding_errors(project):
     for provider, tiers in table.items():
         if provider not in PROVIDERS:
             found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
+        elif provider == "pi":
+            found.append("tools/project.toml: Pi uses the portable Strata profile. Remove [models.pi].")
         elif isinstance(tiers, dict) and "profile" in tiers:
             name, profiles = tiers["profile"], project.get("profiles")
             table = profiles.get(name, {}).get(provider) if set(tiers) == {"profile"} and isinstance(name, str) and isinstance(profiles, dict) and isinstance(profiles.get(name), dict) else None
@@ -386,6 +388,8 @@ def selftest():
         expect("codex gets the hook of a sub agent stop", bool(json.loads(stop_files[".codex/hooks.json"])["hooks"].get("SubagentStop")))
         expect("kilo and antigravity leave the hook of a sub agent stop out", "agent_report" not in stop_files[".kilo/plugin/setup-hooks.ts"] + stop_files[".agents/hooks.json"])
     source_hooks = load_list(SOURCE / "hooks.yaml")
+    pi.selftest(provider_source({"hooks": source_hooks}, "pi"), matcher, expect)
+    expect("Pi rejects project model overrides", bool(binding_errors({"models": {"pi": bound["kilo"]}})))
     command_guards = [hook for hook in source_hooks if hook["event"] == "pre_tool_use" and hook["command"] == "python -m tools.agent_guard bash"]
     expect("the codex command guard matches its canonical tool name", any(re.search(matcher(hook, "codex") or r"(?!)", "Bash") for hook in command_guards))
     for tier, effort in (("light", "low"), ("standard", "medium"), ("deep", "high")):
