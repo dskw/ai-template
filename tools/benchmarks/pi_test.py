@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools._lib import Fail, fail
-from tools.benchmark_pi import invoke, preflight
+from tools.benchmarks.pi import invoke, preflight
 from tools.routing import PI_MODEL, sample_pi
 
 

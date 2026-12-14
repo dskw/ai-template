@@ -1,24 +1,19 @@
 # Local execution benchmark
 
-Use `python -m tools.benchmark report` for a local summary of `agent-runs.jsonl`. Supply a path to inspect a separate log.
-The report counts statuses, observed models, usage sources, rate limit snapshots and missing measurements. A model mismatch can reflect an alias or override.
-Older logs can attribute a request to the wrong agent. A stop measures lifecycle only. The batch merge validates replies separately.
-The report derives missing Claude totals only when `input`, `output`, `cache_read` and `cache_write` all contain valid counts.
+Run the trial commands from the template root. Projects include the [local reports and diagnostics](../REPORTS.md#agent-usage).
 Keep all trial data in ignored temporary folders. Omit private paths, transcripts and secrets.
-The commands in `tools.benchmark` read local files and print to standard output.
-Only `tools.benchmark_run` and `tools.benchmark_series` with `--execute` call a model.
+The commands in `tools.benchmarks.trials` read local files and print to standard output.
+Only `tools.benchmarks.run` and `tools.benchmarks.series` with `--execute` call a model.
 The benchmark gate applies only to tuning. Never require a benchmark to continue project work.
 
-## Codex observations
+Run these checks offline. The runner checks include the Claude, Codex and Pi adapters.
 
-Run `python -m tools.benchmark observe FILE` on a local JSON array or JSONL file of Codex App Server notifications up to 16 MiB.
-For multiple threads, add `--thread ID`. Use a fresh thread per run. A resumed thread includes earlier usage.
-The command prints counters without storing the events. The stop hook also reads notifications in the agent's JSONL file when available.
-
-- `thread/tokenUsage/updated` supplies the latest cumulative `total` for one thread. It takes precedence over transcript totals. Never add snapshots together.
-- `input` excludes `cache_read`. `output` includes `reasoning_output`. `tokens` counts both subsets once. Claude totals include cache writes.
-- `account/rateLimits/updated` describes account windows. Other sessions can affect them. Never convert window percentages to task charges or quota usage.
-- `usage_source` and `rate_limits_source` identify observations independently. Missing observations stay `null`.
+```text
+python -m tools.benchmarks.trials selftest
+python -m tools.benchmarks.run selftest
+python -m tools.benchmarks.series selftest
+python -m tools.benchmarks.tuning selftest
+```
 
 ## Historical project tasks
 
@@ -48,10 +43,7 @@ flowchart TD
 9. Score each result independently of its configuration. Include mandatory checks, retries and verification in task time. Keep every failure in the report.
 10. Run the same separate follow-up checks for both sides. Count missed defects against the hidden cases or independent review. Use `null` without follow-up.
 
-Run `python -m tools.review_yield` in the project for archived review counts, fixed Important problems by round and later bug counts.
-Use `python -m tools.review_yield models` to inspect available run labels, model usage and problem causes.
-Use these counts to select a question for a trial. Differences in task difficulty and missing records can affect them.
-Never attribute later bugs to one review strategy from these totals. Preserve all mandatory reviews and security checks.
+Use the project's [review statistics](../REPORTS.md#review-statistics) to select a question for a trial.
 
 ### Project records
 
@@ -68,8 +60,8 @@ Write one JSONL row per task per file. Follow Trial fields below with these addi
 - Set `verified` for completed initial checks. Score their outcome under `passed`. Record follow-up results separately under `escaped_defects`.
 
 ```powershell
-python -m tools.benchmark project A.jsonl B.jsonl
-python -m tools.benchmark project A.jsonl B.jsonl A2.jsonl B2.jsonl
+python -m tools.benchmarks.trials project A.jsonl B.jsonl
+python -m tools.benchmarks.trials project A.jsonl B.jsonl A2.jsonl B2.jsonl
 ```
 
 The command returns zero for a valid report, including a pilot. Inspect `blocked`, `recommendation` and the task deltas in each round.
@@ -82,7 +74,7 @@ Apply any approved change separately. The command never changes settings.
 
 ## Isolated benchmark runner
 
-Use `tools.benchmark_run` only for an experiment that the user requests. The first adapter supports Claude Code with a Max subscription.
+Use `tools.benchmarks.run` only for an experiment that the user requests. The first adapter supports Claude Code with a Max subscription.
 It starts a fresh CLI process for each prompt in a separate empty directory. It sends only the prompt and a fixed instruction.
 The model has no tools, chat history or checkout. Use short approved excerpts. Exclude secrets, private paths and unrelated code.
 A checkout ID identifies the source of the excerpt. The runner does not fetch it.
@@ -111,7 +103,7 @@ That signal arrives after a request. Each run consumes subscription capacity.
 $cli = (Get-Command claude.exe).Source
 & $cli --version
 $base = "docs/milestones/tmp"
-python -m tools.benchmark_run "$base/cases.json" "$base/models" --cli $cli --effort medium --max-calls 20
+python -m tools.benchmarks.run "$base/cases.json" "$base/models" --cli $cli --effort medium --max-calls 20
 ```
 
 Check the case count, call limit and settings in the preview. Append `--execute` to send the prompts.
@@ -131,10 +123,8 @@ Use one set of matching files to create the report.
 
 ```powershell
 $run = "$base/models"
-python -m tools.tuning "$run/A.jsonl" "$run/B.jsonl" "$run/A2.jsonl" "$run/B2.jsonl"
+python -m tools.benchmarks.tuning "$run/A.jsonl" "$run/B.jsonl" "$run/A2.jsonl" "$run/B2.jsonl"
 ```
-
-Run `python -m tools.benchmark_run selftest` for offline checks with no provider requests.
 
 ### Price and subscription usage
 
@@ -166,7 +156,7 @@ See [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricin
 
 ### Run one model in isolation
 
-Use `tools.benchmark_series` for one model and one prompt per case. Use the same suite format as above.
+Use `tools.benchmarks.series` for one model and one prompt per case. Use the same suite format as above.
 Use a fresh output folder for each model and suite. Give each open-ended prompt an expected value
 that starts with `DEFERRED-`. The runner leaves its outcome unknown until a separate check.
 
@@ -178,18 +168,18 @@ It sends only the prompt over standard input from an empty directory. It disable
 It counts the final assistant usage once. Pi includes reasoning in output tokens.
 
 ```powershell
-python -m tools.benchmark_series "$folder/cases.json" "$folder/local" --provider pi --cli $pi --repeats 2 --max-calls 12
+python -m tools.benchmarks.series "$folder/cases.json" "$folder/local" --provider pi --cli $pi --repeats 2 --max-calls 12
 ```
 
 For a separate Codex session, use Codex CLI 0.177.4 with a ChatGPT login.
 Choose `gpt-6-luna` or `gpt-6.2-sol` and set effort to `medium` or `high`.
 Read the weekly and five-hour windows before and after each batch with
-`python -m tools.benchmark_codex --cli $codex`. The command starts no model turn.
+`python -m tools.benchmarks.codex --cli $codex`. The command starts no model turn.
 A missing window appears as `null`. Compare percentages only when the reset time stays the same.
 The manifest records the request. The results only record model and effort when the CLI confirms them.
 
 ```powershell
-python -m tools.benchmark_series "$folder/cases.json" "$folder/luna" --provider codex --cli $codex --model gpt-6-luna --effort high --repeats 2 --max-calls 12
+python -m tools.benchmarks.series "$folder/cases.json" "$folder/luna" --provider codex --cli $codex --model gpt-6-luna --effort high --repeats 2 --max-calls 12
 ```
 
 Check the preview and budget before adding `--execute`. Each prompt starts a new process.
@@ -208,14 +198,15 @@ A series describes one configuration. It cannot change routing defaults.
 
 ## Workflow tuning
 
-Use the [milestone report](REPORTS.md) to choose one question. Test that question with the project records above.
-Run this command from the project root. Keep the trial files in an ignored project folder.
+Use the [milestone report](../REPORTS.md) to choose one question. Test that question with the project records above.
+Keep the trial files in an ignored folder in the template checkout.
 
 ```text
-python -m tools.tuning docs/milestones/tmp/A.jsonl docs/milestones/tmp/B.jsonl
+python -m tools.benchmarks.tuning docs/milestones/tmp/A.jsonl docs/milestones/tmp/B.jsonl
 ```
 
-Append further pairs in A and B order. The command writes a [one-off report](REPORTS.md) and leaves the configuration unchanged.
+Append further pairs in A and B order. The command writes a [one-off report](../REPORTS.md#one-off-reports) in the template checkout.
+Open `docs/reviews/YYYYMMDD-HHMM-Workflow-Tuning.html` to compare both configurations. The command leaves the configuration unchanged.
 A successful command means that the page exists. Read the verdict and the blockers before acting.
 The page uses case numbers in the order of the first A file. It omits task names, run labels, controls and checkout IDs.
 Check model and strategy labels for private information before sharing the page.
@@ -234,7 +225,7 @@ Use the normal project binding procedure for a change that the user approves.
 
 ## Trial procedure
 
-1. Run `python -m tools.benchmark cases` to read the 30 prompts and evaluator checks from the task table.
+1. Run `python -m tools.benchmarks.trials cases` to read the 30 prompts and evaluator checks from the task table.
 2. Select one provider for the pair. Change exactly one setting between baseline A and candidate B. Choose `profile`, `model` or `strategy`.
 3. Use a disposable checkout per case. Pin the same starting commit for both runs of each case. Never introduce faults in live projects.
 4. Prepare the fixtures and evaluation procedure once. Record their identity under `controls`. Keep the evaluator independent of the session under test.
@@ -243,8 +234,8 @@ Use the normal project binding procedure for a change that the user approves.
 ```powershell
 $folder = New-Item -ItemType Directory -Path docs/milestones/tmp/trial-01 -ErrorAction Stop
 $revision = git rev-parse HEAD
-python -m tools.benchmark template $revision codex balanced standard | Set-Content -Encoding ascii "$folder/A.jsonl"
-python -m tools.benchmark template $revision codex fast standard | Set-Content -Encoding ascii "$folder/B.jsonl"
+python -m tools.benchmarks.trials template $revision codex balanced standard | Set-Content -Encoding ascii "$folder/A.jsonl"
+python -m tools.benchmarks.trials template $revision codex fast standard | Set-Content -Encoding ascii "$folder/B.jsonl"
 ```
 
 6. Supply only the prompt and fixture to a fresh session per case. Alternate the order of A and B to reduce order effects.
@@ -254,11 +245,11 @@ python -m tools.benchmark template $revision codex fast standard | Set-Content -
 10. Inspect both trials before a tuning decision. Repeat the pair independently before adopting a change. Retain the existing settings if the results disagree.
 
 ```powershell
-python -m tools.benchmark validate "$folder/A.jsonl"
-python -m tools.benchmark validate "$folder/B.jsonl"
-python -m tools.benchmark compare "$folder/A.jsonl" "$folder/B.jsonl"
-python -m tools.benchmark gate "$folder/A.jsonl" "$folder/B.jsonl"
-python -m tools.benchmark recommend "$folder/A.jsonl" "$folder/B.jsonl"
+python -m tools.benchmarks.trials validate "$folder/A.jsonl"
+python -m tools.benchmarks.trials validate "$folder/B.jsonl"
+python -m tools.benchmarks.trials compare "$folder/A.jsonl" "$folder/B.jsonl"
+python -m tools.benchmarks.trials gate "$folder/A.jsonl" "$folder/B.jsonl"
+python -m tools.benchmarks.trials recommend "$folder/A.jsonl" "$folder/B.jsonl"
 ```
 
 ```mermaid
@@ -281,7 +272,7 @@ Use labels of 1 to 128 ASCII letters, digits or characters from `._:/@+-`. Keep 
 | Field | Value |
 |---|---|
 | `task`, `checkout` | Unique case ID and full lowercase Git commit hash. Adjust the hash for each case with a separate fixture commit. |
-| `provider`, `profile` | Names from [Routing](PROVIDER.md#routing). Use one configuration per file. |
+| `provider`, `profile` | Names from [Routing](../PROVIDER.md#routing). Use one configuration per file. |
 | `model` | Observed model label. For multiple tiers use an identifier for the exact observed set. Never infer observations from requested bindings. |
 | `strategy` | Label for the execution procedure, such as `standard` or `bounded-context`. |
 | `controls` | Stable label for the same fixture set, prompts, tests, evaluator, client version, hardware, pricing and token accounting procedure. |
@@ -314,7 +305,7 @@ The candidate profile selects the goal unless both templates specify `--goal`. R
 ### Local Pi
 
 Use `template CHECKOUT pi local standard` and `template CHECKOUT pi local bounded-context` for a local strategy comparison.
-Follow [Pi with Strata](PROVIDER.md#pi-with-strata) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
+Follow [Pi with Strata](../PROVIDER.md#pi-with-strata) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
 Record the exact model name from Strata in both files. Leave `effort` at `null` for Pi.
 Run sequentially with one model. Stop if the service or model changes. Never send local work to a cloud provider.
 Record zero premium tokens only when the verified run used no premium model. Unknown cost still blocks a recommendation.

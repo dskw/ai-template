@@ -829,7 +829,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | Tool | Purpose |
 |---|---|
 | `local_status` | Checks local model identity or broker availability on request. |
-| `benchmark` | Reports agent measurements and compares matched trials. |
+| `benchmark` | Reports agent measurements and reads local Codex usage events. |
 | `reports` | Builds the recurring milestone report and one-off pages. See `tools/REPORTS.md`. |
 | `routing` | Selects workers within the current provider and records each request. |
 | `workers` | Prepares bounded excerpts and checks worker reports. |

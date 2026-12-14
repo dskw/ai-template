@@ -40,6 +40,9 @@ The export omits unlisted paths. It maps the update skill from `tools/distributi
 The release tool reads committed files. Keep private data, project bindings and credentials out of the template.
 The project ZIP records the source commit in its lock. Keep tags and published assets unchanged.
 
+Run [model and workflow trials](../tools/benchmarks/BENCHMARK.md) in the template checkout.
+The release check runs the offline trial tests. Projects keep [usage and milestone reports](../tools/REPORTS.md).
+
 ## Existing projects
 
 For a repository without this template, use [project-takeover](../tools/SETUP.md#existing-repository).

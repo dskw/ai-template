@@ -13,12 +13,12 @@ def selftest():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         reviews = root / "docs/reviews"
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/tuning.html"):
+        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/benchmarks/*.py", "tools/benchmarks/tuning.html"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
 
         def command(*paths, refused=""):
-            code, output = run([sys.executable, "-B", "-m", "tools.tuning", *paths], cwd=root)
+            code, output = run([sys.executable, "-B", "-m", "tools.benchmarks.tuning", *paths], cwd=root)
             if (refused and (not code or refused not in output)) or (not refused and code):
                 fail(f"tuning selftest: expected {refused or 'success'}, got {output}")
             return output.strip()
@@ -59,7 +59,7 @@ def selftest():
                 fail("missing inline report data")
             return json.loads(script[1])
 
-        command("one", refused="usage: python -m tools.tuning")
+        command("one", refused="usage: python -m tools.benchmarks.tuning")
         command("../outside", "B", refused="unsafe report path")
         for config in ({"provider": "codex", "workers": 4}, {"provider": "claude", "workers": 5},
                        {"provider": "antigravity", "workers": 4}, {"profile": "economy", "workers": 2},

@@ -1,4 +1,4 @@
-# HTML reports
+# Reports and local measurements
 
 Open `docs/reviews/milestone-performance-report.html` in a browser.
 The page includes the data it displays. It works offline when you open it directly.
@@ -79,12 +79,34 @@ A large milestone may have more fixes because it contains more work.
 The review rate alone cannot establish a change in quality.
 The report groups agent measurements by plan ID and excludes parked trials.
 Missing logs leave usage unknown. Check the coverage counts before comparing totals.
-Use [matched trials](BENCHMARK.md) to evaluate a model or workflow change.
+
+## Agent usage
+
+Use `python -m tools.benchmark report` for a local summary of `agent-runs.jsonl`. Supply a path to inspect a separate log.
+The report counts statuses, observed models, usage sources, rate limit snapshots and missing measurements. A model mismatch can reflect an alias or override.
+Older logs can attribute a request to the wrong agent. A stop measures lifecycle only. The batch merge validates replies separately.
+The report derives missing Claude totals only when `input`, `output`, `cache_read` and `cache_write` all contain valid counts.
+Run `python -m tools.benchmark selftest` to check reporting and Codex observations offline.
+
+## Codex observations
+
+Run `python -m tools.benchmark observe FILE` on a local JSON array or JSONL file of Codex App Server notifications up to 16 MiB.
+For multiple threads, add `--thread ID`. Use a fresh thread per run. A resumed thread includes earlier usage.
+The command prints counters without storing the events. The stop hook also reads notifications in the agent's JSONL file when available.
+
+- `thread/tokenUsage/updated` supplies the latest cumulative `total` for one thread. It takes precedence over transcript totals. Never add snapshots together.
+- `input` excludes `cache_read`. `output` includes `reasoning_output`. `tokens` counts both subsets once. Claude totals include cache writes.
+- `account/rateLimits/updated` describes account windows. Other sessions can affect them. Never convert window percentages to task charges or quota usage.
+- `usage_source` and `rate_limits_source` identify observations independently. Missing observations stay `null`.
+
+## Review statistics
+
+Run `python -m tools.review_yield` in the project for archived review counts, fixed Important problems by round and later bug counts.
+Use `python -m tools.review_yield models` to inspect available run labels, model usage and problem causes.
+Differences in task difficulty and missing records can affect them.
+Never attribute later bugs to one review strategy from these totals. Preserve all mandatory reviews and security checks.
 
 ## One-off reports
-
-For paired [workflow trials](BENCHMARK.md), `python -m tools.tuning A.jsonl B.jsonl` writes `YYYYMMDD-HHMM-Workflow-Tuning.html`.
-The page compares both configurations, shows gaps in the evidence and suggests the next checks.
 
 Use a title to freeze the current milestone comparison. Add `--text` to make a page from a UTF-8 text file in the project.
 

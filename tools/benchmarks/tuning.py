@@ -3,10 +3,10 @@ import json
 
 from tools import reports
 from tools._lib import ROOT, fail, main, rel
-from tools.benchmark import project_report
+from tools.benchmarks.trials import project_report
 
-USAGE = "usage: python -m tools.tuning A.jsonl B.jsonl [A2.jsonl B2.jsonl ...] | selftest"
-TEMPLATE = ROOT / "tools/tuning.html"
+USAGE = "usage: python -m tools.benchmarks.tuning A.jsonl B.jsonl [A2.jsonl B2.jsonl ...] | selftest"
+TEMPLATE = ROOT / "tools/benchmarks/tuning.html"
 MARKER = "__TUNING_DATA__"
 
 
@@ -82,9 +82,12 @@ def render(paths):
 
 def run(args):
     if args == ["selftest"]:
-        from tools import tuning_test
+        from tools.benchmarks import tuning_test
 
         return tuning_test.selftest()
+    if args in (["--help"], ["-h"]):
+        print(USAGE)
+        return
     if len(args) < 2 or len(args) % 2:
         fail(USAGE)
     try:

@@ -7,8 +7,9 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from tools import benchmark, benchmark_run
+from tools import benchmark
 from tools._lib import ROOT, fail, git_ok, main, rel
+from tools.benchmarks.run import load_cases, save_rows
 from tools.reports import checked, save
 from tools.routing import PI_MODEL
 from tools.workers import digest, load, temporary
@@ -50,7 +51,7 @@ def collect(options, adapter, manifest, plan, jobs):
             fail("CLI metadata changed since the series started")
     if not options.resume:
         folder.mkdir(mode=0o700, parents=True)
-        benchmark_run.save_rows(raw, [])
+        save_rows(raw, [])
     snapshot = digest(records)
     for trial, case in remaining:
         part = case["parts"][0]
@@ -79,8 +80,8 @@ def collect(options, adapter, manifest, plan, jobs):
         plan["snapshots"].append(snapshot)
         save(manifest, json.dumps(plan, indent=2) + "\n")
         save(raw, "".join(json.dumps(record) + "\n" for record in records))
-    benchmark_run.save_rows(blind, (dict(id=row["id"], task=row["task"], answers=[row["parts"][0]["answer"]])
-                                   for row in sorted(records, key=lambda row: row["id"])))
+    save_rows(blind, (dict(id=row["id"], task=row["task"], answers=[row["parts"][0]["answer"]])
+                      for row in sorted(records, key=lambda row: row["id"])))
     result = dict(dry_run=False, calls=len(records), attempts=attempts, controls=plan["controls"],
                   failed=sum(row["passed"] is False for row in records),
                   deferred=sum(row["passed"] is None for row in records))
@@ -93,15 +94,15 @@ def collect(options, adapter, manifest, plan, jobs):
 
 def run(args, adapter=None):
     if args == ["selftest"]:
-        from tools import benchmark_codex, benchmark_pi, benchmark_series_test
+        from tools.benchmarks import codex, pi, series_test
 
-        benchmark_pi.selftest()
-        benchmark_codex.selftest()
-        return benchmark_series_test.selftest()
-    parser = argparse.ArgumentParser(prog="python -m tools.benchmark_series", allow_abbrev=False,
-                                     epilog="Run python -m tools.benchmark_series selftest for offline checks.")
+        pi.selftest()
+        codex.selftest()
+        return series_test.selftest()
+    parser = argparse.ArgumentParser(prog="python -m tools.benchmarks.series", allow_abbrev=False,
+                                     epilog="Run python -m tools.benchmarks.series selftest for offline checks.")
     parser.add_argument("suite", help="Ignored JSON suite with one prompt per case")
-    parser.add_argument("output", help="Private folder in an ignored project tmp folder")
+    parser.add_argument("output", help="Private folder in an ignored template tmp folder")
     parser.add_argument("--provider", choices=("pi", "codex"), required=True)
     parser.add_argument("--cli", required=True, help="Absolute path to the CLI executable")
     parser.add_argument("--model", help="Required for Codex. Pi uses the pinned Strata model.")
@@ -118,7 +119,7 @@ def run(args, adapter=None):
         fail("Use --cli with an absolute executable path")
     if options.provider == "pi":
         if adapter is None:
-            from tools import benchmark_pi as adapter
+            from tools.benchmarks import pi as adapter
         if options.effort:
             fail("Omit --effort for Pi")
         if options.model is None:
@@ -126,11 +127,11 @@ def run(args, adapter=None):
         adapter.validate_model(options.model)
     else:
         if adapter is None:
-            from tools import benchmark_codex as adapter
+            from tools.benchmarks import codex as adapter
         if not options.effort or options.model not in adapter.MODELS:
             fail("Use a supported Codex model and an explicit --effort")
     try:
-        cases = benchmark_run.load_cases(options.suite, 1, adapter.validate_prompt)
+        cases = load_cases(options.suite, 1, adapter.validate_prompt)
         if any(len(case["parts"]) != 1 for case in cases):
             fail("Use exactly one prompt per case")
         manifest = temporary(str(Path(options.output) / "manifest.json"))

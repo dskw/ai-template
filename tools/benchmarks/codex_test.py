@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools._lib import Fail, fail
-from tools.benchmark_codex import invoke, preflight, run
+from tools.benchmarks.codex import invoke, preflight, run
 
 
 def selftest():

@@ -4,8 +4,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from tools import benchmark_series
 from tools._lib import ROOT, Fail, fail, read, rel, write
+from tools.benchmarks import series
 from tools.routing import PI_MODEL
 
 
@@ -61,7 +61,7 @@ def selftest():
                 argv.append("--execute")
             with redirect_stdout(StringIO()) as output:
                 try:
-                    benchmark_series.run(argv, Offline)
+                    series.run(argv, Offline)
                 except Fail as error:
                     if refused and refused in str(error):
                         return
@@ -132,8 +132,8 @@ def selftest():
         checks["validate before execution"] = len(calls) == 9 and not (root / "bad").exists()
     errors = [name for name, result in checks.items() if not result]
     if errors:
-        fail(f"benchmark_series selftest failed: {', '.join(errors)}")
-    print(f"benchmark_series selftest passed: {len(checks)} checks")
+        fail(f"benchmarks.series selftest failed: {', '.join(errors)}")
+    print(f"benchmarks.series selftest passed: {len(checks)} checks")
 
 
 if __name__ == "__main__":

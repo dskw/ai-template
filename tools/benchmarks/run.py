@@ -7,8 +7,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from tools import benchmark, benchmark_claude
+from tools import benchmark
 from tools._lib import fail, git_ok, main, rel
+from tools.benchmarks import claude
+from tools.benchmarks.trials import target
 from tools.reports import save
 from tools.routing import LIMITS, unique
 from tools.workers import bounded, digest, temporary
@@ -32,7 +34,7 @@ def load_cases(path, workers, validate_prompt):
         if not task or task in seen:
             fail("Expected a unique task label")
         seen.add(task)
-        benchmark.target(benchmark.label(case["checkout"]) or "", PROVIDER, "balanced")
+        target(benchmark.label(case["checkout"]) or "", PROVIDER, "balanced")
         if "parts" not in case:
             case["parts"] = [{"prompt": case.pop("prompt"), "expected": case.pop("expected")}]
         parts = case["parts"]
@@ -83,7 +85,7 @@ def measure(parts, workers, invoke):
     if price is not None and not benchmark.valid(price, decimal=True):
         fail("List price total is too large")
     allowance = {}
-    for key in benchmark_claude.WINDOWS:
+    for key in claude.WINDOWS:
         windows = [(reply.get("allowance") or {}).get(key) for reply in replies]
         if workers == 1:
             allowance[key] = windows[-1]
@@ -140,15 +142,16 @@ def collect(folder, cases, plan, invoke):
     return {"effort": effort, "models": models, "failed": sum(not row["passed"] for row in records)}
 
 
-def run(args, adapter=benchmark_claude):
+def run(args, adapter=claude):
     if args == ["selftest"]:
-        from tools import benchmark_run_test
+        from tools.benchmarks import run_test
 
-        benchmark_claude.selftest()
-        return benchmark_run_test.selftest()
-    parser = argparse.ArgumentParser(prog="python -m tools.benchmark_run", allow_abbrev=False)
-    parser.add_argument("suite", help="Ignored JSON suite in a project tmp folder")
-    parser.add_argument("output", help="New folder in an ignored project tmp folder")
+        claude.selftest()
+        return run_test.selftest()
+    parser = argparse.ArgumentParser(prog="python -m tools.benchmarks.run", allow_abbrev=False,
+                                     epilog="Run python -m tools.benchmarks.run selftest for offline checks.")
+    parser.add_argument("suite", help="Ignored JSON suite in a template tmp folder")
+    parser.add_argument("output", help="New folder in an ignored template tmp folder")
     parser.add_argument("--execute", action="store_true", help="Send prompts through the CLI and save private results")
     parser.add_argument("--cli", help="Absolute path to the CLI executable for --execute")
     parser.add_argument("--model-a", choices=MODELS, default="sonnet")

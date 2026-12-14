@@ -10,7 +10,7 @@ from pathlib import Path
 from tools import local_status
 from tools._lib import Fail, fail
 from tools.agent_report import count
-from tools.benchmark_claude import validate_prompt as validate_excerpt
+from tools.benchmarks.claude import validate_prompt as validate_excerpt
 from tools.routing import PI_CONTEXT, PI_MODEL, PI_PROVIDER, pi_profile, unique
 
 
@@ -138,5 +138,5 @@ def invoke(executable, model, effort, prompt, timeout):
 
 
 def selftest():
-    from tools.benchmark_pi_test import selftest as run
+    from tools.benchmarks.pi_test import selftest as run
     run()

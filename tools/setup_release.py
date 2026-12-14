@@ -15,6 +15,10 @@ from tools.setup_archive import LOCK, MANIFEST, REPOSITORY, load_zip, lock, mani
 
 UPDATE = ".agents/skills/setup-update/SKILL.md"
 GITHUB = f"github.com/{REPOSITORY}"
+RETIRED_BENCHMARKS = (
+    *(f"tools/benchmark_{name}{suffix}.py" for name in ("run", "series", "claude", "codex", "pi") for suffix in ("", "_test")),
+    "tools/BENCHMARK.md", "tools/tuning.html", "tools/tuning.py", "tools/tuning_test.py",
+)
 
 
 def command(*args, cwd=ROOT, stdin=None):
@@ -179,12 +183,22 @@ def fixture(files, path):
 def install(files, path, previous):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        unpack(load_zip(previous) if previous else files, root)
+        base = load_zip(previous) if previous else files
+        unpack(base, root)
         command("git", "init", "-b", "main", cwd=root)
         if (root / "tools/experiment.py").is_file():
             tool(root, "experiment", "create", "trial", "Trial", "What did the run show?")
         documents = {p: p.read_bytes() for p in (root / "experiments").rglob("*.md")}
         if previous:
+            for name, data in (
+                ("docs/milestones/tmp/logs/agent-runs.jsonl", b'{"agent":"reviewer","tokens":7}\n'),
+                ("docs/milestones/tmp/logs/measurements/start.json", b'{"kind":"start","plan":"M001-P001","step":"S01","at":1}\n'),
+                ("docs/research/tmp/models/raw.jsonl", b'{"task":"local"}\n'),
+                ("docs/reviews/20260101-1200-Workflow-Tuning.html", b"Prior report\n"),
+                ("tools/benchmark_local.py", b"LOCAL = True\n"),
+            ):
+                documents[root / name] = data
+                write_bytes(root / name, data)
             write(root / "README.md", "Project text\n")
             agents = root / "AGENTS.md"
             write_bytes(agents, b"# Local project\n\n" + agents.read_bytes())
@@ -197,12 +211,31 @@ def install(files, path, previous):
                 command("git", "config", "--local", key, value, cwd=root)
             command("git", "add", ".", cwd=root)
             command("git", "commit", "-m", "Install previous setup", cwd=root)
-            tool(ROOT, "setup_update", "apply", "--target", root, "--base", previous, "--zip", path)
+            update = ("setup_update", "apply", "--target", root, "--base", previous, "--zip", path)
+            retired = [name for name in RETIRED_BENCHMARKS if name in base]
+            if retired:
+                name = retired[0]
+                write_bytes(root / name, base[name] + b"\nLOCAL = True\n")
+                command("git", "commit", "-am", "Customize retired source", cwd=root)
+                before = command("git", "rev-parse", "HEAD", cwd=root)
+                try:
+                    tool(ROOT, *update)
+                except Fail as error:
+                    if "setup conflicts, no changes written:" not in str(error) or name not in str(error).splitlines():
+                        raise
+                else:
+                    fail(f"upgrade overwrote a local edit to {name}")
+                if dirty_files(root) or command("git", "rev-parse", "HEAD", cwd=root) != before:
+                    fail("upgrade changed the project during a conflict")
+                write_bytes(root / name, base[name])
+                command("git", "commit", "-am", "Restore previous source", cwd=root)
+            tool(ROOT, *update)
             if (root / LOCK).read_bytes() != files[LOCK] or (root / "README.md").read_bytes() != b"Project text\n":
                 fail("upgrade did not advance the lock and preserve the project README")
             if agents.read_bytes() != b"# Local project\n\n" + files["AGENTS.md"]:
                 fail("upgrade did not preserve the local AGENTS.md edit")
-            if (root / "tools/retired.txt").exists() or (root / "tools/SETUP.md").read_bytes() != files["tools/SETUP.md"]:
+            if (any((root / name).exists() for name in (*retired, "tools/retired.txt"))
+                    or (root / "tools/SETUP.md").read_bytes() != files["tools/SETUP.md"]):
                 fail("upgrade did not install the new setup files and remove retired files")
         else:
             tool(root, "setup", "hooks")
@@ -214,12 +247,16 @@ def install(files, path, previous):
         if previous and viewer.read_bytes() != custom:
             fail("upgrade changed the project wiki viewer")
         if any(path.read_bytes() != data for path, data in documents.items()):
-            fail("installation changed an experiment")
+            fail("installation changed project files or measurements")
         tool(root, "experiment", "check")
         if not all((root / "docs/wiki/assets" / name).is_file() for name in LIBRARIES):
             fail("the project needs the offline wiki assets")
         tool(root, "build_wiki_bundle", "check")
         tool(root, "check")
+        tool(root, "benchmark", "selftest")
+        tool(root, "benchmark", "report")
+        tool(root, "review_yield", "models")
+        tool(root, "reports", "milestone")
     print("ok previous upgrade" if previous else "ok fresh install")
 
 
@@ -228,13 +265,15 @@ def check(path, previous):
     if UPDATE not in files or UPDATE.replace(".agents/", ".claude/") not in files:
         fail("missing setup-update skill")
     for name in files:
-        if name.startswith(("tools/setup_release", ".github/", "tools/distribution/")) or "/skills/setup-apply/" in name or "/skills/setup-release/" in name:
+        if (name in RETIRED_BENCHMARKS or name.startswith(("tools/benchmarks/", "tools/setup_release", ".github/", "tools/distribution/"))
+                or "/skills/setup-apply/" in name or "/skills/setup-release/" in name):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
     for name in (
         "provider", "project", "project_takeover", "setup", "setup_update", "setup_finding", "setup_release",
         "check", "build_wiki_bundle", "docs_lint", "experiment",
-        "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "benchmark_run", "benchmark_series", "tuning", "local_status", "workers",
+        "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "review_yield", "local_status", "workers",
+        "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
     ):
         tool(ROOT, name, "selftest")
     install(files, path, None)
@@ -298,6 +337,8 @@ def selftest():
                 "semver patch": suggest("v1.2.3", "fix: repaired") == "1.2.4",
                 "project skills": b"setup-update" in data and b"setup-apply" not in data and b"setup-release" not in data,
                 "ownership": owner(rules, UPDATE) == "setup" and owner(rules, "tools/setup_release.py") == "template",
+                "benchmark ownership": owner(rules, "tools/benchmarks/trials.py") == "template"
+                and all(owner(rules, name) == "setup" for name in (*RETIRED_BENCHMARKS, "tools/benchmark.py")),
                 "wiki ownership": owner(rules, "vendor/mermaid.min.js") == "setup" and all(
                     owner(rules, "docs/wiki/" + name) == "project" for name in ("README.md", "index.html", "assets/theme.css", "assets/offline.js")
                 ),

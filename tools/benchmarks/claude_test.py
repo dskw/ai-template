@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools._lib import Fail, fail
-from tools.benchmark_claude import invoke, preflight
+from tools.benchmarks.claude import invoke, preflight
 
 
 def selftest():

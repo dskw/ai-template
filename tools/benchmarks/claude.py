@@ -192,5 +192,5 @@ def invoke(executable, model, effort, prompt, timeout):
 
 
 def selftest():
-    from tools.benchmark_claude_test import selftest as run
+    from tools.benchmarks.claude_test import selftest as run
     run()

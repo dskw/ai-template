@@ -97,7 +97,7 @@ Follow `resume:` before any new operation. Use Git, the plan, problem rows and e
 Do not infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round.
 Keep previous conversations, agent logs and worker outputs optional. A provider switch needs no change to the project.
 
-For an explicit [benchmark experiment](BENCHMARK.md), a separate runner may send approved historical excerpts to the selected provider.
+For an explicit benchmark experiment, a separate runner in the template checkout may send approved historical excerpts to the selected provider.
 Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context.
 
 ### Pi with Strata
@@ -194,7 +194,7 @@ The lifecycle status in `agent-runs.jsonl` cannot establish correctness. Missing
 
 ### Measurement
 
-Run `python -m tools.benchmark report` on the local agent log. See [Benchmark](BENCHMARK.md) for controlled comparisons.
+Run `python -m tools.benchmark report` on the local agent log. See [Agent usage](REPORTS.md#agent-usage) for log details and Codex observations.
 An unavailable measurement is unknown. A binding records intent. Only the provider can supply an observation.
 When comparing models, include cost per accepted result and changes in subscription usage when available.
 Keep API list prices separate from subscription charges. Mark missing measurements as unknown.

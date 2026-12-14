@@ -9,8 +9,8 @@ from pathlib import Path
 
 from tools._lib import Fail, fail, main
 from tools.agent_report import count, rate_limits
-from tools.benchmark import WINDOWS
-from tools.benchmark_claude import _OS_KEYS, validate_prompt
+from tools.benchmarks.claude import _OS_KEYS, validate_prompt
+from tools.benchmarks.trials import WINDOWS
 from tools.provider import EFFORTS
 from tools.routing import unique
 
@@ -227,14 +227,14 @@ def invoke(executable, model, effort, prompt, timeout):
 
 
 def selftest():
-    from tools.benchmark_codex_test import selftest as run
+    from tools.benchmarks.codex_test import selftest as run
     run()
 
 
 def run(args):
     if args == ["selftest"]:
         return selftest()
-    parser = argparse.ArgumentParser(prog="python -m tools.benchmark_codex", allow_abbrev=False,
+    parser = argparse.ArgumentParser(prog="python -m tools.benchmarks.codex", allow_abbrev=False,
                                      description="Read ChatGPT allowance windows. Use selftest for offline checks.")
     parser.add_argument("--cli", required=True, help="Absolute path to the Codex executable")
     print(json.dumps(_meter(parser.parse_args(args).cli)))

@@ -6,8 +6,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from tools import benchmark, benchmark_claude, benchmark_run
 from tools._lib import ROOT, Fail, fail, read, rel, write
+from tools.benchmarks import claude, run, trials
 
 
 def selftest():
@@ -21,7 +21,7 @@ def selftest():
         calls = []
 
         class Offline:
-            validate_prompt = staticmethod(benchmark_claude.validate_prompt)
+            validate_prompt = staticmethod(claude.validate_prompt)
             starts = 0
             barrier = None
             limit = None
@@ -53,7 +53,7 @@ def selftest():
                 argv.extend(["--execute", "--cli", exe])
             with redirect_stdout(StringIO()) as output:
                 try:
-                    benchmark_run.run(argv, Offline)
+                    run.run(argv, Offline)
                 except Fail as error:
                     if refused and refused in str(error):
                         return
@@ -82,17 +82,17 @@ def selftest():
         checks["invocation order"] = (re.fullmatch("[a-f0-9]{32}", batch) and
                                       all(row["allowance"]["batch"] == batch and row["allowance"]["order"] == i
                                           for i, row in enumerate(raw, 1)))
-        trials = {(name, row["task"]): row for name in ("A", "B", "A2", "B2") for row in rows(f"out/{name}.jsonl")}
-        checks["matched observations"] = all(trials[row["trial"], row["task"]]["allowance"] == row["allowance"] for row in raw)
+        rows_by_task = {(name, row["task"]): row for name in ("A", "B", "A2", "B2") for row in rows(f"out/{name}.jsonl")}
+        checks["matched observations"] = all(rows_by_task[row["trial"], row["task"]]["allowance"] == row["allowance"] for row in raw)
         checks["list prices"] = all(row["list_usd"] == (0.0001252 if row["task"] == "x0" else None)
-                                    and row.get("cost_usd") is row.get("quota_units") is None for row in trials.values())
+                                    and row.get("cost_usd") is row.get("quota_units") is None for row in rows_by_task.values())
         checks["prompts only"] = [prompt for _, prompt in calls] == ["prompt0", "prompt0", "prompt1", "prompt1"] * 2
         blind = rows("out/blind.jsonl")
         checks["blind"] = (len({item["id"] for item in blind}) == 8 and all(set(item) == {"task", "id", "answers"} for item in blind)
                            and {item["id"]: item["answers"] for item in blind} ==
                            {item["id"]: [item["parts"][0]["answer"]] for item in raw})
         paths = [root / "out" / (name + ".jsonl") for name in ("A", "B", "A2", "B2")]
-        report = benchmark.project_report(paths)
+        report = trials.project_report(paths)
         first = report["rounds"][0]
         checks["grading"] = (result["failed"] == 4 and first["A"]["pass_rate"] == 1 and first["B"]["pass_rate"] == 0
                              and first["B"]["unverified"] == [] and first["A"]["escaped_defects"]["sum"] is None)
@@ -115,7 +115,7 @@ def selftest():
         Offline.barrier = threading.Barrier(4)
         parallel_args = ("--model-b", "sonnet", "--workers-a", "4", "--pairs", "1", "--effort", "medium")
         group = command("group", *parallel_args)
-        pair = benchmark.project_report([root / "group/A.jsonl", root / "group/B.jsonl"])["rounds"][0]
+        pair = trials.project_report([root / "group/A.jsonl", root / "group/B.jsonl"])["rounds"][0]
         checks["concurrency"] = (pair["setting"] == "workers" and pair["A"]["workers"] == 4 and pair["B"]["workers"] == 1
                                  and pair["A"]["effort"] == "medium" and pair["delta"]["tokens"] is None and group["calls"] == 8)
         parallel, serial = rows("group/A.jsonl")[0], rows("group/B.jsonl")[0]
@@ -139,5 +139,5 @@ def selftest():
         checks["validate before execution"] = len(calls) == 8 and not (root / "bad").exists()
     errors = [name for name, result in checks.items() if not result]
     if errors:
-        fail(f"benchmark_run selftest failed: {', '.join(errors)}")
-    print(f"benchmark_run selftest passed: {len(checks)} checks")
+        fail(f"benchmarks.run selftest failed: {', '.join(errors)}")
+    print(f"benchmarks.run selftest passed: {len(checks)} checks")
