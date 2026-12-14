@@ -90,6 +90,7 @@ def snapshot(groups):
 
 
 def prepare(provider, profile, kind=None, task=None, groups=None, logs=None, *, project=None, jobs=None, slots=None, no_native=False):
+    no_native = no_native or (provider or os.environ.get("SETUP_PROVIDER")) == "pi"
     shared = (kind, task, groups)
     if (jobs is not None and any(value is not None for value in shared)) or (jobs is None and not all(shared)):
         fail("use repeated --job or supply --kind, --task and --path")
@@ -228,6 +229,8 @@ def merge(batch, files, logs=None, *, provider=None, project=None):
 
 
 def check_routes(jobs, provider, batch, project):
+    if provider == "pi" and batch.get("no_native") is not True:
+        fail("Pi requires an in-session batch.")
     targets = {}
     for key, job in jobs.items():
         binding = job["route"]
@@ -238,6 +241,8 @@ def check_routes(jobs, provider, batch, project):
             targets[role] = route(provider, binding["profile"], agent=role, tier="light",
                                   project=project, no_native=batch.get("no_native", False))
         target = targets[role]
+        if target.get("blocked"):
+            fail(target["blocked"])
         if any(binding[name] != value for name, value in target.items()) or binding["marker"] != "setup-request=" + key:
             fail("worker route changed, prepare a new batch")
         if not 1 <= batch["limit"] <= (target["limit"] if target["native"] else 1):
@@ -307,6 +312,7 @@ def selftest():
     from tools.agent_report import RUN_LOG
     from tools.providers.kilo import LOCAL_MODEL
     from tools.agent_guard import allowed_refusal
+    from tools.routing import sample_pi
 
     def rejected(function, *args, **kwargs):
         try:
@@ -418,6 +424,21 @@ def selftest():
                 and [json.loads(line) for line in read(logs / RUN_LOG).splitlines()] == rows
             )
         cases["local cap"] = len(next_wave(batch, "kilo", 6, [], logs, project=pinned)["jobs"]) == 1
+        with patch.dict(os.environ, sample_pi(logs)):
+            portable = prepare("pi", None, logs=logs, jobs=goals[:2], slots=0, project={})
+            current = next_wave(portable, "pi", 8, [], logs, project={})
+            first_job, = current["jobs"]
+            answer(first_job, files[0])
+            final = next_wave(current, "pi", 0, files[:1], logs, project={})
+            second_job, = final["jobs"]
+            answer(second_job, files[1])
+            done = next_wave(final, "pi", 0, files[1:], logs, project={})
+            cases["Pi inline"] = (portable["no_native"] and portable["limit"] == 1 and done["status"] == "ok"
+                                  and [json.loads(line) for line in read(logs / RUN_LOG).splitlines()] == rows)
+            cases["Pi mixed batch"] = rejected(next_wave, mixed, "pi", 1, [], logs, project={})
+            sample_pi(logs, baseUrl="https://example.org")
+            cases["Pi changed endpoint"] = rejected(next_wave, portable, "pi", 1, [], logs, project={})
+        cases["Pi lost launcher"] = rejected(merge, portable, files, logs, project={})
         cases["premature"] = rejected(advance, mixed, 1, files)
         waiting = advance(mixed, 0)
         cases["wait"] = waiting["status"] == "wait" and not waiting["jobs"] and rejected(advance, waiting, -1)

@@ -11,16 +11,20 @@ from pathlib import Path
 
 from tools._lib import MODEL_TIERS, ROOT, Fail, fail, main, milestone_logs, model_request, profile_in_use, profile_project
 from tools.provider import PROVIDERS, SUBAGENT_STOP, binding_errors, model_of
+from tools.providers import pi
 from tools.providers.kilo import LOCAL_MODEL
 from tools.setup import PROGRAMS
 
-LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "kilo": 1}
+STRATA = "http://127.0.0.1:8080"
+PI_PROVIDER, PI_MODEL = pi.LOCAL_MODEL.split("/")
+PI_CONTEXT = 262144
+LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "kilo": 1, "pi": 1}
 PROFILES = {
     "economy": "Run one worker at a time. Skip optional work.",
     "balanced": "Use workers for independent tasks that justify a separate context.",
     "fast": "Start independent tasks together up to the limit.",
     "quality": "Ask a second worker to check high-risk findings independently.",
-    "local": "Run in sequence in the verified local Kilo session.",
+    "local": "Run in sequence in the verified local Strata session.",
 }
 ROLES = {
     **dict.fromkeys(("explore", "docs", "failure", "callers", "dependencies", "conventions"), "setup-explorer"),
@@ -42,6 +46,29 @@ def unique(pairs):
     if len(result) != len(pairs):
         fail("duplicate JSON field")
     return result
+
+
+def pi_profile(environment):
+    directory = Path(environment.get("PI_CODING_AGENT_DIR", ""))
+    if not directory.is_absolute() or directory.as_posix().startswith("//"):
+        fail("Start Pi with the portable launcher to set PI_CODING_AGENT_DIR.")
+    path = directory / "models.json"
+    try:
+        if not path.is_file() or path.stat().st_size > 1024 * 1024:
+            fail("Pi models.json missing or too large")
+        config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        provider = config["providers"][PI_PROVIDER]
+        model, = provider["models"]
+        if (set(config) == {"providers"} and set(config["providers"]) == {PI_PROVIDER}
+                and set(provider) <= {"baseUrl", "api", "apiKey", "models", "compat"}
+                and provider["baseUrl"] == STRATA + "/v1" and provider["api"] == "openai-completions"
+                and provider["apiKey"] == "local" and isinstance(provider["models"], list)
+                and set(model) <= {"id", "name", "reasoning", "input", "contextWindow", "maxTokens"}
+                and model["id"] == PI_MODEL and model["contextWindow"] == PI_CONTEXT):
+            return
+    except (OSError, KeyError, TypeError, ValueError, RecursionError):
+        pass
+    fail("Check the portable Pi models.json for the single local Strata model and endpoint.")
 
 
 def route(provider=None, profile=None, agent="worker", tier="light", *, project=None, environment=None,
@@ -78,11 +105,13 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         if errors:
             fail("\n".join(errors))
     binding, table = profile_in_use(project, provider)
-    local = provider == "kilo" and model_of(table.get("light")) == LOCAL_MODEL
+    local = provider == "pi" or (provider == "kilo" and model_of(table.get("light")) == LOCAL_MODEL)
     session_profile = environment.get("SETUP_PROFILE")
+    if provider == "pi" and session_profile not in (None, "local"):
+        fail("Pi requires the local profile for the whole session.")
     profile = profile or session_profile or ("local" if local else "balanced")
     if profile not in PROFILES or local != (profile == "local") or (session_profile == "local" and not local):
-        fail("The local profile requires Kilo with the Strata binding. Other sessions use economy, balanced, fast or quality.")
+        fail("The local profile requires portable Pi or Kilo with the Strata binding. Other sessions use economy, balanced, fast or quality.")
     actions = [text for reason, text in ESCALATIONS.items() if reason in escalate]
     blocked = ""
     if "missing-evidence" in escalate:
@@ -91,7 +120,16 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         blocked = "Escalate to the responsible full agent with the original inputs."
     elif escalate and not local and tier != "deep":
         tier = MODEL_TIERS[MODEL_TIERS.index(tier) + 1]
-    model, effort = model_request(table, provider, agent, tier)
+    if provider == "pi":
+        model, effort = pi.LOCAL_MODEL, ""
+        if session:
+            pi_profile(environment)
+        elif not blocked:
+            blocked = "Start the portable Pi launcher with SETUP_PROVIDER=pi before requesting work."
+        if not blocked and not excerpt and agent != "worker":
+            blocked = "Pi has no independent agents. Stop before a required full agent."
+    else:
+        model, effort = model_request(table, provider, agent, tier)
     native = not local and not no_native and free_slots != 0
     limit = LIMITS[provider] if native and profile != "economy" else 1
     strategy = PROFILES[profile]
@@ -132,17 +170,18 @@ def capabilities(selected, free_slots=None, no_native=False):
         "codex": ".codex/hooks.json",
         "antigravity": ".agents/hooks.json",
         "kilo": ".kilo/plugin/setup-hooks.ts",
+        "pi": ".pi/extensions/setup-hooks.ts",
     }[provider]
     agents = ROOT / Path(hooks).parts[0] / "agents"
     extension = ".toml" if provider == "codex" else ".md"
     evidence = {
         "cli_on_path": bool(shutil.which(PROGRAMS[provider])),
         "hooks_file_present": (ROOT / hooks).is_file(),
-        "agent_files": sorted(path.stem for path in agents.glob("*" + extension) if path.is_file()),
+        "agent_files": [] if provider == "pi" else sorted(path.stem for path in agents.glob("*" + extension) if path.is_file()),
     }
     client = {
-        "native": False if no_native else None,
-        "free_slots": free_slots,
+        "native": False if no_native or provider == "pi" else None,
+        "free_slots": 0 if provider == "pi" else free_slots,
         "verify": [
             "Check the active client, including extensions without a CLI.",
             "Confirm available roles, model choices, effort, hooks, tool permissions and free slots.",
@@ -158,6 +197,8 @@ def capabilities(selected, free_slots=None, no_native=False):
     elif provider == "claude":
         client["verify"].append("Check model and effort overrides in the active session.")
     elif selected["profile"] == "local":
+        if provider == "pi":
+            client["verify"] = ["Check the portable Pi launcher and trusted project extension. Process excerpts in this session only."]
         client["verify"].append("Run python -m tools.local_status strata first. Verify the loaded model. Stop if either check fails.")
     return {"policy": selected, "local_evidence": evidence, "client": client}
 
@@ -186,7 +227,19 @@ def request(selected, logs=None):
     return result
 
 
+def sample_pi(folder, **overrides):
+    from tools._lib import write
+
+    model = {"id": PI_MODEL, "contextWindow": 262144, "input": ["text"], "maxTokens": 8192}
+    provider = {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions",
+                "apiKey": "local", "models": [model], **overrides}
+    write(Path(folder) / "models.json", json.dumps({"providers": {"strata": provider}}))
+    return {"SETUP_PROVIDER": "pi", "PI_CODING_AGENT_DIR": str(folder), "SETUP_PROFILE": "local"}
+
+
 def selftest():
+    from tools._lib import write
+
     project = {
         "models": {
             "claude": {"light": "haiku", "standard": "sonnet", "deep": "opus"},
@@ -253,7 +306,15 @@ def selftest():
     }
     for name in PROVIDERS:
         evidence = capabilities(choose(name))["local_evidence"]
-        cases[name + " files"] = "reviewer" in evidence["agent_files"] and evidence["hooks_file_present"]
+        agents = evidence["agent_files"]
+        cases[name + " files"] = (not agents if name == "pi" else "reviewer" in agents) and evidence["hooks_file_present"]
+    preview = capabilities(choose("pi", free_slots=4), 4)
+    cases["Pi offline"] = preview["client"]["native"] is False and preview["client"]["free_slots"] == 0 and preview["policy"].get("blocked")
+    cases["Pi local only"] = all(rejected("pi", name) for name in PROFILES if name != "local")
+    cases["Pi launcher"] = rejected(environment={"SETUP_PROVIDER": "pi"})
+    project["models"]["pi"] = dict.fromkeys(MODEL_TIERS, "inherit")
+    cases["Pi project override"] = rejected("pi")
+    del project["models"]["pi"]
     project["models"]["kilo"] = {tier: "remote/model" for tier in MODEL_TIERS}
     cases["no local override"] = rejected("kilo", "local") and choose("codex") == codex
     remote = choose("kilo")
@@ -269,7 +330,9 @@ def selftest():
     cases["single Kilo model"] = rejected("kilo")
     project["models"]["kilo"] = {tier: "inherit" for tier in MODEL_TIERS}
     cases["explicit inheritance"] = choose("kilo")["profile"] == "balanced" and rejected("kilo", "local")
-    with tempfile.TemporaryDirectory() as folder:
+    temp = ROOT / "docs/milestones/tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=temp) as folder:
         try:
             request(missing, Path(folder))
             cases["blocked request"] = False
@@ -278,6 +341,26 @@ def selftest():
         first = request(codex, Path(folder))
         second = request(codex, Path(folder))
         cases["distinct requests"] = first["marker"] != second["marker"] and "telemetry" not in first
+        portable = sample_pi(folder)
+        inline = choose(agent="setup-explorer", environment=portable, free_slots=8)
+        cases["Pi local"] = (inline["model"] == pi.LOCAL_MODEL and inline["profile"] == "local" and inline["limit"] == 1
+                             and not inline["native"] and not inline["stop_hook"] and not inline.get("blocked"))
+        cases["Pi no full agent"] = all(choose(environment=portable, task=task).get("blocked") for task in ("review", "implementation", "security"))
+        cases["Pi session"] = rejected("codex", environment=portable) and rejected("pi", "local", environment={**portable, "SETUP_PROFILE": "fast"})
+        model = {"id": PI_MODEL, "contextWindow": 262144}
+        cases["Pi overrides"] = all(rejected(environment=sample_pi(folder, **change)) for change in (
+            {"baseUrl": "https://example.org/v1"}, {"apiKey": "!command"}, {"api": "other"}, {"headers": {}},
+            {"models": [model, model]}, {"models": [{**model, "id": "other"}]},
+            {"models": [{**model, "contextWindow": 8192}]}, {"models": [{**model, "baseUrl": "https://example.org"}]},
+        ))
+        sample_pi(folder)
+        path = Path(folder) / "models.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["providers"]["cloud"] = {}
+        write(path, json.dumps(data))
+        cases["Pi mixed providers"] = rejected(environment=portable)
+        write(path, '{"providers": {}, "providers": {}}')
+        cases["Pi malformed"] = rejected(environment=portable)
     errors = [name for name, result in cases.items() if not result]
     if errors:
         fail(f"routing selftest failed: {', '.join(errors)}")
