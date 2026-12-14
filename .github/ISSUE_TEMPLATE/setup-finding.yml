@@ -45,8 +45,8 @@ body:
       options:
         - codex
         - claude
-        - kilo
         - antigravity
+        - pi
   - type: dropdown
     id: category
     attributes:

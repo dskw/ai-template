@@ -19,7 +19,7 @@ from pathlib import Path
 from tools._lib import PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 from tools.routing import INVOCATION, REPLY_KEYS, ROLES, request_store, unique
 
-USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex] | finish INVOCATION --provider kilo|antigravity --agent AGENT [--status STATUS] | selftest"
+USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex] | finish INVOCATION --provider antigravity --agent AGENT [--status STATUS] | selftest"
 REPORTS = "reports"
 # the research files that the caller of a researcher commits
 RESEARCH = "docs/research/**"
@@ -465,7 +465,7 @@ def save_run(logs, invocation, provider, agent, status, root, usage, tracked=Tru
 
 
 def finish(invocation, provider, agent, status="completed", logs=None):
-    if not isinstance(invocation, str) or not INVOCATION.fullmatch(invocation) or provider not in ("kilo", "antigravity") or status not in ("completed", "failed", "incomplete"):
+    if not isinstance(invocation, str) or not INVOCATION.fullmatch(invocation) or provider != "antigravity" or status not in ("completed", "failed", "incomplete"):
         return False
     try:
         return save_run(logs or milestone_logs(), invocation, provider, agent, status, ROOT, run_usage([], provider))
@@ -724,14 +724,11 @@ def selftest():
             errors.append("a Claude stop logs a separate invocation")
         if not record_run({"cwd": folder, "agent_id": "missing"}, "reviewer", "codex", logs):
             errors.append("an absent transcript still records a stop")
-        from tools.providers.kilo import LOCAL_MODEL
-
-        pinned = {"models": {"kilo": dict.fromkeys(("light", "standard", "deep"), LOCAL_MODEL)}}
-        local = request(route("kilo", "local", "reviewer", project=pinned, environment={}), logs)
-        if finish(local["invocation"], "antigravity", "reviewer", logs=logs):
+        manual = request(route("antigravity", "balanced", "reviewer", project={}, environment={}), logs)
+        if finish(other["invocation"], "antigravity", "reviewer", logs=logs):
             errors.append("a request must match the provider")
-        if not finish(local["invocation"], "kilo", "reviewer", "failed", logs) or finish(local["invocation"], "kilo", "reviewer", logs=logs):
-            errors.append("a local completion logs once")
+        if not finish(manual["invocation"], "antigravity", "reviewer", "failed", logs) or finish(manual["invocation"], "antigravity", "reviewer", logs=logs):
+            errors.append("an Antigravity completion logs once")
         rows = [json.loads(line) for line in read(logs / RUN_LOG).splitlines()]
         if len(rows) != 4 or [rows[0][key] for key in ("asked_model", "observed_model", "asked_effort", "observed_effort", "input", "cache_read", "output", "duration_ms")] != ["small", "actual", "low", None, 11, 4, 9, 600]:
             errors.append("Codex keeps requests separate from observations and counts each cumulative total once")
@@ -803,7 +800,7 @@ def run(args):
     if args[:1] == ["finish"]:
         parser = argparse.ArgumentParser(prog="python -m tools.agent_report finish")
         parser.add_argument("invocation")
-        parser.add_argument("--provider", choices=("antigravity", "kilo"), required=True)
+        parser.add_argument("--provider", choices=("antigravity",), required=True)
         parser.add_argument("--agent", required=True)
         parser.add_argument("--status", choices=("completed", "failed", "incomplete"), default="completed")
         if not finish(**vars(parser.parse_args(args[1:]))):

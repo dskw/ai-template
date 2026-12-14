@@ -6,65 +6,8 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
-from tools._lib import ROOT, Fail, fail, main, profile_project, write
-from tools.provider import split
-from tools.providers.kilo import LOCAL_MODEL
+from tools._lib import ROOT, Fail, fail, main, profile_project
 from tools.routing import PI_CONTEXT, PI_MODEL, STRATA, route, unique
-
-PROVIDER, MODEL = LOCAL_MODEL.split("/")
-STRING = r'"(?:[^"\\]|\\.)*"'
-
-
-def jsonc(text):
-    for pattern in (r"//[^\r\n]*|/\*.*?\*/", r",(?=\s*[}\]])"):
-        text = re.sub(STRING + "|" + pattern, lambda m: m[0] if m[0].startswith('"') else " ", text, flags=re.DOTALL)
-    return json.loads(text, object_pairs_hook=unique)
-
-
-def configuration(path, label):
-    try:
-        if not path.is_file() or path.stat().st_size > 1024 * 1024:
-            fail(f"{label} kilo.jsonc missing or too large")
-        return jsonc(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError, RecursionError):
-        fail(f"Cannot read {label} kilo.jsonc. Check the JSONC syntax and UTF-8 encoding.")
-
-
-def pinned(project, user):
-    if not isinstance(project, dict) or not isinstance(user, dict):
-        return False
-    try:
-        provider = user["provider"][PROVIDER]
-        model = provider["models"][MODEL]
-        for config in (project, user):
-            agents = config.get("agent", {})
-            if not isinstance(agents, dict) or any(
-                not isinstance(agent, dict) or agent.get("model", LOCAL_MODEL) != LOCAL_MODEL for agent in agents.values()
-            ):
-                return False
-        return (
-            project["enabled_providers"] == [PROVIDER]
-            and all(project[key] == LOCAL_MODEL for key in ("model", "small_model", "memory_model"))
-            and "provider" not in project
-            and provider["npm"] == "@ai-sdk/openai-compatible"
-            and provider["options"]["baseURL"] == STRATA + "/v1"
-            and isinstance(model, dict)
-            and "provider" not in model
-            and isinstance(model.get("options", {}), dict)
-            and "baseURL" not in model.get("options", {})
-        )
-    except (KeyError, TypeError):
-        return False
-
-
-def roles_pinned(root):
-    roles = root / ".kilo/agents"
-    expected = {roles / path.name for path in (root / ".agents/source/agents").glob("*.md")}
-    files = set(roles.rglob("*.md"))
-    try:
-        return bool(expected) and expected <= files and all(split(path)[1].get("model") == LOCAL_MODEL for path in files)
-    except Fail:
-        return False
 
 
 def endpoint(url):
@@ -136,10 +79,6 @@ def selftest():
             return True
         return False
 
-    project = {"enabled_providers": [PROVIDER], "model": LOCAL_MODEL, "small_model": LOCAL_MODEL, "memory_model": LOCAL_MODEL}
-    user = jsonc('{"provider":{"local-llamacpp":{"npm":"@ai-sdk/openai-compatible", // local\n"options":{"baseURL":"http://127.0.0.1:8080/v1"},"models":{"strata":{},},/*end*/}}}')
-    provider = user["provider"][PROVIDER]
-    remote = {"agent": {"reviewer": {"model": "other/model"}}}
     loaded = {
         "service": "strata", "model": "example-A", "loaded": True,
         "context": {"native": 8192, "max_positions": 4096}, "concurrency": {"serving": 4},
@@ -147,15 +86,6 @@ def selftest():
     free = {"paused": False, "owner": {"kind": "free"}, "services": {"strata": {"status": "stopped"}}}
     report = strata_report(loaded, "example-A")
     cases = {
-        "local": pinned(project, user),
-        "other provider": not pinned({**project, "enabled_providers": ["other"]}, user),
-        "mixed provider": not pinned({**project, "enabled_providers": [PROVIDER, "other"]}, user),
-        "other model": all(not pinned({**project, key: "other"}, user) for key in ("model", "small_model", "memory_model")),
-        "remote agent": not pinned({**project, **remote}, user) and not pinned(project, {**user, **remote}),
-        "missing provider": not pinned(project, {}),
-        "provider override": not pinned({**project, **user}, user),
-        "endpoint override": not pinned(project, {"provider": {PROVIDER: {**provider, "options": {"baseURL": "https://example.org"}}}}),
-        "duplicate fields": refused(jsonc, '{"loaded": false, "loaded": true}'),
         "loopback": endpoint("http://localhost:9000") == ("127.0.0.1", 9000),
         "other host": all(refused(endpoint, url) for url in ("http://example.org:8080", "http://127.0.0.1:8080@host:80", STRATA + "/path", STRATA + "?query", "http://localhost:0")),
         "loaded": report == strata_report(loaded) and "example-A" in report,
@@ -164,7 +94,7 @@ def selftest():
         "missing field": all(not ready("strata", {k: v for k, v in loaded.items() if k != key}) for key in loaded),
         "unloaded": all(not ready("strata", {**loaded, "loaded": value}) for value in (False, 1, "true", None)),
         "empty model": all(not ready("strata", {**loaded, "model": value}) for value in ("", " ", "bad\nname", None, 1)),
-        "exact model": all(refused(strata_report, loaded, value) for value in ("example", "example-a", LOCAL_MODEL)),
+        "exact model": all(refused(strata_report, loaded, value) for value in ("example", "example-a", PI_MODEL)),
         "bad limits": all(
             not ready("strata", {**loaded, section: {**loaded[section], field: value}})
             for section in ("context", "concurrency") for field in loaded[section] for value in (None, True, 0, -1, 1.5, "1")
@@ -180,13 +110,6 @@ def selftest():
     temp.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=temp) as folder:
         root = Path(folder)
-        write(root / ".agents/source/agents/example.md", "---\ntier: light\n---\n")
-        role = root / ".kilo/agents/example.md"
-        cases["missing role"] = not roles_pinned(root)
-        write(role, f"---\nmodel: {LOCAL_MODEL}\n---\n")
-        cases["local role"] = roles_pinned(root)
-        write(role, "---\nmodel: other/model\n---\n")
-        cases["remote role"] = not roles_pinned(root)
         with patch.dict(os.environ, sample_pi(root)), patch(__name__ + ".HTTPConnection") as connection:
             response = connection.return_value.getresponse.return_value.__enter__.return_value
             response.status = 200
@@ -200,8 +123,10 @@ def selftest():
             cases["Pi status"] = (output.getvalue().count("Pi pins verified.") == 2 and
                                   all(call.args == ("127.0.0.1", 8080) for call in connection.call_args_list) and
                                   all(call.args == ("GET", "/v1/status") for call in connection.return_value.request.call_args_list))
-            cases["Pi overrides"] = (refused(run, ["strata", "--provider", "kilo"]) and refused(run, ["strata", "--expect-model", "other"])
+            cases["Pi overrides"] = (refused(run, ["strata", "--provider", "codex"]) and refused(run, ["strata", "--expect-model", "other"])
                                      and refused(run, ["strata", "--provider", "pi", "--provider", "pi"]) and connection.call_count == 2)
+            response.read.return_value = b'{"loaded":false,' + json.dumps(actual).encode("utf-8")[1:]
+            cases["duplicate fields"] = refused(run, ["strata"])
             for name, changes in (("model", {"model": "other"}), ("native", {"context": {**context, "native": 262143}}),
                                   ("max positions", {"context": {**context, "max_positions": 262143}})):
                 response.read.return_value = json.dumps({**actual, **changes}).encode("utf-8")
@@ -218,25 +143,17 @@ def run(args):
     try:
         if args[:1] == ["strata"]:
             options = dict(zip(args[1::2], args[2::2]))
-            provider = options.get("--provider", os.environ.get("SETUP_PROVIDER", "kilo"))
+            provider = options.get("--provider", os.environ.get("SETUP_PROVIDER", "pi"))
             expected = options.get("--expect-model")
             if (len(args) != 1 + 2 * len(options) or options.keys() - {"--expect-model", "--provider"}
-                    or provider not in ("kilo", "pi") or (expected is not None and not expected.strip())):
-                fail("usage: python -m tools.local_status strata [--provider kilo|pi] [--expect-model NAME]")
+                    or provider != "pi" or (expected is not None and not expected.strip())):
+                fail("usage: python -m tools.local_status strata [--provider pi] [--expect-model NAME]")
             selected = route(provider, "local")
             if selected.get("blocked"):
                 fail(selected["blocked"])
-            if provider == "pi":
-                if expected is not None and expected != PI_MODEL:
-                    fail("Pi requires the exact portable Strata model")
-                expected, minimum, label = PI_MODEL, PI_CONTEXT, "Pi"
-            else:
-                project = configuration(ROOT / "kilo.jsonc", "project")
-                user = configuration(Path.home() / ".config/kilo/kilo.jsonc", "global")
-                if (ROOT / ".kilo/kilo.jsonc").exists() or not pinned(project, user) or not roles_pinned(ROOT):
-                    fail("Check the Kilo session, background and agent model pins and the global Strata provider")
-                minimum, label = 1, "Kilo"
-            print(f"{label} pins verified.", strata_report(status(STRATA, "/v1/status"), expected, minimum))
+            if expected is not None and expected != PI_MODEL:
+                fail("Pi requires the exact portable Strata model")
+            print("Pi pins verified.", strata_report(status(STRATA, "/v1/status"), PI_MODEL, PI_CONTEXT))
         elif args == ["broker"]:
             broker = profile_project().get("broker")
             if not isinstance(broker, dict) or not broker.get("url"):
@@ -245,7 +162,7 @@ def run(args):
                 fail("Broker generation unavailable or status incomplete")
             print("Broker available for queued jobs")
         else:
-            fail("usage: python -m tools.local_status strata [--provider kilo|pi] [--expect-model NAME] | broker | selftest")
+            fail("usage: python -m tools.local_status strata [--provider pi] [--expect-model NAME] | broker | selftest")
     except (OSError, HTTPException, ValueError, RuntimeError):
         fail("Cannot verify the local service. Check the configuration and service status.")
 

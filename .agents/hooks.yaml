@@ -8,7 +8,6 @@
   matcher:
     claude: .*
     codex: .*
-    kilo: .*
     pi: .*
     antigravity: .*
   command: python -m tools.timing start
@@ -17,7 +16,6 @@
   matcher:
     claude: .*
     codex: .*
-    kilo: .*
     pi: .*
     antigravity: .*
   command: python -m tools.timing end
@@ -26,7 +24,6 @@
   matcher:
     claude: Edit|Write
     codex: apply_patch|Edit|Write
-    kilo: edit|write|multiedit|apply_patch
     pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.pre_write
@@ -35,7 +32,6 @@
   matcher:
     claude: Bash
     codex: Bash
-    kilo: bash
     pi: bash
     antigravity: run_command
   command: python -m tools.agent_guard bash
@@ -44,7 +40,6 @@
   matcher:
     claude: Edit|Write
     codex: apply_patch|Edit|Write
-    kilo: edit|write|multiedit|apply_patch
     pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.agent_guard edit
@@ -53,7 +48,6 @@
   matcher:
     claude: Edit|Write
     codex: apply_patch|Edit|Write
-    kilo: edit|write|multiedit|apply_patch
     pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.post_write
@@ -61,7 +55,6 @@
 - event: post_tool_use
   matcher:
     claude: Read
-    kilo: read
     pi: read
     antigravity: read_file
   command: python -m tools.audit record

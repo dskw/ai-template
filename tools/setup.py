@@ -27,7 +27,7 @@ def add_hook_line(path, line):
 
 
 # the program of each provider, and the least version that a rule of tools/PROVIDER.md needs
-PROGRAMS = {"claude": "claude", "codex": "codex", "kilo": "kilo", "antigravity": "agy", "pi": "pi"}
+PROGRAMS = {"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi"}
 MINIMUMS = {"claude": ((2, 1, 292), "the effort of an agent start")}
 
 
@@ -99,7 +99,7 @@ def run(args):
             step(line)
     step("Codex: verify the effective configuration under the signed-in OS user; a sandbox account can load separate state")
     step("Codex: inspect project settings in /status and trust the generated definitions in /hooks in that native session")
-    step("Kilo: keep the Claude Code compatibility off")
+    step("Pi: start the portable launcher and check the trusted project extension")
     step("Antigravity: open this folder as the workspace, then check the hooks in /hooks")
     step("done. Run the project-init skill when tools/project.toml does not exist")
 

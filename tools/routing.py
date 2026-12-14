@@ -10,15 +10,14 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from tools._lib import MODEL_TIERS, ROOT, Fail, fail, main, milestone_logs, model_request, profile_in_use, profile_project
-from tools.provider import PROVIDERS, SUBAGENT_STOP, binding_errors, model_of
+from tools.provider import PROVIDERS, SUBAGENT_STOP, binding_errors
 from tools.providers import pi
-from tools.providers.kilo import LOCAL_MODEL
 from tools.setup import PROGRAMS
 
 STRATA = "http://127.0.0.1:8080"
 PI_PROVIDER, PI_MODEL = pi.LOCAL_MODEL.split("/")
 PI_CONTEXT = 262144
-LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "kilo": 1, "pi": 1}
+LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "pi": 1}
 PROFILES = {
     "economy": "Run one worker at a time. Skip optional work.",
     "balanced": "Use workers for independent tasks that justify a separate context.",
@@ -105,13 +104,13 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         if errors:
             fail("\n".join(errors))
     binding, table = profile_in_use(project, provider)
-    local = provider == "pi" or (provider == "kilo" and model_of(table.get("light")) == LOCAL_MODEL)
+    local = provider == "pi"
     session_profile = environment.get("SETUP_PROFILE")
-    if provider == "pi" and session_profile not in (None, "local"):
+    if local and session_profile not in (None, "local"):
         fail("Pi requires the local profile for the whole session.")
     profile = profile or session_profile or ("local" if local else "balanced")
     if profile not in PROFILES or local != (profile == "local") or (session_profile == "local" and not local):
-        fail("The local profile requires portable Pi or Kilo with the Strata binding. Other sessions use economy, balanced, fast or quality.")
+        fail("The local profile requires portable Pi. Other sessions use economy, balanced, fast or quality.")
     actions = [text for reason, text in ESCALATIONS.items() if reason in escalate]
     blocked = ""
     if "missing-evidence" in escalate:
@@ -120,7 +119,7 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         blocked = "Escalate to the responsible full agent with the original inputs."
     elif escalate and not local and tier != "deep":
         tier = MODEL_TIERS[MODEL_TIERS.index(tier) + 1]
-    if provider == "pi":
+    if local:
         model, effort = pi.LOCAL_MODEL, ""
         if session:
             pi_profile(environment)
@@ -169,8 +168,7 @@ def capabilities(selected, free_slots=None, no_native=False):
         "claude": ".claude/settings.json",
         "codex": ".codex/hooks.json",
         "antigravity": ".agents/hooks.json",
-        "kilo": ".kilo/plugin/setup-hooks.ts",
-        "pi": ".pi/extensions/setup-hooks.ts",
+        "pi": pi.EXTENSION,
     }[provider]
     agents = ROOT / Path(hooks).parts[0] / "agents"
     extension = ".toml" if provider == "codex" else ".md"
@@ -196,9 +194,8 @@ def capabilities(selected, free_slots=None, no_native=False):
         client["verify"].append("Check /status and /hooks in a trusted session. Start agents in fresh contexts.")
     elif provider == "claude":
         client["verify"].append("Check model and effort overrides in the active session.")
-    elif selected["profile"] == "local":
-        if provider == "pi":
-            client["verify"] = ["Check the portable Pi launcher and trusted project extension. Process excerpts in this session only."]
+    elif provider == "pi":
+        client["verify"] = ["Check the portable Pi launcher and trusted project extension. Process excerpts in this session only."]
         client["verify"].append("Run python -m tools.local_status strata first. Verify the loaded model. Stop if either check fails.")
     return {"policy": selected, "local_evidence": evidence, "client": client}
 
@@ -260,7 +257,6 @@ def selftest():
         return False
 
     codex = choose("codex")
-    kilo = choose("kilo")
     env = {"SETUP_PROVIDER": "claude", "SETUP_PROFILE": "fast"}
     security = choose("codex", "economy", task="security")
     expanded = choose("codex", task="implementation", escalate=["expanded-scope"])
@@ -274,14 +270,13 @@ def selftest():
         "missing provider": rejected(),
         "unknown provider": rejected("another"),
         "unknown profile": rejected("codex", "another"),
-        "no local cloud": rejected("claude", "local") and rejected("kilo", "local"),
+        "no local cloud": all(rejected(name, "local") for name in PROVIDERS if name != "pi"),
         "session": route(project=project, environment=env)["model"] == "haiku",
         "provider mismatch": rejected("codex", environment=env),
         "local session": rejected("claude", "fast", environment={"SETUP_PROFILE": "local"}),
         "per-agent binding": choose("codex", "quality", "reviewer", "deep")["model"] == "review",
         "explicit binding": (codex["model"], codex["effort"], codex["limit"]) == ("gpt-6-luna", "high", 3),
         "class": (choose("antigravity")["model"], choose("antigravity")["limit"]) == ("flash", 3),
-        "sequential": (kilo["profile"], kilo["model"], kilo["limit"], kilo["native"]) == ("balanced", "inherit", 1, True),
         "economy": choose("claude", "economy")["limit"] == 1 and choose("claude", "fast")["limit"] == 4,
         "unbound": route("codex", project={}, environment={})["model"] == "inherit",
         "lookup": choose("claude", "quality", task="lookup")["model"] == "haiku",
@@ -315,21 +310,6 @@ def selftest():
     project["models"]["pi"] = dict.fromkeys(MODEL_TIERS, "inherit")
     cases["Pi project override"] = rejected("pi")
     del project["models"]["pi"]
-    project["models"]["kilo"] = {tier: "remote/model" for tier in MODEL_TIERS}
-    cases["no local override"] = rejected("kilo", "local") and choose("codex") == codex
-    remote = choose("kilo")
-    cases["explicit Kilo binding"] = remote["profile"] == "balanced" and remote["model"] == "remote/model" and remote["limit"] == 1
-    project["models"]["kilo"]["reviewer"] = {"light": LOCAL_MODEL}
-    cases["no mixed Kilo"] = rejected("kilo")
-    project["models"]["kilo"] = {tier: LOCAL_MODEL for tier in MODEL_TIERS}
-    pinned = choose("kilo")
-    cases["local alias"] = pinned["model"] == LOCAL_MODEL and pinned["profile"] == "local" and not pinned["native"] and rejected("kilo", "fast")
-    difficult = choose("kilo", task="implementation", escalate=mixed, free_slots=8)
-    cases["local escalation"] = difficult["model"] == LOCAL_MODEL and difficult["limit"] == 1 and "fresh context" in difficult["strategy"] and not difficult["native"]
-    project["models"]["kilo"]["light"] = "inherit"
-    cases["single Kilo model"] = rejected("kilo")
-    project["models"]["kilo"] = {tier: "inherit" for tier in MODEL_TIERS}
-    cases["explicit inheritance"] = choose("kilo")["profile"] == "balanced" and rejected("kilo", "local")
     temp = ROOT / "docs/milestones/tmp"
     temp.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=temp) as folder:
@@ -345,6 +325,9 @@ def selftest():
         inline = choose(agent="setup-explorer", environment=portable, free_slots=8)
         cases["Pi local"] = (inline["model"] == pi.LOCAL_MODEL and inline["profile"] == "local" and inline["limit"] == 1
                              and not inline["native"] and not inline["stop_hook"] and not inline.get("blocked"))
+        difficult = choose(environment=portable, escalate=mixed, free_slots=8)
+        cases["Pi escalation"] = (difficult["model"] == pi.LOCAL_MODEL and difficult["limit"] == 1
+                                  and "fresh context" in difficult["strategy"] and not difficult["native"])
         cases["Pi no full agent"] = all(choose(environment=portable, task=task).get("blocked") for task in ("review", "implementation", "security"))
         cases["Pi session"] = rejected("codex", environment=portable) and rejected("pi", "local", environment={**portable, "SETUP_PROFILE": "fast"})
         model = {"id": PI_MODEL, "contextWindow": 262144}

@@ -12,7 +12,7 @@ from tools.setup_archive import LOCK, REPOSITORY, lock, version as archive_versi
 REMOTE = f"github.com/{REPOSITORY}"
 URL = f"https://{REMOTE}"
 CATEGORIES = ("skills", "agents", "hooks", "tools", "conventions", "bootstrap")
-PROVIDERS = ("codex", "claude", "kilo", "antigravity", "pi")
+PROVIDERS = ("codex", "claude", "antigravity", "pi")
 FIELDS = {
     "finding": "Finding",
     "evidence": "Evidence",

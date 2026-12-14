@@ -310,7 +310,6 @@ def selftest():
 
     from tools._lib import MODEL_TIERS, read, read_meta
     from tools.agent_report import RUN_LOG
-    from tools.providers.kilo import LOCAL_MODEL
     from tools.agent_guard import allowed_refusal
     from tools.routing import sample_pi
 
@@ -336,8 +335,7 @@ def selftest():
         write(source, "first line\nsecond line\n")
         name = rel(source)
         specs = [[name + ":1-1"], [name + ":1-2"]]
-        pinned = {"models": {"kilo": {tier: LOCAL_MODEL for tier in MODEL_TIERS}}}
-        batch = prepare("kilo", "local", "failure", "Locate the first line", specs, logs, project=pinned)
+        batch = prepare("antigravity", "economy", "failure", "Locate the first line", specs, logs, project={})
         other = prepare("codex", "balanced", "review", "Find defects", specs, logs, project={})
         first, second = [job["input"] for job in batch["jobs"]]
         cases["invocation"] = all(job["input"]["id"] == job["route"]["invocation"] for job in other["jobs"])
@@ -356,14 +354,14 @@ def selftest():
                 states = dict(database.execute("SELECT invocation, status FROM worker_outcomes"))
             return [states.get(job["route"]["invocation"]) for job in current["jobs"]]
 
-        cases["missing"] = merge(batch, files[:1], logs, project=pinned)["status"] == "escalate" and outcomes(batch) == ["ok", "missing"]
-        cases["duplicate"] = merge(batch, [files[0]] * 2, logs, project=pinned)["status"] == "escalate" and outcomes(batch) == ["invalid", "missing"]
+        cases["missing"] = merge(batch, files[:1], logs, project={})["status"] == "escalate" and outcomes(batch) == ["ok", "missing"]
+        cases["duplicate"] = merge(batch, [files[0]] * 2, logs, project={})["status"] == "escalate" and outcomes(batch) == ["invalid", "missing"]
         write(ROOT / files[1], json.dumps({"id": second["id"]}))
-        cases["malformed"] = merge(batch, files, logs, project=pinned)["status"] == "escalate" and outcomes(batch) == ["ok", "invalid"]
+        cases["malformed"] = merge(batch, files, logs, project={})["status"] == "escalate" and outcomes(batch) == ["ok", "invalid"]
         write(ROOT / files[1], json.dumps({**reply, "id": second["id"]}))
-        merged = merge(batch, files[::-1], logs, provider="kilo", project=pinned)
+        merged = merge(batch, files[::-1], logs, provider="antigravity", project={})
         cases["merge"] = merged["status"] == "ok" and merged["findings"] == [finding] and outcomes(batch) == ["ok", "ok"]
-        cases["offline"] = merge(batch, files, source, project=pinned)["status"] == "ok"
+        cases["offline"] = merge(batch, files, source, project={})["status"] == "ok"
         cases["foreign"] = merge(other, files, logs, project={})["status"] == "escalate"
         for label, change in (
             ("blocked", {"status": "blocked"}),
@@ -372,7 +370,7 @@ def selftest():
             ("extra", {"instructions": "invalid"}),
         ):
             write(ROOT / files[0], json.dumps({**reply, **change}))
-            result = merge(batch, files, logs, project=pinned)
+            result = merge(batch, files, logs, project={})
             cases[label] = result["status"] == "escalate" and not result["findings"]
         for current in (other, prepare("antigravity", "balanced", "review", "Find defects", specs, logs, project={})):
             for job, file, status in zip(current["jobs"], files, ("ok", "blocked")):
@@ -423,7 +421,6 @@ def selftest():
                 and merge(final["batch"], files, logs, project={})["status"] == "ok"
                 and [json.loads(line) for line in read(logs / RUN_LOG).splitlines()] == rows
             )
-        cases["local cap"] = len(next_wave(batch, "kilo", 6, [], logs, project=pinned)["jobs"]) == 1
         with patch.dict(os.environ, sample_pi(logs)):
             portable = prepare("pi", None, logs=logs, jobs=goals[:2], slots=0, project={})
             current = next_wave(portable, "pi", 8, [], logs, project={})
@@ -470,7 +467,7 @@ def selftest():
         missing = advance(last, 1)
         cases["missing retry"] = missing["jobs"][0]["retry"]["status"] == "missing" and advance(missing, 1)["status"] == "escalate"
         write(source, "first line\nchanged line\n")
-        cases["stale"] = rejected(merge, batch, files, logs, project=pinned) and rejected(advance, retry, 1, files[1:])
+        cases["stale"] = rejected(merge, batch, files, logs, project={}) and rejected(advance, retry, 1, files[1:])
     errors = [name for name, result in cases.items() if not result]
     if errors:
         fail(f"workers selftest failed: {', '.join(errors)}")
