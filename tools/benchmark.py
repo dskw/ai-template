@@ -12,7 +12,7 @@ from pathlib import Path
 from tools._lib import ROOT, Fail, fail, main, milestone_logs, read, read_table, write
 from tools.agent_report import RUN_LOG, claude_total, run_usage
 from tools.provider import PROVIDERS
-from tools.routing import LIMITS, PROFILES, unique
+from tools.routing import LIMITS, PI_MODEL, PROFILES, unique
 
 USAGE = ("usage: python -m tools.benchmark report [PATH] | observe FILE [--thread ID] | cases | "
          "template CHECKOUT PROVIDER PROFILE [STRATEGY] [--billing metered|subscription] [--goal GOAL] | "
@@ -153,10 +153,10 @@ def catalog():
 def target(checkout, provider, profile):
     if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", checkout) or not checkout.strip("0"):
         fail("Use the full starting commit hash for checkout")
-    if provider not in PROVIDERS or profile not in PROFILES or (profile == "local" and provider not in ("kilo", "pi")):
-        fail("Unknown provider or execution profile. Only Kilo and Pi support local trials.")
-    if provider == "pi" and profile != "local":
-        fail("Pi requires the local profile.")
+    if provider not in PROVIDERS or profile not in PROFILES:
+        fail("Unknown provider or execution profile")
+    if (provider == "pi") != (profile == "local"):
+        fail("Use Pi exclusively with the local profile")
 
 
 def template(checkout, provider, profile, strategy=None, billing="metered", goal=None):
@@ -221,8 +221,10 @@ def trials(path, strict=False, project=False):
             if any(not value or value.lower() in ("inherit", "unknown") for value in (model, strategy, controls)):
                 fail(f"{path}:{number}: expected observed model, strategy and controls")
             if profile == "local":
-                if not re.fullmatch(r"(?:qwen/)?qwen[0-9][a-z0-9._+-]*", model, re.I) or not valid(row.get("workers")) or row["workers"] != 1:
-                    fail(f"{path}:{number}: local trials require one worker and the observed Qwen model")
+                if model != PI_MODEL or not valid(row.get("workers")) or row["workers"] != 1:
+                    fail(f"{path}:{number}: Pi trials require one worker and the pinned Strata model")
+                if row.get("effort") is not None:
+                    fail(f"{path}:{number}: leave effort unset for Pi")
             identity += (model, strategy, controls)
             if project:
                 if goal is not None or row.keys() - {*fields, *MEASURES, "task", "checkout", "passed", "verified", "list_usd", "allowance"}:
@@ -232,7 +234,8 @@ def trials(path, strict=False, project=False):
                 if row.get("allowance") is not None and not valid_allowance(row["allowance"]):
                     fail(f"{path}:{number}: invalid allowance")
                 effort, run = label(row.get("effort")), label(row.get("run"))
-                if any(not value or value.lower() in ("inherit", "unknown") for value in (effort, run)):
+                required = (run,) if profile == "local" else (effort, run)
+                if any(not value or value.lower() in ("inherit", "unknown") for value in required):
                     fail(f"{path}:{number}: expected observed effort and a run label")
                 workers = row.get("workers")
                 limit = 1 if profile == "economy" else LIMITS[provider]
@@ -302,8 +305,6 @@ def compare(first, second, strict=False, project=False, attempts=None):
         controls = PROJECT_CONTROLS if project else ("provider", "controls", "billing", "goal")
         if any(left[key] != right[key] for key in controls):
             fail(f"Match {', '.join(controls)} for a tuning decision")
-        if "local" in (left["profile"], right["profile"]) and (left["profile"], left["model"]) != (right["profile"], right["model"]):
-            fail("Keep both local trials on the same Kilo profile and Qwen model")
         settings = PROJECT_SETTINGS if project else SETTINGS
         changed = [key for key in settings if left[key] != right[key]]
         if len(changed) != 1:
@@ -319,7 +320,7 @@ def compare(first, second, strict=False, project=False, attempts=None):
             if summary["defects"]:
                 blocked.append(f"{name} escaped defects")
         if project:
-            if left["effort"] == "cli-default" or left["effort"].startswith("requested-"):
+            if left["effort"] and (left["effort"] == "cli-default" or left["effort"].startswith("requested-")):
                 blocked.append("missing observed effort")
             if any(pair["delta"]["retries"] > 0 for pair in pairs.values()):
                 blocked.append("more retries on a task")
@@ -566,17 +567,17 @@ def selftest():
         }.items():
             save(second, records)
             cases[name] = rejected(compare, first, second, True)
-        local = [dict(row, provider="kilo", model="Qwen3-Example", workers=1, profile="local", cost_usd=0, premium_tokens=0) for row in a]
-        target(local[0]["checkout"], "pi", "local")
+        local = [dict(row, provider="pi", model=PI_MODEL, workers=1, profile="local", cost_usd=0, premium_tokens=0) for row in a]
         cases["Pi rejects a cloud trial"] = rejected(target, local[0]["checkout"], "pi", "fast")
         save(first, local)
         candidate = [dict(row, strategy="bounded", tokens=80) for row in local]
         save(second, candidate)
         result = compare(first, second, True)
         cases["sequential local"] = result["gate"] == "pass" and "strategy bounded" in recommend(result)
-        for key, value in (("workers", True), ("workers", 2), ("model", "other"), ("model", "Qwen3-Other"), ("profile", "fast")):
+        for key, value in (("workers", True), ("workers", 2), ("model", "other"), ("model", "Qwen3-Other"),
+                           ("effort", "high"), ("profile", "fast")):
             save(second, [dict(row, **{key: value}) for row in candidate])
-            cases[f"local {key} {value}"] = rejected(compare, first, second, True)
+            cases[f"local {key} {value}"] = rejected(trials, second, True)
         with redirect_stdout(StringIO()) as stream:
             run(["template", commit, "codex", "balanced", "initial", "--billing", "subscription", "--goal", "speed"])
         cases["subscription template"] = all(row["billing"] == "subscription" and row["goal"] == "speed"

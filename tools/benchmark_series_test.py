@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tools import benchmark_series
 from tools._lib import ROOT, Fail, fail, read, rel, write
+from tools.routing import PI_MODEL
 
 
 def selftest():
@@ -18,7 +19,7 @@ def selftest():
         exe = str(root / "test-cli")
         calls = []
         codex = ("--provider", "codex", "--model", "gpt-6-luna", "--effort", "medium")
-        kilo = ("--provider", "kilo", "--model", "Qwen3-Example")
+        pi = ("--provider", "pi")
 
         class Offline:
             MODELS = ("gpt-6-luna",)
@@ -33,7 +34,7 @@ def selftest():
 
             @staticmethod
             def validate_model(model):
-                if model != "Qwen3-Example":
+                if model != PI_MODEL:
                     fail("Invalid model")
 
             @classmethod
@@ -49,7 +50,7 @@ def selftest():
                 if cls.stops == len(calls):
                     fail("Interrupted")
                 if len(calls) == 1:
-                    command("other", *kilo, refused="lock")
+                    command("other", *pi, refused="lock")
                 if effort is None:
                     return dict(model=model, effort=None, answer="private", tokens=None)
                 return dict(model=None, effort=None, tokens=17, answer=" private\n", cost_usd=0.01)
@@ -78,8 +79,8 @@ def selftest():
         plan = command("out", *codex, dry=True)
         command("out", *codex, "--max-calls", "7", refused="exceeds")
         command("out", *codex[:-2], refused="explicit")
-        command("out", *kilo, "--effort", "high", refused="Omit")
-        command("out", *kilo, "--model", "other", refused="Invalid model")
+        command("out", *pi, "--effort", "high", refused="Omit")
+        command("out", *pi, "--model", "other", refused="Invalid model")
         checks["preview"] = plan["calls"] == 8 and plan["dry_run"] and not Offline.starts and not (root / "out").exists()
         result = command("out", *codex)
         command("out", *codex, refused="fresh")
@@ -98,10 +99,10 @@ def selftest():
                            {item["id"]: [item["parts"][0]["answer"]] for item in raw})
         calls.clear()
         Offline.stops = 3
-        command("partial", *kilo, refused="Interrupted")
+        command("partial", *pi, refused="Interrupted")
         prefix = rows("partial/raw.jsonl")
         checks["no retry"] = len(calls) == 3 and len(prefix) == 2 and not (root / "partial/blind.jsonl").exists()
-        resume = (*kilo, "--resume")
+        resume = (*pi, "--resume")
         command("partial", *resume, "--max-calls", "8", refused="exceeds")
         command("partial", *codex, "--resume", refused="original")
         write(suite, json.dumps({"cases": cases[::-1]}))
@@ -120,14 +121,14 @@ def selftest():
         result = command("partial", *resume)
         raw = rows("partial/raw.jsonl")
         checks["resume"] = (raw[:2] == prefix and len(raw) == 8 and result["attempts"] == 9 and len(calls) == 9
-                            and calls[3] == ("Qwen3-Example", None, "prompt2"))
+                            and calls[3] == (PI_MODEL, None, "prompt2"))
         checks["no estimates"] = (all(row["tokens"] is None and not {"cost_usd", "list_usd", "allowance"}.intersection(row)
                                       for row in raw) and "cost_usd" not in result and "tokens" not in result)
         parts = [dict(prompt=prompt, expected="private") for prompt in ("first", "second")]
         write(suite, json.dumps({"cases": [dict(task="group", checkout="b" * 40, parts=parts)]}))
-        command("bad", *kilo, refused="one prompt")
+        command("bad", *pi, refused="one prompt")
         write(suite, json.dumps({"cases": [cases[0], dict(cases[1], prompt="@file")]}))
-        command("bad", *kilo, refused="Invalid prompt")
+        command("bad", *pi, refused="Invalid prompt")
         checks["validate before execution"] = len(calls) == 9 and not (root / "bad").exists()
     errors = [name for name, result in checks.items() if not result]
     if errors:

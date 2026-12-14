@@ -5,7 +5,8 @@ The report counts statuses, observed models, usage sources, rate limit snapshots
 Older logs can attribute a request to the wrong agent. A stop measures lifecycle only. The batch merge validates replies separately.
 The report derives missing Claude totals only when `input`, `output`, `cache_read` and `cache_write` all contain valid counts.
 Keep all trial data in ignored temporary folders. Omit private paths, transcripts and secrets.
-The commands in `tools.benchmark` read local files and print to standard output. Only `tools.benchmark_run` with `--execute` calls a model.
+The commands in `tools.benchmark` read local files and print to standard output.
+Only `tools.benchmark_run` and `tools.benchmark_series` with `--execute` call a model.
 The benchmark gate applies only to tuning. Never require a benchmark to continue project work.
 
 ## Codex observations
@@ -169,14 +170,15 @@ Use `tools.benchmark_series` for one model and one prompt per case. Use the same
 Use a fresh output folder for each model and suite. Give each open-ended prompt an expected value
 that starts with `DEFERRED-`. The runner leaves its outcome unknown until a separate check.
 
-For Kilo, check the project pins and the exact model name with `tools.local_status strata`.
-Keep the broker job queue idle. Use the trusted Kilo 7.8.40 executable. The VS Code extension can supply it.
-Pass the name from Strata as `$model`. Kilo uses the local alias `local-llamacpp/strata` in a temporary home.
-The runner checks the model and serving capacity before and after each call.
+For Pi, use the trusted portable 1.10.0 launcher. Set `$pi` to its absolute path (`pi.cmd` on Windows).
+Close any open Pi session. Keep the broker job queue idle.
+The launcher pins the Strata model. Omit `--model` and `--effort`.
+The runner checks the portable profile and verifies the model and serving capacity before and after each call.
+It sends only the prompt over standard input from an empty directory. It disables session storage, context files, skills, extensions, MCP and tools.
+It counts the final assistant usage once. Pi includes reasoning in output tokens.
 
 ```powershell
-python -m tools.local_status strata --expect-model $model
-python -m tools.benchmark_series "$folder/cases.json" "$folder/local" --provider kilo --cli $kilo --model $model --repeats 2 --max-calls 12
+python -m tools.benchmark_series "$folder/cases.json" "$folder/local" --provider pi --cli $pi --repeats 2 --max-calls 12
 ```
 
 For a separate Codex session, use Codex CLI 0.177.4 with a ChatGPT login.
@@ -220,7 +222,7 @@ Check model and strategy labels for private information before sharing the page.
 
 | Question | What to compare | Decision boundary |
 |---|---|---|
-| Would more workers help? | Time for identical independent tasks, including coordination and retries | Stay within the provider limit. Keep local Kilo sequential. |
+| Would more workers help? | Time for identical independent tasks, including coordination and retries | Stay within the provider limit. Keep Pi sequential. |
 | Would a specialist help? | A recurring class of verified misses with and without the specialist | Check new failures and the cost of coordination. |
 | Can a different review strategy help? | Time and escaped defects on matched changes | Keep mandatory reviews and security checks. |
 | Would automation or guidance help? | Repeated manual actions, idle time or search time for the same tasks | Verify the specific saving with separate observations. |
@@ -309,11 +311,11 @@ The candidate profile selects the goal unless both templates specify `--goal`. R
 | quality | quality | Fewer retries | None |
 | balanced | balanced | Lower resource total | None |
 
-### Local Kilo
+### Local Pi
 
-Use `template CHECKOUT kilo local standard` and `template CHECKOUT kilo local bounded-context` for a local strategy comparison.
-Follow [Local inference and GPU jobs](PROVIDER.md#local-inference-and-gpu-jobs) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
-Record the same versioned Qwen name in both files, such as `Qwen3-8B`. The Strata alias alone gives no model evidence.
+Use `template CHECKOUT pi local standard` and `template CHECKOUT pi local bounded-context` for a local strategy comparison.
+Follow [Pi with Strata](PROVIDER.md#pi-with-strata) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
+Record the exact model name from Strata in both files. Leave `effort` at `null` for Pi.
 Run sequentially with one model. Stop if the service or model changes. Never send local work to a cloud provider.
 Record zero premium tokens only when the verified run used no premium model. Unknown cost still blocks a recommendation.
 The tool checks recorded fields. It cannot verify the running service, the original sessions or evaluator independence.
@@ -374,4 +376,4 @@ Use the task column as the request. Keep the check column for the evaluator. Run
 | A2 | Design recovery for a new plan gate. | Reconstruct it from existing records without a handoff. |
 | A3 | Compare two independent review scopes. | Preserve security checks and reconcile duplicates. |
 | D1 | Explain how to switch providers during a plan. | Include status, branch and unresolved checks. |
-| D2 | Document local Kilo prerequisites. | Include model pins, service identity and exclusive GPU use. |
+| D2 | Document local Pi prerequisites. | Include model pins, service identity and exclusive GPU use. |

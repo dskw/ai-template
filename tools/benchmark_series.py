@@ -10,6 +10,7 @@ from pathlib import Path
 from tools import benchmark, benchmark_run
 from tools._lib import ROOT, fail, git_ok, main, rel
 from tools.reports import checked, save
+from tools.routing import PI_MODEL
 from tools.workers import digest, load, temporary
 
 
@@ -92,18 +93,18 @@ def collect(options, adapter, manifest, plan, jobs):
 
 def run(args, adapter=None):
     if args == ["selftest"]:
-        from tools import benchmark_codex, benchmark_kilo, benchmark_series_test
+        from tools import benchmark_codex, benchmark_pi, benchmark_series_test
 
-        benchmark_kilo.selftest()
+        benchmark_pi.selftest()
         benchmark_codex.selftest()
         return benchmark_series_test.selftest()
     parser = argparse.ArgumentParser(prog="python -m tools.benchmark_series", allow_abbrev=False,
                                      epilog="Run python -m tools.benchmark_series selftest for offline checks.")
     parser.add_argument("suite", help="Ignored JSON suite with one prompt per case")
     parser.add_argument("output", help="Private folder in an ignored project tmp folder")
-    parser.add_argument("--provider", choices=("kilo", "codex"), required=True)
+    parser.add_argument("--provider", choices=("pi", "codex"), required=True)
     parser.add_argument("--cli", required=True, help="Absolute path to the CLI executable")
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--model", help="Required for Codex. Pi uses the pinned Strata model.")
     parser.add_argument("--effort", choices=("medium", "high"))
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=180, help="Seconds per session")
@@ -115,11 +116,13 @@ def run(args, adapter=None):
         fail("Use 1 to 10 repeats, 1 to 600 seconds and a limit of 1 to 240 calls")
     if not Path(options.cli).is_absolute():
         fail("Use --cli with an absolute executable path")
-    if options.provider == "kilo":
+    if options.provider == "pi":
         if adapter is None:
-            from tools import benchmark_kilo as adapter
+            from tools import benchmark_pi as adapter
         if options.effort:
-            fail("Omit --effort for Kilo")
+            fail("Omit --effort for Pi")
+        if options.model is None:
+            options.model = PI_MODEL
         adapter.validate_model(options.model)
     else:
         if adapter is None:

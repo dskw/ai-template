@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from tools._lib import ROOT, fail, read, run, write, write_bytes
+from tools.routing import PI_MODEL
 
 
 def selftest():
@@ -62,7 +63,7 @@ def selftest():
         command("../outside", "B", refused="unsafe report path")
         for config in ({"provider": "codex", "workers": 4}, {"provider": "claude", "workers": 5},
                        {"provider": "antigravity", "workers": 4}, {"profile": "economy", "workers": 2},
-                       {"provider": "kilo", "profile": "local", "model": "Qwen3", "billing": "metered", "workers": 2}):
+                       {"provider": "pi", "profile": "local", "model": PI_MODEL, "effort": None, "billing": "metered", "workers": 2}):
             command(*trials({"strategy": "split"}, **config), refused="worker")
         command(*trials({"model": "other", "workers": 2}), refused="Change exactly one")
         if reviews.exists():
@@ -134,7 +135,7 @@ def selftest():
             command(*measured(**field), refused="invalid allowance")
         for price in (-1, float("inf"), True):
             command(*measured(list_usd=price), refused="invalid list_usd")
-        local = report(*trials({"strategy": "split"}, provider="kilo", profile="local", model="Qwen3",
+        local = report(*trials({"strategy": "split"}, provider="pi", profile="local", model=PI_MODEL, effort=None,
                                billing="metered", premium_tokens=0, cost_usd=0))
         if local["blocked"] or "security" not in local["recommendation"] or "one worker" not in " ".join(local["next_steps"]):
             fail("local strategy advice must retain one worker and all mandatory checks")

@@ -47,7 +47,7 @@ def next_steps(result):
     else:
         steps.append("Confirm that each repeat used independent sessions. Review case results and timing variation with the user before any change.")
     if candidate["profile"] == "local":
-        steps.append("Verify the loaded Qwen model before each local Kilo trial. Run one worker at a time on that same model.")
+        steps.append("Verify the pinned Strata model before each Pi trial. Run one worker at a time on that same model.")
     elif result["setting"] == "workers":
         steps.append("Check available slots across all batches. Run only independent tasks together within the provider limit.")
     elif result["setting"] == "model":
