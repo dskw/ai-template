@@ -10,6 +10,44 @@ The source archives contain the template maintenance tools.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
 4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md) under the account that runs the agent.
 
+## Restore project tools
+
+On another machine, review the trusted checkout and run `python -m tools.setup` for template prerequisites.
+This regenerates approved provider configuration. Follow [provider verification](PROVIDER.md#provider-verification) for MCP access.
+Use the existing project choices without a new selection interview.
+
+1. Run `python -m tools.setup restore` for a preview. Append requirement names to limit the scope.
+2. Review those tables in `tools/project.toml` and their scripts. Confirm local permissions and the effects on this machine before execution.
+3. Use the same command with `--verify DIGEST` for checks alone or `--apply DIGEST` for approved installations and checks.
+4. If inputs change, review a new preview. For interruption or missing permissions, resolve the cause and repeat the approved command.
+5. For an incompatible version, select the correct installation locally. Use `project-update` to change any project choice.
+
+Use the digest from the preview. It covers the selected definitions, explicit input files and local overrides.
+The tool runs argument lists in table order in temporary folders. It stops on the first failure and never prints child output.
+Use a trusted PATH. Set `SETUP_TOOL_NAME` to an absolute executable to override the probe program, with NAME in upper case.
+Set the provider's PATH separately for bare MCP commands.
+
+| Binding | Contract |
+|---|---|
+| `probe` | Print only the installed version and exit zero. Exit 3 only for a missing component. A missing program on PATH also counts as missing. Use an adapter for other formats. |
+| `install` | Use `{version}` for the exact release. Make partial installs safe to resume. Omit for manual setup. Only missing requirements trigger this command. |
+| `verify` | Check a small functional fixture in the temporary working directory. Return zero only for the expected result. Use `{tool}` for the probe program. |
+| All commands | Start with a program name. Pass each checkout input as `{root}/relative/file`. Use separate arguments for placeholders. Keep credentials in the environment. |
+
+## Existing repository
+
+Start `project-takeover` in a separate template checkout or an empty folder with the verified release.
+Keep the ZIP and its checksum outside the target repository. Never extract the ZIP over a project.
+Read [the procedure](../.agents/skills/project-takeover/SKILL.md) before the preview.
+
+```text
+python -m tools.project_takeover preview --target PROJECT --zip RELEASE.zip
+```
+
+For an installed setup use Update. For an installation without a lock, use the [template release guide](https://github.com/dskw/ai-template/blob/main/docs/RELEASING.md).
+The project owner shares the baseline tag. Collaborators use `git fetch origin tag template-takeover` before checks.
+Compare its commit with the agreed starting revision. Never recreate the tag from a later checkout.
+
 ## Upgrade from version 2
 
 Version 3 replaces Kilo with [Pi for Strata](PROVIDER.md#pi-with-strata). Pi takes its model from the launcher.

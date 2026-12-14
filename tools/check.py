@@ -1,9 +1,10 @@
 import os
+import re
 import shlex
 import shutil
 import subprocess
 
-from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, memory_lint, progress, provider, rule_ids
+from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, progress, provider, rule_ids
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
@@ -18,6 +19,7 @@ from tools._lib import (
     any_match,
     branch,
     build_env,
+    git,
     git_dir,
     git_ok,
     glob_match,
@@ -35,6 +37,8 @@ from tools._lib import (
     tree_files,
     write,
 )
+from tools.inherited import History
+from tools.setup import template_checkout
 
 
 def quote(targets):
@@ -43,25 +47,37 @@ def quote(targets):
     return " ".join(shlex.quote(target) for target in targets)
 
 
-def language_errors(files, format_only=False, keys=None):
+def language_errors(files, history, format_only=False, keys=None):
     if not PROJECT_FILE.exists():
         return []
     errors = []
     for entry in load_project().get("language", []):
         roots = [root.rstrip("/") for root in entry["source"] + entry["tests"]]
+        prefixes = tuple(root + "/" for root in roots)
+
+        def matches(name):
+            return name.startswith(prefixes) and name.endswith(tuple(entry["extensions"]))
+
+        def inherited(line):
+            match = re.fullmatch(r"style: ([^:]+):([1-9]\d{0,8}): .+", line)
+            if not match:
+                return False
+            name = match[1].replace("\\", "/")
+            return matches(name) and matches(history.origin(name, int(match[2])) or "")
+
         if files is None:
             targets = [root for root in roots if (ROOT / root).exists()]
         else:
-            targets = [
-                name
-                for name in files
-                if name.endswith(tuple(entry["extensions"])) and any(name.startswith(root + "/") for root in roots)
-            ]
+            targets = [name for name in files if matches(name)]
         if not targets:
             continue
         chosen = keys or (("format",) if format_only else ("format", "lint", "comments"))
         for key in (key for key in chosen if key in entry):
             code, output = shell(entry[key].replace("{files}", quote(targets)), env=build_env())
+            if code == 1 and output.strip():
+                output = "\n".join(line for line in output.split("\n") if not inherited(line))
+                if not output.strip():
+                    continue
             if code != 0:
                 rule = ", the comment rule of docs/CODE_CONVENTIONS.md" if key == "comments" else ""
                 errors.append(f"{entry['name']} {key}{rule}:\n{output.rstrip()}")
@@ -137,8 +153,8 @@ def touches(files, patterns):
 
 
 def staged_files():
-    code, output = shell(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"])
-    return [name for name in output.split() if (ROOT / name).is_file()] if code == 0 else []
+    output = git("diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")
+    return [name for name in output.split("\0") if name]
 
 
 CHECKED_TREE = "setup-checked-tree"
@@ -207,11 +223,11 @@ def work_tree_sizes():
 
 def commit_sizes(ref):
     """The size of each file of the commit `ref`, from its tree."""
-    code, output = shell(["git", "ls-tree", "-r", "-l", ref])
+    code, output = shell(["git", "ls-tree", "-r", "-l", "-z", ref])
     if code != 0:
         raise Fail(f"git ls-tree {ref} failed:\n{output.strip()}")
     sizes = {}
-    for line in output.splitlines():
+    for line in output.split("\0"):
         meta, _, path = line.partition("\t")
         parts = meta.split()
         if len(parts) == 4 and parts[1] == "blob":
@@ -236,23 +252,28 @@ def size_lines(items, previous, changed_only=False):
     return lines + [f"{name}: gone" for name in previous if name not in items]
 
 
+def size_report(ref=None, since=None):
+    sizes = commit_sizes(ref) if ref else work_tree_sizes()
+    before = commit_sizes(since) if since else {}
+    previous = size_items(before) if since is not None else {}
+    lines = size_lines(size_items(sizes), previous, changed_only=since is not None)
+    if template_checkout():
+        from tools.setup_growth import summary
+
+        header = summary(ref, sizes, since, before)
+    else:
+        header = [f"Setup sizes since {since}:"] if since else []
+    return "\n".join(header + (lines or ["no size change"]))
+
+
 def print_sizes(args):
-    """Prints the bytes of each setup item. `--since <commit>` prints only the items whose bytes differ from that
-    commit, for the body of the commit of a setup change. `--ref <commit>` takes the sizes of a commit, not the work
-    tree."""
     options = {}
     while args:
         if args[0] not in ("--since", "--ref") or len(args) < 2:
             raise Fail("usage: python -m tools.check sizes [--since <commit>] [--ref <commit>]")
         options[args[0]] = args[1]
         args = args[2:]
-    items = size_items(commit_sizes(options["--ref"]) if "--ref" in options else work_tree_sizes())
-    if "--since" not in options:
-        print("\n".join(size_lines(items, {})))
-        return
-    lines = size_lines(items, size_items(commit_sizes(options["--since"])), changed_only=True)
-    print(f"Setup sizes since {options['--since']}:")
-    print("\n".join(lines) if lines else "no size change")
+    print(size_report(options.get("--ref"), options.get("--since")))
 
 
 def selftest():
@@ -276,15 +297,29 @@ def selftest():
     if failures:
         raise Fail("check selftest failed:\n" + "\n".join(failures))
     print(f"check selftest passed: {len(cases)} cases")
+    from tools import check_test
+
+    check_test.selftest()
+    if template_checkout():
+        from tools import setup_growth_test
+
+        setup_growth_test.selftest()
 
 
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    if args[:1] == ["--commit-message"]:
+        if template_checkout():
+            from tools.setup_growth import record
+
+            record(args[1:], size_report)
+        return
     if args[:1] == ["sizes"]:
         return print_sizes(args[1:])
+    history = History()
     if args == ["--lint-only"]:
-        errors = language_errors(None, keys=("lint",))
+        errors = language_errors(None, history, keys=("lint",))
         if errors:
             raise Fail("\n\n".join(errors))
         print("lint ok")
@@ -292,6 +327,10 @@ def run(args):
     format_only = "--format-only" in args
     # the commit hook lints the staged documents only, so a commit prints no warning of an unchanged document
     staged = "--staged" in args
+    if staged and history.revision:
+        partial = set(staged_files()).intersection(git("diff", "--no-renames", "--name-only", "-z").split("\0"))
+        if partial:
+            raise Fail("cannot verify staged lines with unstaged edits in " + ", ".join(sorted(partial)))
     args = [name for name in args if name not in ("--format-only", "--staged")]
     files = None
     if args:
@@ -302,14 +341,14 @@ def run(args):
         files = staged_files()
     documents = [name for name in staged_files() if name.endswith(".md")] if staged and files is None else files
     full = not staged and files is None and not format_only
-    tree = work_tree_hash() if full else None
-    stored = checked_hash() if staged and not documents_only and files is None else None
+    tree = work_tree_hash() if full and not history.revision else None
+    stored = checked_hash() if staged and not documents_only and files is None and not history.revision else None
     checked = stored is not None and stored == staged_hash()
-    checks = [] if documents_only or checked else [("lint and format", lambda: (language_errors(files, format_only), []))]
+    checks = [] if documents_only or checked else [("lint and format", lambda: (language_errors(files, history, format_only), []))]
     if checked:
         print(f"skip lint and format: the full check passed on the staged tree {stored[:12]}")
-    checks.append(("encoding", lambda: (check_encoding.errors(files), [])))
-    checks.append(("docs lint", lambda: docs_lint.lint(documents or None) if documents or not staged else ([], [])))
+    checks.append(("encoding", lambda: (check_encoding.errors(files, history), [])))
+    checks.append(("docs lint", lambda: docs_lint.lint(documents or None, history) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
         checks.append(("rule ids", lambda: (rule_ids.check_errors(), [])))
     if touches(files, ["docs/ARCHITECTURE.md"]):
@@ -318,11 +357,12 @@ def run(args):
         checks.append(("memory lint", memory_lint.lint))
     if touches(files, [".agents/**", "AGENTS.md"]):
         checks.append(("provider", lambda: (provider.check_errors(), [])))
-    if touches(files, ["docs/wiki/**"]):
+    if touches(files, ["docs/wiki/**"]) or (documents_only and not git_ok("diff", "--cached", "--quiet", "--", "docs/wiki")):
         references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"]) or bool(build_wiki_bundle.staged_removals())
         checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(references), [])))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
+    checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))
     if staged:

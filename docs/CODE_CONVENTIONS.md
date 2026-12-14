@@ -18,6 +18,8 @@ Each rule has an id. A review problem names the id. The architecture rules are i
 | C013 | A fix removes the cause of a defect. A longer limit, a retry, a tolerance or a delay is not a fix. A changed budget, warmup, sample, tolerance or expected value of a check is not a fix either. Such a change needs a decision of the user, and the report of the agent asks for it as an open question. |
 | C014 | A step that adds an outside library, asset or code pattern checks its license against the free list of `tools/project.toml`. A license outside the list adds a row to `docs/LICENSES.md` in the same step. A license that the license answers of the bindings forbid blocks the step. |
 | C016 | When an external program resolves a path against the wrong folder, each call of it goes through a wrapper tool. The wrapper turns each path argument into an absolute path in the worktree of the caller. It refuses a path outside that worktree. The agent guard refuses a direct call of the program. |
+| C017 | The tag `template-takeover` marks the last commit before conversion. Only unchanged project lines can keep a style violation from that commit. Git blame follows file renames and first parents. A change to the line ends the exception, even after a revert. Without the tag, its history or a clear match, apply every rule. Keep setup, security and correctness checks in force. |
+| C018 | C017 covers C102, Vale blocklist matches, long sentences in unchanged paragraphs and explicit style diagnostics. A language command can report a rule that depends only on one line as `style: src/file.py:12: message` with exit code 1. Use the repository path and line number. Keep other diagnostics separate. Other failures block the check. The commit hook needs the staged and working copies of each staged file to agree when C017 applies. |
 
 ## Security rules
 An untrusted input crosses a trust boundary of `[security]` in `tools/project.toml`, for example a message of another machine or an outside file.
@@ -76,6 +78,7 @@ flowchart TD
 | docs/plans/**/evidence/** |
 | docs/milestones/evidence/** |
 | docs/wiki/assets/** |
+| vendor/mermaid.min.js |
 | DEPLOYMENT.md |
 
 ## Languages

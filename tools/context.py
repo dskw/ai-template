@@ -22,7 +22,7 @@ CONVENTIONS = (
 )
 DOCUMENT_SCOPES = {
     "docs/wiki/": "wiki", "docs/research/": "research", "docs/milestones/": "milestone",
-    "docs/plans/": "plan", "docs/memories/": "memory",
+    "docs/plans/": "plan", "docs/memories/": "memory", "experiments/": "experiment",
 }
 REQUIRED_ROWS = {"D1009", "D1010", "D1018", "D1113", "D1704", "D2006", "D2307"}
 CONDITIONAL = {
@@ -58,6 +58,7 @@ CONDITIONAL = {
         "Versions and deployment": {"milestone", "code", "step", "plan"},
         "Ideas file": {"ideas", "milestone"},
         "Research file": {"research", "plan"},
+        "Experiments": {"experiment", "research", "plan"},
         "Document review": {"document", "review", "research"},
         "Local memory": {"memory"},
         "Developer wiki": {"wiki", "plan"},
@@ -163,7 +164,7 @@ def changes(base, plan_scope):
     for path in paths:
         if path.startswith(tests) and ("tests" in path.split("/")[:-1] or not path.startswith(sources)):
             category = "test"
-        elif path.startswith(code):
+        elif path.startswith(code) or path.startswith("experiments/") and not path.endswith(".md"):
             category = "code"
         elif path.startswith("docs/") or path.endswith(".md"):
             category = "document"
@@ -212,6 +213,8 @@ def triggers(options, task, changed):
         path = row["path"]
         if row.get("guard") == "setup":
             return {"full"}
+        if path.startswith("experiments/"):
+            selected.add("experiment")
         if row["type"] != "document":
             selected.add(row["type"])
         elif path.startswith("docs/plans/") and (path.endswith(("/progress.md", "/problems.md", "/extensions.md")) or "/evidence/" in path):

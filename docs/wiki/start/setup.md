@@ -1,13 +1,5 @@
-# Set up your machine
+# Setup
 
-## Check what you need
-Write here a table of the tools and versions that the project needs.
-
-## Build the first time
-Write here the steps from the clone to the first build.
-
-## Write the configuration
-Write here each configuration file with an example.
-
-## Start and check
-Write here how to start the product and how to see that it works.
+<!-- List the prerequisites and their sources. Give the shortest verified path from checkout to a visible result. -->
+<!-- Show the working directory, local configuration without secrets and the first command. Explain how to recognize success. -->
+<!-- Link to the build procedure for later runs. Diagnose a likely first failure. -->

@@ -1,104 +1,168 @@
-import hashlib
 import json
 import re
 import shutil
-import urllib.request
 import webbrowser
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write
+from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write_bytes
 
 WIKI = DOCS / "wiki"
 ASSETS = WIKI / "assets"
 SUPPORT = ROOT / "tools" / "wiki"
-CDN = "https://cdn.jsdelivr.net/npm/"
-LIBRARIES = {
-    "docsify.min.js": ("docsify@4.13.1/lib/docsify.min.js", "9123f808d3f6ad736b4a8f99944a611f87c5d4f9328030080a5c029ed5f450a5"),
-    "vue.css": ("docsify@4.13.1/lib/themes/vue.css", "1f8ddcde10fe1d9f3ab60de8469ed26f9b09716fb882b225d666d4f62838de2e"),
-    "mermaid.min.js": ("mermaid@11.4.1/dist/mermaid.min.js", "a43bc1afd446f9c4cc66ac5dd45d02e8d65e26fc5344ec0ef787f88d6ddb6f9e"),
-    "docsify-mermaid.js": ("docsify-mermaid@2.0.1/dist/docsify-mermaid.js", "4850a5afd73684cd0b7d399f63aa71003cff754f0cdfc00de92427d5fe03b8c7"),
-}
-MERMAID = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)
-# the files of tools/wiki that the build copies into the wiki: the loader, the page and the dark theme
-SUPPORT_FILES = (("offline.js", ASSETS / "offline.js"), ("theme.css", ASSETS / "theme.css"), ("index.html", WIKI / "index.html"))
+PARSER = ROOT / "vendor" / "mermaid.min.js"
+LIBRARIES = ("docsify.min.js", "vue.css", "mermaid.min.js", "docsify-mermaid.js")
+MERMAID = re.compile(r"^[ \t]*```mermaid[ \t]*\n(.*?)^[ \t]*```", re.M | re.S)
+EXCLUDED = {"assets", "vendor", "vendored", "third_party", "third-party", "node_modules"}
+LINK = re.compile(r'!?\[[^\]\n]*\]\(\s*(<[^>]+>|(?:[^\s()]|\([^()]*\))+)(?:\s+["\'][^)]*)?\s*\)|<(?:a|img)\b[^>]*?\b(?:href|src)=["\']([^"\']+)', re.I)
+VIEWER_LINK = re.compile(r'<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["\']([^"\']+)', re.I)
+HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+)$", re.M)
+EXPLICIT_ID = re.compile(r'(?:\bid=["\']|\{#|:id=)([\w.-]+)')
+FENCED = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$|<!--.*?-->", re.M | re.S)
+
+
+def article(name):
+    return name.endswith(".md") and not EXCLUDED.intersection(Path(name).parts[:-1])
 
 
 def pages():
-    files = [path for path in sorted(WIKI.rglob("*.md")) if ASSETS not in path.parents]
-    return {path.relative_to(WIKI).as_posix(): read(path) for path in files}
+    texts = {}
+    for path in sorted(WIKI.rglob("*.md")):
+        name = path.relative_to(WIKI).as_posix()
+        if path.is_file() and article(name):
+            if not path.resolve().is_relative_to(WIKI):
+                fail(f"docs/wiki/{name}: page outside the wiki")
+            texts[name] = read(path)
+    return texts
 
 
-def pages_text():
-    return "window.WIKI_PAGES = " + json.dumps(pages(), indent=0, sort_keys=True) + ";\n"
+def pages_text(texts):
+    return "window.WIKI_PAGES = " + json.dumps(texts, indent=0, sort_keys=True) + ";\n"
 
 
-def download(name):
-    source, digest = LIBRARIES[name]
-    with urllib.request.urlopen(CDN + source, timeout=120) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != digest:
-        fail(f"{CDN + source}: the download does not match the pinned hash")
-    if name == "vue.css":
-        data = re.sub(rb"@import url\([^)]*\);", b"", data)
-    ASSETS.mkdir(parents=True, exist_ok=True)
-    (ASSETS / name).write_bytes(data.replace(b"\r\n", b"\n"))
+def generated(text):
+    try:
+        data = json.loads(text.removeprefix("window.WIKI_PAGES = ").removesuffix(";\n"))
+    except ValueError:
+        return False
+    return isinstance(data, dict) and all(key.endswith(".md") and isinstance(value, str) for key, value in data.items()) and pages_text(data) == text
+
+
+def bundle(texts, *, refresh=False):
+    index = WIKI / "index.html"
+    viewer = read(index) if index.is_file() else ""
+    assets = {urlsplit(link).path.removeprefix("./") for link in VIEWER_LINK.findall(viewer)}
+    sidebar = "assets/pages.js" in assets and re.search(r"loadSidebar\s*:\s*true", viewer)
+    errors = [] if refresh else structure_errors(texts, sidebar)
+    if "assets/pages.js" not in assets:
+        return errors
+    output = ASSETS / "pages.js"
+    parser = ASSETS / PARSER.name
+    pending = {}
+    if ASSETS.resolve() != ASSETS or output.is_symlink() or parser.is_symlink() or (ASSETS.exists() and not ASSETS.is_dir()):
+        return errors + ["docs/wiki/assets: refusing a linked bundle path"]
+    if sidebar and "_sidebar.md" not in texts:
+        errors.append("docs/wiki/_sidebar.md: missing navigation")
+    for name in assets:
+        if name.startswith("assets/") and name not in ("assets/pages.js", "assets/mermaid.min.js") and not (WIKI / name).is_file():
+            errors.append(f"docs/wiki/index.html: missing {name}")
+    if "assets/mermaid.min.js" in assets and not parser.is_file():
+        if parser.exists() or not PARSER.is_file():
+            errors.append(f"{parser}: cannot install {PARSER}")
+        else:
+            pending[parser] = PARSER.read_bytes()
+    if shell(["git", "ls-files", "--error-unmatch", "--", "docs/wiki/assets/pages.js"])[0] != 1:
+        return errors + ["docs/wiki/assets/pages.js: refusing to replace a tracked file"]
+    if output.exists():
+        try:
+            current = read(output) if output.is_file() else ""
+        except UnicodeDecodeError:
+            current = ""
+        if not generated(current):
+            return errors + ["docs/wiki/assets/pages.js: refusing to replace an authored file"]
+    else:
+        current = None
+    expected = pages_text(texts)
+    if current != expected:
+        pending[output] = expected.encode("utf-8")
+    for path in pending:
+        temp = path.with_name(path.name + ".tmp")
+        if temp.exists() or temp.is_symlink():
+            errors.append(f"{temp}: bundle output collision")
+        if not refresh:
+            errors.append(f"{path}: missing or stale, run python -m tools.build_wiki_bundle")
+    if not errors:
+        for path, data in pending.items():
+            write_bytes(path, data)
+    return errors
 
 
 def build():
-    for name in LIBRARIES:
-        if not (ASSETS / name).is_file():
-            download(name)
-    for name, target in SUPPORT_FILES:
-        if not target.exists() or read(target) != read(SUPPORT / name):
-            write(target, read(SUPPORT / name))
-    if not (ASSETS / "pages.js").exists() or read(ASSETS / "pages.js") != pages_text():
-        write(ASSETS / "pages.js", pages_text())
-    print("wiki bundle written")
+    errors = bundle(pages(), refresh=True)
+    if errors:
+        fail("\n".join(errors))
+    print("wiki bundle ready")
 
 
-SYSTEM_SECTIONS = ("What it does", "How it works", "Where the code is", "How to change or extend it", "Gotchas")
-LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
+def anchors(text):
+    found = set(EXPLICIT_ID.findall(text))
+    for title in HEADING.findall(text):
+        title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", title)
+        slug = re.sub(r"[^\w -]", "", title.lower()).strip().replace(" ", "-")
+        key = slug
+        count = 0
+        while key in found:
+            count += 1
+            key = f"{slug}-{count}"
+        found.add(key)
+    return found
 
 
-def structure_errors():
-    """The errors of the wiki structure: the sidebar and the page map list each page, each system page has the
-    sections of its form in order, and each link to a page resolves."""
-    texts = pages()
-    names = sorted(name for name in texts if name != "_sidebar.md")
+def structure_errors(texts, sidebar=False):
     errors = []
-    listed = LINK.findall(texts.get("_sidebar.md", ""))
-    for link in listed:
-        if not link.startswith("/"):
-            errors.append(f"docs/wiki/_sidebar.md: the path {link} must start at the root of the wiki, as /{link}")
-    listed = [link.lstrip("/") for link in listed]
-    for name in names:
-        if listed.count(name) != 1:
-            errors.append(f"docs/wiki/_sidebar.md: the sidebar must list {name} once")
-    errors += [f"docs/wiki/_sidebar.md: the page {link} does not exist" for link in listed if link not in texts]
-    mapped = LINK.findall(texts.get("README.md", ""))
-    for name in names:
-        if name != "README.md" and name not in mapped:
-            errors.append(f"docs/wiki/README.md: the page map has no row for {name}")
-    for name in names:
-        folder = name.rsplit("/", 1)[0] + "/" if "/" in name else ""
-        for link in LINK.findall(texts[name]):
-            target = link.lstrip("/") if link.startswith("/") else folder + link
-            parts = []
-            for part in target.split("/"):
-                if part == "..":
-                    parts = parts[:-1]
-                elif part != ".":
-                    parts.append(part)
-            if "/".join(parts) not in texts:
-                errors.append(f"docs/wiki/{name}: the link {link} names no page")
-        if not name.startswith("systems/"):
-            continue
-        headings = [line[3:].strip() for line in texts[name].split("\n") if line.startswith("## ")]
-        found = [heading for heading in headings if heading in SYSTEM_SECTIONS]
-        for section in SYSTEM_SECTIONS:
-            if section not in found:
-                errors.append(f"docs/wiki/{name}: the section '{section}' is missing")
-        if len(found) == len(SYSTEM_SECTIONS) and tuple(found) != SYSTEM_SECTIONS:
-            errors.append(f"docs/wiki/{name}: the sections must stand in the order {', '.join(SYSTEM_SECTIONS)}")
+    links = {name: set() for name in texts}
+    content = {name: FENCED.sub("", text) for name, text in texts.items()}
+    ids = {name: anchors(text) for name, text in content.items()}
+    for name, text in content.items():
+        for md, html in LINK.findall(CODE_SPAN.sub("", text)):
+            link = (md or html).strip("<>")
+            url = urlsplit(link)
+            if url.scheme or url.netloc:
+                continue
+            path = unquote(url.path)
+            page = WIKI / name
+            base = WIKI if path.startswith("/") else page.parent
+            target = (base / path.lstrip("/") if path else page).resolve()
+            if target.is_relative_to(ROOT) and target.is_dir() and (target / "README.md").is_file():
+                target = (target / "README.md").resolve()
+            if not target.is_relative_to(ROOT) or not target.exists() or (path.endswith(".md") and not target.is_file()):
+                errors.append(f"docs/wiki/{name}: missing target {link}")
+                continue
+            key = target.relative_to(WIKI).as_posix() if target.is_relative_to(WIKI) else None
+            if key in texts:
+                if sidebar and name == "_sidebar.md":
+                    if not url.path.startswith("/"):
+                        errors.append(f"docs/wiki/{name}: use a root-relative path for {key}")
+                    if key in links[name]:
+                        errors.append(f"docs/wiki/{name}: duplicate navigation for {key}")
+                links[name].add(key)
+            anchor = unquote(url.fragment) or parse_qs(url.query).get("id", [""])[0]
+            if anchor and target.is_file() and target.suffix == ".md":
+                target_ids = ids[key] if key in ids else anchors(FENCED.sub("", read(target)))
+                if anchor not in target_ids:
+                    errors.append(f"docs/wiki/{name}: missing anchor {link}")
+    if "README.md" not in texts:
+        errors.append("docs/wiki/README.md: missing overview")
+    if sidebar and "_sidebar.md" in texts:
+        for key in sorted(texts.keys() - links["_sidebar.md"] - {"_sidebar.md"}):
+            errors.append(f"docs/wiki/_sidebar.md: missing navigation for {key}")
+    seen, pending = set(), ["README.md"]
+    while pending:
+        name = pending.pop()
+        seen.add(name)
+        pending.extend(links.get(name, set()) - seen)
+    for name in sorted(texts.keys() - seen - {"_sidebar.md"}):
+        errors.append(f"docs/wiki/{name}: unreachable from README.md")
     return errors
 
 
@@ -109,11 +173,13 @@ def mermaid_errors(texts):
     node = shutil.which("node")
     if not node:
         return ["Node.js is necessary to parse the Mermaid blocks"]
-    command = [node, str(SUPPORT / "mermaid_parse.js"), str(ASSETS / "mermaid.min.js")]
+    command = [node, str(SUPPORT / "mermaid_parse.js"), str(PARSER)]
     code, output = shell(command, json.dumps([block for _, block in blocks]).encode("utf-8"))
     try:
         results = json.loads(output.strip().split("\n")[-1])
     except ValueError:
+        return [f"the Mermaid parser failed:\n{output}"]
+    if code or not isinstance(results, list) or len(results) != len(blocks):
         return [f"the Mermaid parser failed:\n{output}"]
     return [f"{name}: Mermaid block does not parse: {error}" for (name, _), error in zip(blocks, results) if error]
 
@@ -129,10 +195,13 @@ def looks_like_code(word):
     return "_" in word.strip("_") or word.endswith("_") or bool(re.search(r"[a-z][A-Z]|^[A-Z][A-Z0-9_]+$", word))
 
 
-def path_exists(token, paths, source):
+def path_exists(token, paths, source, page):
     name = token.removeprefix("./").rstrip("/")
     if name in paths or name in source:
         return True
+    if token.startswith(("./", "../")):
+        target = (WIKI / page).parent.joinpath(token).resolve()
+        return target.is_relative_to(ROOT) and target.relative_to(ROOT).as_posix() in paths
     if "/" not in name:
         return any(path.rsplit("/", 1)[-1] == name for path in paths)
     return any(path.endswith("/" + name) for path in paths)
@@ -158,7 +227,7 @@ def reference_errors(texts, files, source, allowed, ignored=lambda path: False):
                     continue
                 last = token.rstrip("/").rsplit("/", 1)[-1]
                 if "/" in token or ("." in last and last.rsplit(".", 1)[1].lower() in extensions):
-                    if not path_exists(token, paths, source) and not ignored(token):
+                    if not path_exists(token, paths, source, name) and not ignored(token):
                         errors.append(f"docs/wiki/{name}:{number}: the path {token} does not exist (D2414)")
                     continue
                 if not CODE_NAME.match(token):
@@ -174,7 +243,7 @@ def reference_errors(texts, files, source, allowed, ignored=lambda path: False):
 
 def is_source(name):
     """Whether a file holds names that the wiki pages can name."""
-    return not name.endswith((".md", ".txt")) and (not name.startswith("docs/") or name.startswith("docs/design/"))
+    return name != "vendor/mermaid.min.js" and not name.endswith((".md", ".txt")) and (not name.startswith("docs/") or name.startswith("docs/design/"))
 
 
 def removed_names(diff):
@@ -227,21 +296,13 @@ def ignored(path):
     return shell(["git", "check-ignore", "-q", "--no-index", "--", path.rstrip("/")])[0] == 0
 
 
-def references():
-    texts = {name: text for name, text in pages().items() if name != "_sidebar.md"}
-    return reference_errors(texts, tree_files(), source_text(), wiki_names(), ignored)
-
-
 def check_errors(with_references=True):
-    missing = [name for name in LIBRARIES if not (ASSETS / name).is_file()]
-    if missing:
-        return [f"docs/wiki/assets/{name} is missing, run python -m tools.build_wiki_bundle" for name in missing]
-    errors = []
-    if any(not target.exists() or read(target) != read(SUPPORT / name) for name, target in SUPPORT_FILES):
-        errors.append("the wiki viewer files differ from tools/wiki, run python -m tools.build_wiki_bundle")
-    errors += structure_errors()
-    errors += references() if with_references else []
-    return errors + mermaid_errors({f"docs/wiki/{name}": text for name, text in pages().items()})
+    texts = pages()
+    errors = bundle(texts)
+    if with_references:
+        articles = {name: text for name, text in texts.items() if name != "_sidebar.md"}
+        errors += reference_errors(articles, tree_files(), source_text(), wiki_names(), ignored)
+    return errors + mermaid_errors({f"docs/wiki/{name}": text for name, text in texts.items()})
 
 
 SAMPLE_FILES = ["src/move.rs", "src/net/link.rs", "tests/move_test.rs", "data/guns.toml"]
@@ -250,6 +311,8 @@ REFERENCE_CASES = [
     ("names that exist", "`src/move.rs`, `move_test.rs`, `net/link.rs`, `walk_speed()` and `TickInputs::new`", []),
     ("a deleted test file", "Run `tests/old_test.rs`.", ["page.md:3: the path tests/old_test.rs"]),
     ("a renamed function", "`walk_rate` sets the speed.", ["page.md:3: the name walk_rate"]),
+    ("a nested path", "`../../../src/move.rs`", []),
+    ("an external type", "`ThirdParty::DataRecord`", []),
     ("a name on the list", "`OUTSIDE_VAR` changes nothing.", []),
     ("a name prefix", "Each test starts with `bug_`.", []),
     ("a file that the code names", "The game writes `settings.yml`.", []),
@@ -279,13 +342,16 @@ REMOVAL_CASES = [
 def selftest():
     failures = []
     for title, line, wanted in REFERENCE_CASES:
-        texts = {"page.md": f"# Page\n\n{line}\n"}
-        found = reference_errors(texts, SAMPLE_FILES, SAMPLE_SOURCE, {"OUTSIDE_VAR"}, lambda path: path.startswith("target/"))
+        texts = {"guide/page.md": f"# Page\n\n{line}\n"}
+        found = reference_errors(texts, SAMPLE_FILES, SAMPLE_SOURCE, {"OUTSIDE_VAR", "ThirdParty::DataRecord"}, lambda path: path.startswith("target/"))
         if len(found) != len(wanted) or not all(any(part in item for item in found) for part in wanted):
             failures.append(f"{title}: {found or 'no error'}")
     for title, diff, wanted in REMOVAL_CASES:
         if removed_names(diff) != wanted:
             failures.append(f"{title}: {removed_names(diff)}, expected {wanted}")
+    from tools.wiki_test import check_wiki
+
+    check_wiki()
     if failures:
         fail("build_wiki_bundle selftest failed:\n" + "\n".join(failures))
     print(f"build_wiki_bundle selftest passed: {len(REFERENCE_CASES)} reference cases, {len(REMOVAL_CASES)} removal cases")

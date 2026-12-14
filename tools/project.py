@@ -2,7 +2,7 @@ import hashlib
 import re
 import tomllib
 
-from tools import agent_guard, audit, check_package, licenses, provider, security
+from tools import agent_guard, audit, check_package, environment, licenses, provider, security
 from tools.review import text_files
 from tools.setup_archive import LOCK, lock
 from tools._lib import (
@@ -78,8 +78,8 @@ def errors():
     if not (isinstance(busy, list) and all(isinstance(rule, dict) and isinstance(rule.get("program"), str) and isinstance(rule.get("label"), str) and is_text_list(rule.get("flags", [])) and isinstance(rule.get("root_variable", ""), str) for rule in busy)):
         found.append("tools/project.toml: busy_programs must be a list of tables with program, label, optional flags and optional root_variable")
     own_tools = project.get("project_tools", "")
-    if not (isinstance(own_tools, str) and re.fullmatch(r"\w*", own_tools) and own_tools != "tools"):
-        found.append("tools/project.toml: project_tools must be the name of one folder in the root, outside tools")
+    if not (isinstance(own_tools, str) and re.fullmatch(r"\w*", own_tools) and own_tools not in ("tools", "experiments")):
+        found.append("tools/project.toml: project_tools must name a root folder outside tools and experiments")
         own_tools = ""
     elif own_tools and not (ROOT / own_tools / "__init__.py").is_file():
         found.append(f"tools/project.toml: project_tools names {own_tools}, but {own_tools}/__init__.py does not exist")
@@ -129,6 +129,7 @@ def errors():
         found.append(f"tools/project.toml: ci must be 'none' or the path of the pipeline file, {project['ci']} is missing")
     found += licenses.binding_errors(project)
     found += check_package.binding_errors(project)
+    found += environment.binding_errors(project)
     found += provider.binding_errors(project)
     found += security.binding_errors(project)
     found += audit.binding_errors(project)
@@ -160,7 +161,7 @@ def folder_errors(project, languages):
     code = False
     extensions = tuple(extension for entry in languages for extension in entry.get("extensions", []))
     if extensions and git_ok("rev-parse", "--is-inside-work-tree"):
-        code = any(name.endswith(extensions) for name in git("ls-files").splitlines())
+        code = any(name.endswith(extensions) and not name.startswith("experiments/") for name in git("ls-files").splitlines())
     if not code:
         return []
     found = []
@@ -248,7 +249,7 @@ def bind(kind, selected=None):
             "| `python -m tools.test` | Run the test suite |\n"
         ))
         generated.add("README.md")
-    for name in ("provider", "check"):
+    for name in ("provider", "build_wiki_bundle", "check"):
         code, output = tool(name)
         if code != 0:
             fail(f"python -m tools.{name} failed:\n{output}")

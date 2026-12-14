@@ -15,8 +15,7 @@ def id_key(item):
     return prefix, int(number), suffix
 
 
-def rule_rows(text):
-    rows = []
+def rule_definitions(text):
     lines = text.split("\n")
     in_table = False
     for number, line in enumerate(lines, 1):
@@ -27,8 +26,11 @@ def rule_rows(text):
         if cells == ["ID", "Rule"]:
             in_table = True
         elif in_table and cells and re.fullmatch(RULE_ID, cells[0]):
-            rows.append((cells[0], number))
-    return rows
+            yield cells[0], number, cells[1:]
+
+
+def rule_rows(text):
+    return [(item, number) for item, number, _ in rule_definitions(text)]
 
 
 def named_ids(listing, held):
@@ -44,7 +46,7 @@ def named_ids(listing, held):
     return named
 
 
-def target_of(source, path, texts):
+def target_of(source, path, texts, on_disk=True):
     for candidate in (path, str(PurePosixPath(source).parent / path)):
         parts = []
         for part in candidate.split("/"):
@@ -53,23 +55,30 @@ def target_of(source, path, texts):
             elif part not in ("", "."):
                 parts.append(part)
         name = "/".join(parts)
-        if name in texts or (ROOT / name).is_file():
+        if name in texts or (on_disk and (ROOT / name).is_file()):
             return name
     return None
 
 
-def errors(texts):
+def definitions(texts):
     found = []
     first_use = {}
     held = {}
+    rules = {}
     for name in sorted(texts):
         held[name] = set()
-        for item, number in rule_rows(texts[name]):
+        for item, number, cells in rule_definitions(texts[name]):
             held[name].add(item)
             if item in first_use:
                 found.append(f"{name}:{number}: the rule id {item} is in use at {first_use[item]}")
             else:
                 first_use[item] = f"{name}:{number}"
+                rules[item] = cells
+    return rules, held, found
+
+
+def errors(texts):
+    _, held, found = definitions(texts)
     groups = {}
     for name in sorted(texts):
         for number, line in enumerate(texts[name].split("\n"), 1):

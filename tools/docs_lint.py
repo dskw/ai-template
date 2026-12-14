@@ -2,9 +2,11 @@ import json
 import re
 import shutil
 import tempfile
+from functools import cache
 from pathlib import Path
 
 from tools import build_wiki_bundle, rule_ids
+from tools.inherited import History
 from tools._lib import (
     DOCS,
     PROJECT_FILE,
@@ -49,22 +51,66 @@ def exclusions():
     return [row["Path"] for row in read_table(read(path), "Lint exclusions", ["Path"], "docs/DOCS_CONVENTIONS.md")]
 
 
-def vale(files):
+def inherited_style(history, name, item, excluded, baseline):
+    if not history.revision or item["Check"] not in ("Project.Blocklist", "Project.SentenceLength") or not any_match(name, SCOPE):
+        return False
+    first = last = item["Line"]
+    lines = read(ROOT / name).split("\n")
+    if not 1 <= first <= len(lines):
+        return False
+    if item["Check"] == "Project.SentenceLength":
+        while first > 1 and lines[first - 2].strip():
+            first -= 1
+        while last < len(lines) and lines[last].strip():
+            last += 1
+    elif item["Match"] not in lines[first - 1]:
+        return False
+    old, source = history.position(name, first, last)
+    if not old or not any_match(old, SCOPE) or any_match(old, excluded):
+        return False
+    return any(prior["Line"] == source + item["Line"] - first and all(prior[key] == item[key] for key in ("Check", "Match", "Span"))
+               for prior in baseline(old))
+
+
+def vale_alerts(binary, files):
+    code, output = shell([binary, "--output=JSON", "--no-exit", "--config", str(ROOT / ".vale.ini"), *files])
+    try:
+        if not code:
+            return json.loads(output[output.index("{") :])
+    except ValueError:
+        pass
+    raise ValueError(f"Vale failed:\n{output}")
+
+
+def vale(files, excluded=(), history=None):
     binary = shutil.which("vale")
     if not binary:
         return ["Vale is not installed, run python -m tools.setup"], []
     errors, warnings = [], []
+    history = history or History()
+
+    @cache
+    def baseline(old):
+        code, text = shell(["git", "--no-replace-objects", "cat-file", "blob", f"{history.revision}:{old}"])
+        if code or "\ufffd" in text:
+            return []
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / Path(old).name
+            write(path, text)
+            alerts = vale_alerts(binary, [str(path)])
+            return [item for items in alerts.values() for item in items]
+
     for start in range(0, len(files), 40):
-        command = [binary, "--output=JSON", "--no-exit", "--config", str(ROOT / ".vale.ini"), *files[start : start + 40]]
-        code, output = shell(command)
         try:
-            alerts = json.loads(output[output.index("{") :])
-        except ValueError:
-            return [f"Vale failed:\n{output}"], warnings
-        for name, items in alerts.items():
-            for item in items:
-                line = f"{name.replace(chr(92), '/')}:{item['Line']}: {item['Message']}"
-                (errors if item["Severity"] == "error" else warnings).append(line)
+            for name, items in vale_alerts(binary, files[start : start + 40]).items():
+                name = name.replace("\\", "/")
+                for item in items:
+                    if item["Severity"] == "error" and inherited_style(history, name, item, excluded, baseline):
+                        continue
+                    line = f"{name}:{item['Line']}: {item['Message']}"
+                    (errors if item["Severity"] == "error" else warnings).append(line)
+        except ValueError as error:
+            return [str(error)], warnings
     return errors, warnings
 
 
@@ -108,15 +154,16 @@ def value_warnings(texts, rules):
             values = WIKI_VALUE.findall(CODE_SPAN.sub("", line))
             if values:
                 listed = ", ".join(values)
-                warnings.append(f"{name}:{number}: the value {listed}. Name the constant or the data field instead (D2409)")
+                warnings.append(f"{name}:{number}: review {listed}. Link mutable defaults or cite the contract or measurement (D2409)")
     return warnings
 
 
-def lint(files=None):
+def lint(files=None, history=None):
     excluded = exclusions()
     names = [name for name in (files if files is not None else tree_files()) if (ROOT / name).is_file()]
-    prose = [name for name in names if any_match(name, SCOPE) and not any_match(name, excluded)]
-    errors, warnings = vale(prose) if prose else ([], [])
+    prose = [name for name in names if any_match(name, SCOPE) and not any_match(name, excluded)
+             and (not name.startswith("docs/wiki/") or build_wiki_bundle.article(name.removeprefix("docs/wiki/")))]
+    errors, warnings = vale(prose, excluded, history) if prose else ([], [])
     diagrams = {name: read(ROOT / name) for name in prose if not name.startswith("docs/wiki/")}
     errors += build_wiki_bundle.mermaid_errors(diagrams)
     pages = {name: read(ROOT / name) for name in prose if any_match(name, WIKI_PAGES)}
@@ -148,6 +195,8 @@ VALUE_CASES = [
     ("a value in a code block", "```\nspeed = 6.2 m/s\n```", 0),
     ("a design rule with its id", "Rule X101 sets a reach of 3 m.", 0),
     ("a design rule with its file", "The [concept](../../design/CONCEPT.md) sets a reach of 3 m.", 0),
+    ("a protocol limit", "The [protocol](../../design/WIRE.md) limits each frame to 32 bytes.", 0),
+    ("a copied default", "The default timeout is 10 ms.", 1),
 ]
 CONTENT_CASES = [
     ("the milestone temporary folder", "Use `docs/milestones/tmp/`.", 0),

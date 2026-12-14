@@ -10,7 +10,8 @@ flowchart TD
     ask -->|describe now| questions[Ask the questions]
     ask -->|add documents first| stop[Stop]
     derive --> questions
-    questions --> summary[Show all writes]
+    questions --> capabilities[Compare project tasks and tools]
+    capabilities --> summary[Show all writes and installations]
     summary --> confirm{User confirms?}
     confirm -->|change| questions
     confirm -->|yes| write[Write the bindings]
@@ -56,6 +57,12 @@ comments = "python scripts/comment_check.py {files}"
 [commands]
 build = "python -m build"
 lint = "python -m tools.check --lint-only"
+
+[environment.formatter]
+version = "1.2.3"
+probe = ["formatter", "--version-number"]
+verify = ["python", "{root}/scripts/check_format.py", "{tool}"]
+install = ["python", "{root}/scripts/install_formatter.py", "{version}"]
 
 [models.claude]
 light = "haiku"
@@ -103,6 +110,7 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2912 | `dependency_source` is optional. It names the folder with the source of the installed dependencies. `python -m tools.project source` prints its absolute path in the main repository, also in a worktree. |
 | D2938 | `code_folders` is optional. It lists the folders of source code and tools. A step review starts on `deep` only when its diff changes such a folder. Without the key, the source and test folders of each language and `tools` count. |
 | D2943 | `defer_text_reviews` is optional. An absent or empty list keeps full step reviews. Only the user selects exact paths under Risk in `docs/REVIEW.md` for D1001. |
+| D2944 | Each optional `[environment.NAME]` binds one approved tool or component. Use lower case letters, digits and underscores. Start with a letter. Bind the exact `version` and portable argument lists for `probe`, `verify` and optional `install`. Use the command contract in `tools/SETUP.md`. Keep local paths and secret values out of Git. |
 | D2913 | `comments` is optional. It is a check command that refuses each comment without a tool reason. `python -m tools.check` runs it with `format` and `lint`. |
 | D2914 | `test_run_limit` is the time limit of one test run in seconds. The per-test timeout lives in the configuration of the test runner. |
 | D2915 | `test_binaries` is optional. It lists the globs of the test executables. Before a run, `python -m tools.test` ends each process of such an executable that still runs. A run holds a lock of its worktree. A second run beside a live run stops with a message and ends no process. |
@@ -143,11 +151,12 @@ Prepare these writes. Do not write a file before the confirmation.
 8. Set `main_branch` to the output of `git branch --show-current`.
 9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
 10. The rows of the Non-ASCII allowlist in `docs/CODE_CONVENTIONS.md` that the stack needs, for example localization files.
-11. `.agents/mcp.yaml` with the approved servers. Write names of environment variables, never a value.
-12. The overview `docs/wiki/README.md` in the form of the wiki rules, with the product, its parts and the page map.
-    The page map has one row per page of the default groups and one row per planned page of each group of question 12.
+11. The environment bindings and MCP choices from `.agents/cases/project-environment.md`.
+12. Map the first tasks of a new developer to existing articles and the groups of question 12.
+    Follow `../plan-close/WIKI.md` for the inventory and the writes after confirmation.
 13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
-14. One page per row of the page map with its headings, and `docs/wiki/_sidebar.md` with each page under its group.
+14. Populate the page map and guides from verified sources under D2400 to D2414. Remove unused starter prompts and their links.
+    Defer topics without evidence. Keep local wiki checks and exports as entries of `[commands]`.
 15. `docs/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table.
 16. `docs/ARCHITECTURE.md` in the form of `docs/ARCHITECTURE_CONVENTIONS.md`, with an empty Layers table, an empty Dependencies table and no record line.
 

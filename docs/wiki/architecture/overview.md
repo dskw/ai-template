@@ -1,21 +1,18 @@
-# Architecture overview
+# Architecture
 
-```mermaid
-flowchart LR
-    part[One part of the product] --> other[A second part]
-```
+<!-- Trace an operation from its trigger to the visible result. Link to the owning code and contract at each handoff. -->
 
 ## What it does
-Write here in a few lines what the architecture gives the product.
+<!-- What does the user see? Where does this system stop? -->
 
 ## How it works
-Write here the parts, the data that flows between them and the order of the work.
+<!-- What decisions change state? Which data persists? Which data can a reader rebuild after interruption? -->
 
 ## Where the code is
-Write here a table of roles and paths.
+<!-- Which module owns each decision? What breaks if a caller bypasses it? -->
 
 ## How to change or extend it
-Write here one task per paragraph, with its steps.
+<!-- Show one edit with its consumers, compatibility constraints, check and expected result. Link to the test. -->
 
 ## Gotchas
-Write here what a developer gets wrong the first time.
+<!-- Distinguish causes of a symptom by their evidence. Explain how to fix each cause and verify recovery. -->

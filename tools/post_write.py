@@ -4,8 +4,9 @@ from tools._lib import ROOT, any_match, hook_input, main, outside, split_hook, t
 
 GENERATORS = [
     ("provider", [".agents/**", "AGENTS.md", "tools/project.toml"], [".agents/.generated/**"]),
-    ("build_wiki_bundle", ["docs/wiki/**"], ["docs/wiki/assets/**", "docs/wiki/index.html"]),
+    ("build_wiki_bundle", ["docs/wiki/**/*.md", "docs/wiki/index.html"], ["docs/wiki/assets/**"]),
     ("memory_index", ["docs/memories/**"], []),
+    ("experiment index", ["experiments/EXP*-*/PROJECT.md"], []),
 ]
 
 
@@ -18,7 +19,7 @@ def run(args):
     failed = []
     for generator, sources, outputs in GENERATORS:
         if any(any_match(name, sources) and not any_match(name, outputs) for name in names):
-            code, output = tool(generator)
+            code, output = tool(*generator.split())
             if code != 0:
                 failed.append(f"python -m tools.{generator} failed:\n{output.rstrip()}")
     code, output = tool("check", "--format-only", *[name for name in names if (ROOT / name).is_file()])

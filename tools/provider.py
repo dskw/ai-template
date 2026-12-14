@@ -10,10 +10,12 @@ from pathlib import Path
 import yaml
 
 from tools._lib import PROJECT_FILE, ROOT, agent_bindings, asked_lines, fail, main, profile_in_use, read, words, write
+from tools.environment import portable
 from tools.providers import antigravity, claude, codex, pi
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
+SETTINGS = (".codex/config.toml", ".mcp.json", ".agents/mcp_config.json", ".claude/settings.json")
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
@@ -88,14 +90,18 @@ def load_source():
         if hook["event"] == "subagent_stop" and not (isinstance(matcher, dict) and set(matcher) <= set(SUBAGENT_STOP)):
             fail(f"{name}: subagent_stop takes a matcher per provider with keys of {', '.join(SUBAGENT_STOP)}")
     servers = load_list(SOURCE / "mcp.yaml")
+    seen = set()
     for number, server in enumerate(servers, 1):
         name = f".agents/mcp.yaml: entry {number}"
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", str(server.get("name"))):
+        if not isinstance(server.get("name"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", server["name"]):
             fail(f"{name}: name must have lower case letters, digits, '-' or '_'")
+        if server["name"] in seen:
+            fail(f"{name}: duplicate MCP registration")
+        seen.add(server["name"])
         if ("command" in server) == ("url" in server):
             fail(f"{name}: one of command or url is necessary")
-        if not isinstance(server.get("args", []), list):
-            fail(f"{name}: args must be a list")
+        if not portable(server.get("command", server.get("url"))) or not isinstance(server.get("args", []), list) or not all(map(portable, server.get("args", []))):
+            fail(f"{name}: use portable commands and arguments without credentials")
         env = server.get("env", [])
         if not isinstance(env, list) or not all(re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(item)) for item in env):
             fail(f"{name}: env must be a list of environment variable names, never a value")
@@ -225,9 +231,18 @@ def generate():
     files = {}
     for name, module in MODULES.items():
         files.update(module.generate(provider_source(source, name), matcher))
+    previous = manifest()
+    settings = {}
+    for name in SETTINGS:
+        path = ROOT / name
+        settings[name] = hashlib.sha256(files[name].encode()).hexdigest()
+        if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+            fail(f"{name}: unsafe provider settings path")
+        if path.exists() and hashlib.sha256(read(path).encode()).hexdigest() not in (settings[name], previous.get("settings", {}).get(name)):
+            fail(f"{name}: preserve local settings before regenerating provider files")
     hooks_file = ROOT / ".codex" / "hooks.json"
     hooks_before = hooks_file.read_bytes() if hooks_file.exists() else None
-    for name in manifest()["files"]:
+    for name in previous["files"]:
         if name.startswith(OUTPUT_ROOTS) and name not in files and (ROOT / name).is_file():
             (ROOT / name).unlink()
     for name, content in files.items():
@@ -243,7 +258,9 @@ def generate():
         for folder in folders:
             if not any(folder.iterdir()):
                 folder.rmdir()
-    write(MANIFEST, json.dumps({"source_hash": source_hash(source["bound"]), "files": sorted(files)}, indent=2) + "\n")
+    write(MANIFEST, json.dumps({"source_hash": source_hash(source["bound"]), "files": sorted(files), "settings": settings}, indent=2) + "\n")
+    if source["mcp"]:
+        print("MCP: Pi has no generated support. Other registrations need trust and a functional call in the provider session.")
     print(f"generated {len(files)} provider files")
     if hooks_before is not None and hooks_before != hooks_file.read_bytes():
         print("Codex: the hooks changed, approve them again in /hooks")
@@ -253,7 +270,11 @@ def check_errors():
     data = manifest()
     if data["source_hash"] != source_hash():
         return ["the provider files are stale, run python -m tools.provider"]
-    return [f"{name}: the generated file is missing, run python -m tools.provider" for name in data["files"] if not (ROOT / name).is_file()]
+    errors = [f"{name}: the generated file is missing, run python -m tools.provider" for name in data["files"] if not (ROOT / name).is_file()]
+    for name in SETTINGS:
+        if (ROOT / name).is_file() and hashlib.sha256(read(ROOT / name).encode()).hexdigest() != data.get("settings", {}).get(name):
+            errors.append(f"{name}: provider settings differ from the generated copy")
+    return errors
 
 
 def run(args):

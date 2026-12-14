@@ -1,6 +1,6 @@
 ---
 name: project-update
-description: Changes one or more project bindings after the first run, for example a new language, a different formatter, a pipeline or an MCP server. Use it only when no plan is active.
+description: Change project bindings or reassess the environment on request when no plan is active.
 ---
 # project-update
 
@@ -8,11 +8,10 @@ The procedure and the formats are in `BINDINGS.md` of the skill `project-init`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.
-2. Ask the user which binding changes. A binding is a question of `project-init`, the test report, the test support folder or `defer_text_reviews` under D2943.
-3. Ask one question per changed binding. Show the current value as the first option.
-4. Follow the question rules of `project-init`.
-5. For an MCP server, state in one line what it gives the agent and which step type uses it.
-6. Prepare the writes of the changed bindings only. The list of binding files is in `project-init`.
-7. Show the user a summary of all writes. Ask for one confirmation: confirm, change an answer, or stop.
-8. After the confirmation, write the files.
-9. Run `python -m tools.project update <changed binding files>` with the approved paths. The tool also commits the changed generated files. Fix each item that it names and run it again.
+2. Identify the requested changes or an environment reassessment. Include test reports, support folders and `defer_text_reviews` under D2943 as binding options.
+3. Follow the question rules of `project-init`. Show the current value first.
+4. Follow the proposal in `.agents/cases/project-environment.md` for the affected requirements.
+5. Show only the proposed changes. Stop if none remain. Ask the user to confirm, change an answer or stop.
+6. After confirmation, write the changed bindings. Follow Apply in that procedure.
+7. For changed files, run `python -m tools.project update <changed binding files>` with the approved paths. The tool also commits the generated files.
+8. For provider changes, follow Provider verification in `tools/PROVIDER.md`.

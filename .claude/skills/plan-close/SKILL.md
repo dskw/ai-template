@@ -9,7 +9,7 @@ The rules are in `docs/DOCS_CONVENTIONS.md`, sections Plan close, Tuning and Gat
 ## Part 1: in the worktree of the plan
 1. Run `python -m tools.progress status`. Continue only when it prints that no step is open. Follow `resume:` first. Reconcile any merge, review or archive in progress before starting another operation.
 2. Run `python -m tools.plan_close sync`. For a conflict, resolve the files, run `git add` and run the command again.
-3. Take the list of the names in the code that the plan removed, renamed or moved since the `Plan created:` commit. Start the `implementor` agent on the tier `light` with the plan folder, that list and the wiki task of `WIKI.md` beside this file.
+3. Start the `implementor` agent with the plan folder and the wiki task of `WIKI.md` beside this file. Use `standard` for explanations and changes across systems. Use `light` only for mechanical repairs.
 4. When the plan verification names an on-demand check of `on_demand` in `tools/project.toml`, run `python -m tools.plan_close check`. It runs each such check without a current pass alone and records its result. The review pass and the merge refuse such a check without a current pass.
 5. Run `review-plan` for any source or test change or any `review deferred` record in `problems.md`. A deferral requires a plan review even for documents alone.
 6. Tell the user that the plan is ready for the merge in the main repository.

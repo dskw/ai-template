@@ -23,8 +23,9 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `setup-finding`: report a setup problem. Keep project details private. A plan records it in extensions until the close.
 - `setup-apply`: evaluate GitHub issues and implement approved changes in the template.
 - `setup-release`: verify and publish a template release from this machine.
+- `project-takeover`: adopt a repository with an existing product. Start from a trusted template or release outside that repository.
 - `project-init`: binds the setup to the project. Use it once, before the first milestone.
-- `project-update`: changes a project binding. Use it for a new language, tool, pipeline or MCP server.
+- `project-update`: changes bindings or reassesses the environment. During ordinary work, report missing tools and recommend this skill. Never scan or install them then.
 - `milestone-propose`: proposes the next milestone. Use it when the user asks for suggestions.
 - `milestone-create`: writes a milestone. It opens it when no milestone is open, else it stays a draft for later.
 - `plan-create`: writes a plan for open features, for bugs or for a refactor, and creates its worktree. Use it in the main repository.
@@ -33,6 +34,9 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `step-manual`: builds the package of a manual check and records the answer of the user. `step-run` calls it.
 - `research-run`: answers one open question with a research file. `plan-create` and a research step call it.
 - `research-consolidate`: checks each research file for removal. Use it at the end of a milestone and on user request.
+- `experiment-create`: start a practical trial that can span sessions, with or without a milestone.
+- `experiment-run`: list, run, pause or resume an experiment.
+- `experiment-close`: preview cleanup, verify retained results and close an experiment.
 - `review-step`: reviews the step in progress. `step-run` calls it.
 - `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
 - `plan-replan`: changes a running plan or an acceptance with an approved edit, or stops the plan. Use it when a step cannot pass, a step is missing or a check is wrong.

@@ -28,11 +28,11 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 | 3 | Which target platforms? | multiple select | The derived platforms. The common platforms for the product type. |
 | 4 | Which file type has a start script on each platform? | single choice per platform | The common type, for example `bat` on Windows and `sh` on Linux. |
 | 5 | Which programming languages and frameworks? | multiple select | The derived stack. The common stacks for the platforms. |
-| 6 | Which formatter, linter, comment check and test runner per language? | single choice per language | The standard tool of the language. One alternative. A comment check is a command that refuses each comment without a tool reason. |
+| 6 | Which formatting, lint, comment and test checks does each language need? | multiple select | Derived checks. A comment check refuses each comment without a tool reason. |
 | 7 | Which time limits end a hung test and a hung test run? | single choice | 5 minutes per test and 30 minutes per run. Limits that the user names. |
 | 8 | Is the product deployed? | single choice | Not deployed. Deployed, the user writes `DEPLOYMENT.md` now. |
 | 9 | Does the project have a CI pipeline? | single choice | None, the project lives on the local machine. A pipeline on the host that the user names. |
-| 10 | Which MCP servers? | multiple select | The suggested servers. None. |
+| 10 | Which tools, components and MCP servers? | multiple select | Follow the proposal in `.agents/cases/project-environment.md` after the other answers. |
 | 11 | Where is the source of the installed dependencies? | single choice | The derived folder of the stack. None. |
 | 12 | Which groups of its domain does the wiki need? | multiple select | The derived groups, for example content and tuning values. None. |
 | 13 | Is the product commercial? | single choice | Commercial. Not commercial. Not decided, which counts as commercial. |
@@ -45,13 +45,6 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 
 Ask question 1 only when `docs/design/` holds no document.
 
-## MCP servers
-1. Derive candidates from the platforms, the languages, the frameworks and the external systems in the answers and in `docs/design/`.
-2. Examples are a database, a browser for UI checks, a device bridge, a documentation lookup and an issue tracker.
-3. For each candidate, state in one line what it gives the agent and which step type uses it.
-4. Suggest no server without a use in this project. `none` is a valid answer.
-5. The user approves entries, removes entries and adds servers.
-
 ## Writes
 Prepare the bindings in the Writes section of `BINDINGS.md` beside this file.
 Run `python -m tools.project readme` to preview what initialization will do with the root `README.md`.
@@ -59,6 +52,6 @@ Run `python -m tools.project readme` to preview what initialization will do with
 ## Confirmation
 1. Show the user a summary of all writes. Include the README action and the proposed content for a new or replacement file.
 2. Ask for one confirmation: confirm, change an answer, or stop.
-3. After the confirmation, write the bindings. Leave the root README to the tool.
+3. After the confirmation, write the bindings. Leave the root README to the tool. Follow Apply in `.agents/cases/project-environment.md`.
 4. Run `python -m tools.project init`. Fix each item that it names and run it again.
-5. Tell the user to approve the MCP servers and the hooks when the provider asks.
+5. Follow Provider verification in `tools/PROVIDER.md`.

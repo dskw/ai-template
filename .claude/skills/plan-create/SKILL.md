@@ -13,7 +13,7 @@ The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, secti
 4. Choose a short name in lower case with hyphens.
 5. Run `python -m tools.plan_create start <feature|fix|refactor> <name>`. It creates the draft folder.
 6. Run `python -m tools.context prepare --role main --goal "<goal of the selected ids>"` to locate sources. Read the milestone file, `docs/design/`, `docs/ARCHITECTURE.md` and the code that the ids touch. Check `python -m tools.routing capabilities --provider NAME --free-slots N` before splitting independent questions with `worker-batch`.
-7. Check each id against the section Research. Run `research-run` first when the cut of the steps depends on the answer.
+7. Check related results with `python -m tools.experiment list`. Check each id against the section Research. Run `research-run` first when the cut of the steps depends on the answer.
 8. Write the ids into the field `features` or `bugs` of `plan.md`.
 9. Read `docs/TEST_CONVENTIONS.md`. Write the step rows. Each step names its id, a text and one verification check. Keep each step within 40 words and each sentence within 25 words. The steps of one feature share the test of that feature. Use `light` for mechanical edits with a decisive check. Use `standard` for bounded implementation. Use `deep` for complex, ambiguous or high-risk work. D624 supplies the default when uncertain.
 10. Cut each step as one increment that the user can see. The verification must pass after that step alone. A plan of a tool with several outputs names them in the field `outputs`. Its first step defines their data model under D625 and D626.

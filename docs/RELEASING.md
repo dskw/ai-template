@@ -21,6 +21,8 @@ Use `gh issue edit` for labels and `gh issue close` for rejection.
 Use component labels from the form. A GitHub milestone can group issues for one release.
 Use `setup-apply` for local changes. Keep fixes independent of the project that reported them.
 Include a reference such as `Refs #123` in the commit. Reserve issue closure for a successful publication.
+Run `python -m tools.setup hooks` in each template clone before the first commit.
+The `commit-msg` hook adds the D2608 summary to the message. Search with `git log --grep="^Template growth" --format=full` or replace the pattern with a rule id.
 
 ## Distribution
 
@@ -38,7 +40,10 @@ The export omits unlisted paths. It maps the update skill from `tools/distributi
 The release tool reads committed files. Keep private data, project bindings and credentials out of the template.
 The project ZIP records the source commit in its lock. Keep tags and published assets unchanged.
 
-## Adopt an existing project
+## Existing projects
+
+For a repository without this template, use [project-takeover](../tools/SETUP.md#existing-repository).
+Use the following procedure only for an earlier template installation without a lock.
 
 1. Confirm which template commit supplied the installation. Compare the project setup against that commit. Keep project extensions and bindings.
 2. Run `python -m tools.setup_release baseline REVISION --out DIR` in the template. Use the full historical commit hash.

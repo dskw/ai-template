@@ -5,4 +5,7 @@ docs/plans/*/tmp/
 docs/milestones/tmp/
 .worktrees/
 docs/research/tmp/
+/experiments/EXP*-*/tmp/
+/experiments/EXP*-*/build/
 docs/wiki/assets/pages.js
+docs/wiki/assets/mermaid.min.js

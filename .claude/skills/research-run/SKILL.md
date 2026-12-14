@@ -8,7 +8,7 @@ The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research 
 
 ## Procedure
 1. Write the question as one sentence. Name the feature or the decision that needs the answer.
-2. Search `docs/research/` for a file that answers the question. When one exists and its facts still hold, report it and stop.
+2. Search `docs/research/` for a file that answers the question. When one exists and its facts still hold, report it and stop. Check `python -m tools.experiment list` for relevant trials. Cite their project documents as sources.
 3. Choose a short name in lower case with hyphens. Run `python -m tools.research start <name>` in the worktree of the plan, or in the main repository for research outside a plan. It prints the path of the file. The id names the plan, `M[NNN]-P[NNN]-R[NN]`, or only the milestone outside a plan, `M[NNN]-R[NN]`. Plans in parallel worktrees therefore never share an id. Use the whole id in each later command.
 4. Start the `researcher` agent with the question, the path of the file and the worktree of step 3. Name the design sections and the code paths that the question touches.
 5. Read its report, not its sources.

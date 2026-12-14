@@ -2,6 +2,7 @@ import re
 from pathlib import PurePosixPath
 
 from tools._lib import DOCS, PROJECT_FILE, ROOT, any_match, fail, load_project, main, read, read_table, tree_files
+from tools.inherited import History
 
 BOM = bytes([0xEF, 0xBB, 0xBF])
 REPLACEMENT = chr(0xFFFD)
@@ -39,11 +40,7 @@ def line_of(data, offset):
     return data[:offset].count(bytes([10])) + 1
 
 
-def file_errors(name, allowed, extensions):
-    return data_errors(name, (ROOT / name).read_bytes(), allowed, extensions)
-
-
-def data_errors(name, data, allowed, extensions):
+def data_errors(name, data, allowed, extensions, history=None):
     text = is_text(name, extensions)
     if not text and 0 in data[:8192]:
         return []
@@ -61,21 +58,24 @@ def data_errors(name, data, allowed, extensions):
         return errors + [f"{name}:{line_of(data, error.start)}: invalid UTF-8"]
     if any_match(name, allowed):
         return errors
-    for number, line in enumerate(decoded.splitlines(), 1):
+    for number, line in enumerate(decoded.split("\n"), 1):
         if MOJIBAKE.search(line):
             errors.append(f"{name}:{number}: mojibake")
         elif not line.isascii():
-            errors.append(f"{name}:{number}: non-ASCII character, the file is not on the allowlist")
+            old = history and history.origin(name, number)
+            if not old or any_match(old, allowed):
+                errors.append(f"{name}:{number}: non-ASCII character, the file is not on the allowlist")
     return errors
 
 
-def errors(files=None):
+def errors(files=None, history=None):
     allowed = allowlist()
     extensions = text_extensions()
+    history = history or History()
     found = []
     for name in files if files is not None else tree_files():
         if (ROOT / name).is_file():
-            found += file_errors(name, allowed, extensions)
+            found += data_errors(name, (ROOT / name).read_bytes(), allowed, extensions, history)
     return found
 
 

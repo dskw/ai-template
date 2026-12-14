@@ -71,7 +71,7 @@ def owner(rules, path):
     return ""
 
 
-def load_zip(path):
+def load_zip(path, *, with_checksum=False):
     path = Path(path)
     with path.with_suffix(".sha256").open("rb") as checksum:
         parts = checksum.read(1025).split()
@@ -79,7 +79,8 @@ def load_zip(path):
         data = source.read(MAX_ZIP + 1)
     if len(data) > MAX_ZIP:
         fail(f"{path.name}: ZIP too large")
-    if parts != [hashlib.sha256(data).hexdigest().encode(), path.name.encode()]:
+    digest = hashlib.sha256(data).hexdigest()
+    if parts != [digest.encode(), path.name.encode()]:
         fail(f"{path.name}: SHA256 mismatch")
     files, seen = {}, set()
     try:
@@ -102,4 +103,4 @@ def load_zip(path):
         fail(f"{path.name}: expected a setup ZIP with {MANIFEST}, {LOCK} and no project bindings")
     lock(files[LOCK])
     manifest(files[MANIFEST])
-    return files
+    return (files, digest) if with_checksum else files

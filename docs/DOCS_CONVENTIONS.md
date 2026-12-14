@@ -50,6 +50,8 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /tools/                                        (Python package with every tool)
 /tools/project.toml                            (project bindings, written by project-init)
 /[project_tools]/                              (tools of the project, outside the setup)
+/experiments/EXPERIMENTS.md                    (index of practical trials, generated)
+/experiments/EXP[NNN]-[NAME]/PROJECT.md        (question, procedure, results and decision)
 /.worktrees/[PLAN ID]/                         (worktree of an active plan, not committed)
 /docs/CODE_CONVENTIONS.md                      (how to write code)
 /docs/ARCHITECTURE_CONVENTIONS.md              (general architecture rules and the rules of the architecture file)
@@ -88,9 +90,9 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /docs/plans/archive/                           (closed plans)
 /docs/wiki/                                    (developer wiki, project content only)
 /docs/wiki/README.md                           (overview of the product with the page map)
-/docs/wiki/_sidebar.md                         (navigation: each page once under its group)
-/docs/wiki/[GROUP]/[PAGE].md                   (one page; the groups are start, architecture, systems, working and those of the project)
-/docs/wiki/assets/                             (generated bundle with the dark theme; no page lives here)
+/docs/wiki/_sidebar.md                         (navigation of the starter viewer)
+/docs/wiki/[GROUP]/[PAGE].md                   (developer guides in the groups of the product)
+/docs/wiki/assets/                             (local images, viewer files and the offline page data)
 /CHANGELOG.md                                  (versions, written by tools.milestone_close)
 /DEPLOYMENT.md                                 (deployed version and compatible paths, written by the user)
 ```
@@ -182,7 +184,7 @@ The user can draw a route on the map, save it and load it again.
 | D305 | An acceptance is one check: `TEST <name> passes`, `COMMAND <name> passes` or `MANUAL <name>`. |
 | D306 | The user runs a `MANUAL` check, or delegates it to the agent for one step or one plan. A tool records the answer and its source. |
 | D307 | The record of a manual check names the check and the commit that the user checked. A later gate with the same check accepts a pass while no product file changed since that commit. |
-| D308 | A product file is each file outside `docs/` and the setup, except a Markdown file. Each file in a folder of `manual_check_folders` of `tools/project.toml` is a product file too, also under `docs/`. After a change of one, the step gate, the plan gate and the milestone gate ask again and name the changed files. |
+| D308 | A product file is each file outside `docs/`, experiments and the setup, except a Markdown file. Each file in a folder of `manual_check_folders` of `tools/project.toml` is a product file too, also under `docs/`. After a change of one, the step gate, the plan gate and the milestone gate ask again and name the changed files. |
 | D309 | Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds. |
 | D310 | A manual check package of a step or a plan goes into `docs/plans/<plan>/tmp/manual-check/`, one of the milestone close into `docs/milestones/tmp/manual-check/`. A close fails while a package is in use. A close stops only the processes whose program file lies in the folder of its own package. It never stops a program by its name. `python -m tools.check_package` builds each package, as D2929 names it. |
 | D311 | `python -m tools.progress` writes `Plans` and `State`. `State` is `open`, `in progress`, `done`, `dropped` or `migrated`. Each state other than `open` stands in bold. |
@@ -584,7 +586,7 @@ A gate runs its checks itself. A gate failure names the missing item.
 | D1509 | After the creation commit, each write to a milestone file, `plan.md`, `progress.md` and `PROGRESS.md` goes through a tool. The commit check of `python -m tools.check` refuses each other commit of such a file. |
 | D1510 | Never delete, rename or move a milestone file, a plan folder or an archive entry by hand. |
 | D1511 | Never edit a generated file. Edit the source and run the generator. |
-| D1512 | Write only inside the repository. A temporary file goes into `docs/plans/<plan>/tmp/`, `docs/research/tmp/` or `docs/milestones/tmp/`. |
+| D1512 | Write only inside the repository. A temporary file goes into `docs/plans/<plan>/tmp/`, `docs/research/tmp/` or `docs/milestones/tmp/`. For an experiment use only its own `tmp/`, including for child processes. |
 | D1513 | Outside the repository, the pre-write hook allows only the user folder of the provider. The bash guard of `agent_guard` refuses a path outside the repository in a command of an agent. |
 | D1514 | The bash guard of `agent_guard` allows the folders of `toolchain_folders` and `dependency_source`. It checks the paths of an agent only. The rule of D1506 holds for the main session too. |
 | D1515 | An agent reads a dependency only in the folder that `python -m tools.project source` prints, never in a folder of the user account. It never asks for a permission to read outside the repository. |
@@ -718,6 +720,16 @@ A research file answers one question before the work on a feature. The skill `re
 | D2007 | A feature needs research when a trigger of the section Research of the skill `plan-create` holds. |
 | D2008 | The researcher starts max 4 sub agents per research, each on the cheapest model class, and only for searches that read. |
 
+## Experiments
+| ID | Rule |
+|---|---|
+| D2010 | Research answers a question in writing. An experiment tests a question through practical work. Several experiments can reference one runnable prototype. |
+| D2011 | `python -m tools.experiment` assigns a permanent folder and updates the index. Only the tool changes status, dates, outcome and build fields in `PROJECT.md`. |
+| D2012 | An experiment starts active. Pause or resume it as needed. Only verified cleanup closes it. Keep the outcome separate from the status. |
+| D2013 | Keep source in `src/`, inputs in `assets/`, local utilities in `tools/` and selected evidence in `results/`. Document each utility and link the evidence. |
+| D2014 | Follow `tools/EXPERIMENTS.md` before execution or cleanup. Stop when a program cannot confine temporary work. Keep at most one runnable build. Track it only by explicit choice. |
+| D2015 | Production code and setup tools never depend on an experiment. Adopt code or promote a utility through a project plan with independent tests. Document permanent evaluation tools in the developer wiki. |
+
 ## Document review
 A document review checks a milestone file, a plan file, a research file or a dependency row.
 
@@ -760,21 +772,21 @@ Index line: `- [feedback] [implementor reviewer] MEM-use-pnpm: Use pnpm, not npm
 ## Developer wiki
 | ID | Rule |
 |---|---|
-| D2400 | The wiki describes the product: architecture, subsystems, data, and the build, run and debug procedures. The wiki holds nothing about the AI setup: no agent, skill, hook, provider, gate, plan, memory or tool. |
-| D2401 | A page of a system or of the architecture starts with one Mermaid diagram. The text follows it. |
-| D2402 | The wiki has four default groups, each in its own folder: `start/`, `architecture/`, `systems/` and `working/`. |
-| D2403 | `start/` holds `setup.md` and `repository-tour.md`. `architecture/` holds `overview.md` and one page per further subject of the architecture. `systems/` holds one page per system of the product. `working/` holds `build-and-run.md`, `testing.md` and one page per recurring task. |
-| D2404 | A project adds groups for its domain, for example for its content and for its tuning values. No group uses the folder `assets/`. |
-| D2405 | A system page has these sections in this order: `What it does`, `How it works`, `Where the code is`, `How to change or extend it`, `Gotchas`. |
-| D2406 | `Where the code is` is a table of roles and paths. Each row names in one sentence the decision that its module hides (AR001). `How to change or extend it` has one task per paragraph, with its steps. |
-| D2407 | `README.md` is the overview: what the product does, its parts, its principles, its core words and the page map. The page map is a table with one row per page and what the page holds. It is the specification of the wiki of the project. |
-| D2408 | `_sidebar.md` lists each page once under its group. Its paths start at the root of the wiki, with `/`. |
-| D2409 | A wiki page names a constant or a data field, says what it means and what a change of it does. It never states the value. The value lives only in a data file or in the code. A table of tuned values holds the name, the meaning and the file of each value. A wiki update removes a value instead of changing it. A line that quotes a design rule with its source may hold the value of that rule. `python -m tools.docs_lint` warns on a number with a unit in a wiki page. |
-| D2410 | A change goes to the page that the page map names. A new system gets a new page, a row in the page map and a line in the sidebar. |
-| D2411 | The wiki uses the dark theme `theme.css` of the tools. A project changes the look through the variables of that file. |
-| D2412 | A wiki page uses relative links. |
-| D2413 | Agents keep the wiki up to date. Never use the wiki as a source for a decision. |
-| D2414 | `python -m tools.build_wiki_bundle` writes the wiki bundle, and its `check` checks the pages, the links, the paths and the code names. `wiki_names` of `tools/project.toml` lists the names without code. A rule id, a command with a space and a placeholder path pass. |
+| D2400 | Write for a developer who needs to run, change and diagnose the product. Keep agent procedures, proposals and review history out of the wiki. |
+| D2401 | Explain the user result and the limits of the system. Trace one operation from its trigger through decisions, state changes and handoffs to the result. Name each decision owner and path (AR001). Explain what must stay true, why and what breaks otherwise. |
+| D2402 | Choose coverage from real tasks. The default groups are `start/`, `architecture/`, `systems/` and `working/`. Keep useful domain groups and nested pages. |
+| D2403 | Cover setup through the first visible success, a repository tour, architecture and key flows, build, run, tests and debugging. Explain what each test environment proves and misses. Include privacy, operations and release procedures where the product needs them. |
+| D2404 | Distinguish authoritative data, derived state and caches. Identify writers and units. Explain compatibility, concurrent changes, interruption, recovery and degraded operation where relevant. |
+| D2405 | Default system questions are `What it does`, `How it works`, `Where the code is`, `How to change or extend it` and `Gotchas`. Use equivalent sections or a task, reference or diagnostic structure when it fits. |
+| D2406 | A change recipe names the entry point, affected producers and consumers, compatibility constraints, edits, test or manual exercise and expected result. Link to shared procedures. For each symptom, distinguish causes by observable evidence. Give the fix and a check for recovery. |
+| D2407 | `README.md` introduces the product, its parts and terms. Its page map links tasks to guides, directly or through group pages. Describe only behavior and commands that the repository supports. |
+| D2408 | Each page must be reachable from the overview. The starter viewer lists each page once in `_sidebar.md` with paths from the wiki root. Keep existing navigation and working URLs. |
+| D2409 | For mutable defaults, name the field or constant, its source, meaning and effect. Omit the current value. Give exact protocol codes, units, compatibility limits, examples and measurements when necessary. Cite the contract or measurement conditions. Review number warnings from `python -m tools.docs_lint` in context. |
+| D2410 | Extend the existing article first. Explain a fact in detail once. Link related systems, consolidate repeated advice and update navigation for new topics. |
+| D2411 | UI guides show navigation, controls by state and visible results. Caption screenshots that clarify behavior. Algorithm and evaluation pages give inputs, assumptions, a reproducible case, measurements, interpretation and limits. Integration guides explain actual responses, error mapping and retries. |
+| D2412 | Use relative links. Cite stable paths, symbols, tests and contract sections inline or in a sources section. Distinguish implementation, observations and known limits. The design and code remain authoritative. |
+| D2413 | The project owns its articles, images, viewer and exports. Preserve local checks through command bindings. Never overwrite authored files during generation. |
+| D2414 | `python -m tools.build_wiki_bundle` refreshes offline page data. Its `check` verifies navigation, links, images, references, diagrams and generated data. List external names in `wiki_names` of `tools/project.toml`. |
 
 Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000 --directory docs/wiki`.
 
@@ -794,7 +806,7 @@ Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000
 
 | Tier | Need | Examples |
 |---|---|---|
-| `light` | A mechanical task that follows a tool or a fixed form | The progress overview, wiki updates, search sub agents, later review rounds and short checks after a fix without code |
+| `light` | A mechanical task that follows a tool or a fixed form | The progress overview, wiki link repairs, search sub agents, later review rounds and short checks after a fix without code |
 | `standard` | A bounded judgment on a known scope | Short checks and later review rounds after a fix of code, first reviews of a diff without code, plan drafts, the fixes of `Nit` problems |
 | `deep` | A judgment on an open scope | First reviews, research, code steps, model work |
 
@@ -809,7 +821,7 @@ Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000
 | D2605 | A fact about the project lives in `docs/design/`, `tools/project.toml`, a memory or a conventions file. The skill names that place. A skill names no mode, tool or argument of the project. |
 | D2606 | An agent prompt states the role, the input, the procedure and the output. It does not prescribe a decision that the agent can make. |
 | D2607 | `AGENTS.md` holds the sections Project, Conventions, Status, Skills, Agents, Memory and Language. A rule longer than one line moves to a conventions file. |
-| D2608 | A setup file has no size limit. `python -m tools.check sizes` prints the bytes of each conventions file, skill and agent definition, and the sum per group. `--since <commit>` prints each item whose bytes differ from that commit, for the body of the commit of a setup change. |
+| D2608 | A setup file has no size limit. `python -m tools.check sizes` prints bytes per conventions file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
 
 ## Tools
 Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m <project_tools>.<name>`. Each tool prints its usage on a call with wrong arguments. The usage names the selftest of a tool.
@@ -823,7 +835,8 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `workers` | Prepares bounded excerpts and checks worker reports. |
 | `setup_finding` | Prepares a private draft and submits approved public evidence. |
 | `setup_update` | Checks a release and updates the installation. |
-| `setup` | Bootstraps a machine: hooks, packages, wiki bundle and provider files. |
+| `project_takeover` | Previews and installs a trusted release in an existing repository before project initialization. |
+| `setup` | Installs hooks, packages, the wiki bundle and provider files. Previews and restores approved project tools on request. |
 | `provider` | Generates and checks the provider files of `.agents/` and `AGENTS.md`. |
 | `agent_report` | Hooks of an agent task: refuses a background build and holds a stop, as D2507 names it. |
 | `check` | Runs the lint, format, encoding, document, rule id, memory, provider, wiki and progress checks, and prints the setup sizes. |
@@ -847,6 +860,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `licenses` | Checks the license of each dependency against the free list. |
 | `ideas` | Adds, changes and removes ideas of `docs/IDEAS.md`. |
 | `research` | Starts, checks and commits research files, and runs a spike. |
+| `experiment` | Creates, runs, checks and closes independent experiments. |
 | `check_encoding`, `fix_encoding` | Checks and repairs the encoding of the text files. |
 | `rule_ids` | Checks the rule ids and the range sentences, as D009 names it. |
 | `docs_lint` | Runs Vale and the content check, and checks a text against its word limit. |
@@ -855,7 +869,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `security` | Prints the security scope of a plan and runs the dependency audit. |
 
 The formats of the provider source, the provider generation and the bootstrap are in `tools/PROVIDER.md`. Rules D2700 to D2702 and D2800 to D2802 are in `tools/PROVIDER.md`.
-The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2943 are in `.agents/skills/project-init/BINDINGS.md`.
+The project init and update and the bindings of `tools/project.toml` are in `.agents/skills/project-init/BINDINGS.md`. Rules D2900 to D2944 are in `.agents/skills/project-init/BINDINGS.md`.
 
 ## User involvement
 | ID | Rule |

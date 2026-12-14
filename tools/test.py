@@ -247,6 +247,8 @@ def run_limited(command, limit, env=None):
         end_tree(process.pid)
         raise
     text = output.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    if process.returncode in (127, 9009):
+        text += "\nCommand unavailable? Check PATH and report missing requirements for project-update.\n"
     return (process.returncode or 1) if hung else process.returncode, text, hung
 
 
@@ -718,7 +720,7 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     else:
         table = command_table()
         if names[0] not in table:
-            fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]")
+            fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]. Report the missing binding for project-update.")
         commands, label = [table[names[0]]], names[0]
     graphics = bool(project.get("graphics_tests")) if kind == "SUITE" else uses_graphics(project, names)
     code, outputs, cases, hung = 0, [], [], False
@@ -1155,7 +1157,10 @@ def name_cases():
         found = review_refusal(kind, names, args, None if title == "a project without test files" else functions, ["fast_selftest"])
         if (found is not None) != refused:
             errors.append(f"the review run of {title}: {found}")
-    return errors, len(cases) + 1 + len(review)
+    code, output, _ = run_limited(f'"{sys.executable}" -c "raise SystemExit(127)"', 10)
+    if code != 127 or "project-update" not in output:
+        errors.append("missing command without project-update guidance")
+    return errors, len(cases) + 2 + len(review)
 
 
 def summary_cases():

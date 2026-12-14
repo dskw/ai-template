@@ -181,11 +181,18 @@ def install(files, path, previous):
         root = Path(folder)
         unpack(load_zip(previous) if previous else files, root)
         command("git", "init", "-b", "main", cwd=root)
+        if (root / "tools/experiment.py").is_file():
+            tool(root, "experiment", "create", "trial", "Trial", "What did the run show?")
+        documents = {p: p.read_bytes() for p in (root / "experiments").rglob("*.md")}
         if previous:
             write(root / "README.md", "Project text\n")
             agents = root / "AGENTS.md"
             write_bytes(agents, b"# Local project\n\n" + agents.read_bytes())
             tool(root, "provider")
+            tool(root, "build_wiki_bundle")
+            viewer = root / "docs/wiki/index.html"
+            custom = viewer.read_bytes() + b"<!-- Project viewer -->\n"
+            write_bytes(viewer, custom)
             for key, value in [("user.name", "Setup"), ("user.email", "setup@example.invalid"), ("commit.gpgSign", "false")]:
                 command("git", "config", "--local", key, value, cwd=root)
             command("git", "add", ".", cwd=root)
@@ -203,9 +210,15 @@ def install(files, path, previous):
                 fail("project-init did not recognize the released README")
             tool(root, "provider", "check")
             tool(root, "provider")
+        tool(root, "build_wiki_bundle")
+        if previous and viewer.read_bytes() != custom:
+            fail("upgrade changed the project wiki viewer")
+        if any(path.read_bytes() != data for path, data in documents.items()):
+            fail("installation changed an experiment")
+        tool(root, "experiment", "check")
         if not all((root / "docs/wiki/assets" / name).is_file() for name in LIBRARIES):
             fail("the project needs the offline wiki assets")
-        tool(root, "build_wiki_bundle")
+        tool(root, "build_wiki_bundle", "check")
         tool(root, "check")
     print("ok previous upgrade" if previous else "ok fresh install")
 
@@ -219,7 +232,8 @@ def check(path, previous):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
     for name in (
-        "provider", "project", "setup", "setup_update", "setup_finding", "setup_release",
+        "provider", "project", "project_takeover", "setup", "setup_update", "setup_finding", "setup_release",
+        "check", "build_wiki_bundle", "docs_lint", "experiment",
         "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "benchmark_run", "benchmark_series", "tuning", "local_status", "workers",
     ):
         tool(ROOT, name, "selftest")
@@ -284,6 +298,9 @@ def selftest():
                 "semver patch": suggest("v1.2.3", "fix: repaired") == "1.2.4",
                 "project skills": b"setup-update" in data and b"setup-apply" not in data and b"setup-release" not in data,
                 "ownership": owner(rules, UPDATE) == "setup" and owner(rules, "tools/setup_release.py") == "template",
+                "wiki ownership": owner(rules, "vendor/mermaid.min.js") == "setup" and all(
+                    owner(rules, "docs/wiki/" + name) == "project" for name in ("README.md", "index.html", "assets/theme.css", "assets/offline.js")
+                ),
                 "reproducible archive": digest == again and archive.namelist() == ["a", "b"] and archive.read("a") == b"first",
                 "approval covers issues": preview("v1.0.1", "abc", digest, notes("v1.0.1", "", []))[1]
                 != preview("v1.0.1", "abc", digest, notes("v1.0.1", "", [3]))[1],

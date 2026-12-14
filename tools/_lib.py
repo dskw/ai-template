@@ -76,8 +76,8 @@ GENERATED = [
     "CLAUDE.md",
     ".mcp.json",
     "docs/MEMORY.md",
+    "experiments/EXPERIMENTS.md",
     "docs/wiki/assets/pages.js",
-    "docs/wiki/index.html",
 ]
 # the files that only a tool writes and commits
 TOOL_OWNED = [
@@ -102,8 +102,7 @@ WRITERS = [
     ("docs/ARCHITECTURE.md", "python -m tools.architecture"),
     ("docs/milestones/**", "python -m tools.progress or a milestone tool"),
     ("docs/MEMORY.md", "python -m tools.memory_index"),
-    ("docs/wiki/index.html", "python -m tools.build_wiki_bundle"),
-    ("docs/wiki/assets/**", "python -m tools.build_wiki_bundle"),
+    ("docs/wiki/assets/pages.js", "python -m tools.build_wiki_bundle"),
 ]
 # a milestone file and a plan file are editable while their status is draft, then only a tool writes them
 DRAFT_ONLY = ["docs/milestones/M*.md", "docs/plans/*/plan.md"]
@@ -321,7 +320,7 @@ def dirty_files(cwd=None):
 
 def writer(name):
     """The tool that writes a file, or None for a file that no tool writes."""
-    if any_match(name, [pattern for pattern in GENERATED if not pattern.startswith("docs/")]):
+    if any_match(name, [pattern for pattern in GENERATED if not pattern.startswith(("docs/", "experiments/"))]):
         return "python -m tools.provider"
     return next((tool_name for pattern, tool_name in WRITERS if glob_match(name, pattern)), None)
 
@@ -1328,7 +1327,7 @@ def product_files(names, folders):
     """The names of product files: each file outside `docs/` and the setup, except a Markdown file, and each file in a
     folder of a manual check, also under `docs/`."""
     patterns = [folder.rstrip("/") + "/" for folder in folders]
-    own = [name for name in names if not name.startswith("docs/") and not name.endswith(".md") and not any_match(name, SETUP_PATHS)]
+    own = [name for name in names if not name.startswith(("docs/", "experiments/")) and not name.endswith(".md") and not any_match(name, SETUP_PATHS)]
     return sorted(set(own) | {name for name in names if any_match(name, patterns)})
 
 

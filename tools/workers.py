@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 from tools._lib import ROOT, Fail, any_match, fail, git, git_ok, head, main, milestone_logs, rel, write
 from tools.routing import INVOCATION, PROFILES, PROVIDERS, REPLY_KEYS, ROLES, request, request_store, route, unique
 
-TEMP = ("docs/plans/*/tmp/", "docs/milestones/tmp/", "docs/research/tmp/")
+TEMP = ("docs/plans/*/tmp/", "docs/milestones/tmp/", "docs/research/tmp/", "experiments/EXP*-*/tmp/")
 MAX_JOBS = 12
 MAX_STATE = 1024 * 1024
 
@@ -38,7 +38,7 @@ def local(name):
 def temporary(name):
     path = local(name)
     if path.suffix != ".json" or not any_match(rel(path), TEMP) or not git_ok("check-ignore", "-q", "--", rel(path)):
-        fail("use an ignored JSON file in a plan, research or milestone tmp folder")
+        fail("use an ignored JSON file in a plan, research, milestone or experiment tmp folder")
     return path
 
 

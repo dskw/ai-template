@@ -41,7 +41,7 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 | ID | Rule |
 |---|---|
 | D2800 | Run `python -m tools.provider` after a change to `.agents/`, `AGENTS.md` or `[models]` outside an agent session. `python -m tools.provider check` fails when the source or `[models]` changed after the last generation. |
-| D2801 | Change an MCP server through `project-update` only. |
+| D2801 | Use `.agents/cases/project-environment.md` for the first MCP choices. Change them through `project-update` only. |
 | D2802 | A provider change takes effect in the next session. |
 
 Provider facts include Codex checks with CLI 0.177.3 on Windows in December 2026. Pi checks used the portable Windows client 1.10.0.
@@ -236,3 +236,7 @@ flowchart TD
 | 2 | For Codex, inspect `/status` in that native session. Confirm the project folder, effective model, effort and permissions. |
 | 3 | Inspect `/hooks` in the same session. Confirm the generated source and trust each expected definition after review. Repeat discovery from a project subdirectory. |
 | 4 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent. |
+| 5 | For each approved MCP server, check support in the provider table. Report Pi and Antigravity entries with unsupported settings explicitly. |
+| 6 | Check registration in the active client. Leave trust prompts to the user. Report missing credentials or pending trust without sending data. |
+| 7 | Discover the expected tool in that session. Call it on a small isolated fixture for its `used_for` task. Confirm the expected result and worktree. |
+| 8 | Report verified only after that call succeeds. A generated entry means configured only. Report a failed task even when the server starts. |
