@@ -338,8 +338,8 @@ def unclean(place="the work tree", cwd=None):
     return "\n".join(lines)
 
 
-def subjects():
-    code, output = run(["git", "log", "--format=%H%x09%s"])
+def subjects(ref="HEAD"):
+    code, output = run(["git", "log", "--format=%H%x09%s", ref, "--"])
     if code != 0:
         return []
     return [tuple(line.split("\t", 1)) for line in output.splitlines() if "\t" in line]

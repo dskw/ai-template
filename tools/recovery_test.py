@@ -36,7 +36,7 @@ lint = ""
 
 def recovery_cases():
     errors, count = [], 0
-    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text"):
+    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared"):
         found, extra = review_cases(mode)
         errors += found
         count += extra
@@ -48,7 +48,7 @@ def review_cases(mode):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder) / "main"
         root.mkdir()
-        tree = Path(folder) / "M001-P001"
+        tree = (root / ".worktrees" if mode == "shared" else Path(folder)) / "M001-P001"
 
         def command(*args, cwd=tree):
             result = subprocess.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace")
@@ -113,8 +113,34 @@ def review_cases(mode):
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
         for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks"), ("core.excludesFile", ".gitignore")):
             command("git", "config", name, value, cwd=root)
-        save("Plan created: M001-P001", root)
+        if mode == "shared":
+            write(root / "docs/plans/M001-P002-map/plan.md", text.replace("P001", "P002"))
+            save("Plan created: M001-P002", root)
+        else:
+            save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
+        if mode == "shared":
+            base = command("git", "rev-parse", "HEAD")
+            write(root / "milestone.txt", "change\n")
+            save("Plan created: M001-P001", root)
+            path = tree / plan / "plan.md"
+            write(path, read(path) + "\n")
+            save("Edit plan")
+            tool("plan_close", "park", "M001-P001", "first", cwd=root)
+            if command("git", "rev-parse", "HEAD") != base:
+                errors.append("parking missed the shared creation commit on the plan branch")
+            write(tree / plan / "progress.md", read(tree / plan / "progress.md").replace("open", "complete"))
+            write(tree / "src/route.sample", "route\n")
+            save("Step closed: M001-P001 S01")
+            shallow = root / ".git/shallow"
+            write(shallow, command("git", "rev-parse", "HEAD") + "\n")
+            tool("plan_close", "reviewed", refused="shallow")
+            shallow.unlink()
+            output = tool("plan_close", "reviewed")
+            if f"start commit: {base[:12]}" not in output or "required verdicts: review security" not in output:
+                errors.append(f"shared plan review missed its base or security scope: {output}")
+            status(f"start commit: {base[:12]}", "missing review verdict")
+            return errors, 4
         if mode == "guards":
             report = "docs/milestones/tmp/report.md"
             reviewer = {"agent_type": "reviewer", "agent_id": "review", "tool_input": {"file_path": report}}

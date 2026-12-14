@@ -407,6 +407,12 @@ def withdraw(plan):
     git("add", "--", rel(problems.path))
 
 
+def review_bases(plan, history):
+    base = created_commit(plan, history)[:12]
+    last = next((revision for revision, subject in history if subject == f"Plan reviewed: {plan['id']}"), None)
+    return base, last
+
+
 def reviewed():
     plan, milestone, problems = worktree_context()
     if open_steps(plan, milestone, problems):
@@ -416,7 +422,7 @@ def reviewed():
         fail(f"the round cap is {MAX_ROUNDS}: record the pass, or {PLAN_HINT}")
     if not restart and count and not further_round(plan_rows(problems), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then record the pass")
-    last = next((commit_hash for commit_hash, subject in subjects() if subject == f"Plan reviewed: {plan['id']}"), None)
+    base, last = review_bases(plan, subjects())
     if not restart and count and last and documents_only(plan_changes(last), code_folders()):
         fail(DOCUMENT_FIXES)
     if count == 0:
@@ -436,25 +442,21 @@ def reviewed():
         print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
-    history = subjects()
-    scope = security.scope(created_commit(plan, history)[:12]) if not count or restart else None
-    inputs = review_inputs(plan, count, history, changed_since, scope, source_path())
+    scope = security.scope(base) if not count or restart else None
+    inputs = review_inputs(plan, count, base, last, changed_since, scope, source_path())
     review.begin(plan, problems, "plan", count + 1, scope, restart)
     print(f"plan review round {count + 1}")
     print("\n".join([*inputs, *review.deferred_lines(problems)]))
 
 
-def review_inputs(plan, count, history, changed, scope, sources, folders=None):
-    """The inputs of the reviewer for round `count + 1` of the plan review. `history` holds the pairs of commit and
-    subject from new to old. The start commit is the commit `Plan created:` of the plan. Round 1 runs on deep and adds
+def review_inputs(plan, count, base, last, changed, scope, sources, folders=None):
+    """The inputs of the reviewer for round `count + 1` of the plan review. Round 1 runs on deep and adds
     the security scope of the start commit. A later round takes the tier of the files that
     `changed` gives since the last round, against `folders` or the bound code folders."""
-    base = created_commit(plan, history)[:12]
     evidence = rel(plan["dir"] / "evidence")
     if count == 0:
         return review_lines("deep", base, evidence, sources, scope)
-    last = next((commit_hash for commit_hash, subject in history if subject == f"Plan reviewed: {plan['id']}"), base)
-    return review_lines(review_tier(changed(last), code_folders() if folders is None else folders, False), base, evidence, sources, scope)
+    return review_lines(review_tier(changed(last or base), code_folders() if folders is None else folders, False), base, evidence, sources, scope)
 
 
 def review_passed():
@@ -891,7 +893,8 @@ def input_cases():
     ]
     errors = []
     for title, count, commits, wanted in cases:
-        found = review_inputs(plan, count, commits, changes.get, f"scope of {created[:12]}" if not count else None, "/sources", ["src", "tools"])
+        base, last = review_bases(plan, commits)
+        found = review_inputs(plan, count, base, last, changes.get, f"scope of {created[:12]}" if not count else None, "/sources", ["src", "tools"])
         if found != wanted:
             errors.append(f"the review inputs of {title}: {found}")
     return errors, len(cases)
@@ -942,9 +945,11 @@ def park(plan_id, label):
     if dirty_files(old):
         fail(f"the worktree {old} has uncommitted changes")
     starts = [line.split()[4] for path in (old / "docs" / "plans").glob(f"{plan_id}-*/problems.md") for line in read(path).split("\n") if line.startswith("- step started ") and len(line.split()) > 4]
-    base = starts[0] if starts else git("log", "--format=%H", "-1", f"--grep=^Plan created: {plan_id}$", name)
-    if not base:
-        fail(f"{plan_id} has no start commit")
+    if starts:
+        base = starts[0]
+    else:
+        folder = next((path.parent.relative_to(old).as_posix() for path in (old / "docs" / "plans").glob(f"{plan_id}-*/plan.md")), None)
+        base = created_commit({"id": plan_id, "rel": folder}, subjects(name))
     error = park_worktree(main_root(), old, new, name, kept, base)
     if error:
         fail(error + "\nClose the programs in the worktree. Then finish the steps that the output names by hand")

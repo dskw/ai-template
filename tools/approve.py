@@ -57,9 +57,17 @@ def step_base(problems, step_id):
 def created_commit(plan, history=None):
     """The commit that created the plan, in `history`, the pairs of commit and subject, or in the log."""
     created = f"Plan created: {plan['id']}"
-    for commit_hash, subject in subjects() if history is None else history:
+    if history is None:
+        history = subjects()
+    for commit_hash, subject in history:
         if subject == created:
             return commit_hash
+    if history and plan.get("rel"):
+        added, _, parents = git("log", "--format=%H %P", "--diff-filter=A", "-1", history[0][0], "--", f"{plan['rel']}/plan.md").partition(" ")
+        if added:
+            if not parents and "\nparent " in git("cat-file", "commit", added).partition("\n\n")[0]:
+                fail(f"shallow history hides the start of {plan['id']}, get the full history before continuing")
+            return added
     fail(f"the commit '{created}' is missing")
 
 
