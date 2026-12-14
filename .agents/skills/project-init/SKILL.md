@@ -39,7 +39,7 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 | 14 | Are paid libraries and paid assets allowed? | single choice | Not allowed. Allowed. |
 | 15 | What does the project already hold a license for? | free text | Nothing. The items that the user names. |
 | 16 | Which licenses are free? | single choice | The common licenses that allow commercial and open source use and ask for no attribution in the product. A list that the user names. |
-| 17 | Which model runs each of the tiers `light`, `standard` and `deep`, per provider? | single choice per provider | For Codex, the models and efforts in `BINDINGS.md`. For other providers, the small, the middle and the largest model. The model of the session for each tier. Models that the user names. |
+| 17 | Which model runs each of the tiers `light`, `standard` and `deep` for each cloud provider? | single choice per cloud provider | For Codex, the models and efforts in `BINDINGS.md`. For other cloud providers, the small, the middle and the largest model. The model of the session for each tier. Models that the user names. |
 | 18 | Which trust boundaries does the product have? | multiple select | The derived boundaries, for example messages of other machines, a server, a local control socket and outside files. None. |
 | 19 | Who confirms a step close after the answer of the user in the chat? | single choice | `prompt`: the permission prompt asks again, the default. `agent`: the session passes the answer of the chat. |
 
@@ -53,11 +53,12 @@ Ask question 1 only when `docs/design/` holds no document.
 5. The user approves entries, removes entries and adds servers.
 
 ## Writes
-Write the bindings as the section Writes of `BINDINGS.md` beside this file names it.
+Prepare the bindings in the Writes section of `BINDINGS.md` beside this file.
+Run `python -m tools.project readme` to preview what initialization will do with the root `README.md`.
 
 ## Confirmation
-1. Show the user a summary of all writes.
+1. Show the user a summary of all writes. Include the README action and the proposed content for a new or replacement file.
 2. Ask for one confirmation: confirm, change an answer, or stop.
-3. After the confirmation, write the files.
+3. After the confirmation, write the bindings. Leave the root README to the tool.
 4. Run `python -m tools.project init`. Fix each item that it names and run it again.
 5. Tell the user to approve the MCP servers and the hooks when the provider asks.

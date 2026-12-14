@@ -1,8 +1,10 @@
+import hashlib
 import re
 import tomllib
 
 from tools import agent_guard, audit, check_package, licenses, provider, security
 from tools.review import text_files
+from tools.setup_archive import LOCK, lock
 from tools._lib import (
     DOCS,
     MILESTONES,
@@ -25,6 +27,7 @@ from tools._lib import (
     rel,
     run as shell,
     tool,
+    write,
 )
 
 REQUIRED = ["product_terms", "start_version", "main_branch", "ci", "test_suite", "test_command", "test_run_limit", "test_support"]
@@ -189,6 +192,19 @@ def binding_paths(selected=None, generated=()):
     return [name for name in changed if not name.startswith(drafts)]
 
 
+def readme_action(root):
+    path = root / "README.md"
+    if path.is_symlink():
+        return "keep"
+    if not path.exists():
+        return "create"
+    if path.is_file() and (root / LOCK).is_file():
+        digest = lock((root / LOCK).read_bytes()).get("readme_sha256")
+        if digest == hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest():
+            return "replace"
+    return "keep"
+
+
 def bind(kind, selected=None):
     if kind == "update" and not selected:
         fail("name the approved changed files: python -m tools.project update <file> [<file> ...]")
@@ -213,6 +229,25 @@ def bind(kind, selected=None):
     if kind == "init" and project["main_branch"] != branch():
         fail(f"tools/project.toml: main_branch must be the checked out branch {branch()}")
     generated = {*provider.manifest()["files"], ".agents/.generated/manifest.json"}
+    if kind == "init" and readme_action(ROOT) != "keep":
+        name = project["product_terms"][0]
+        if not isinstance(name, str) or not name.strip() or len(name.splitlines()) != 1:
+            fail("tools/project.toml: start product_terms with the product name on one line")
+        summary = ("\n" + read(ROOT / "AGENTS.md")).partition("\n## Project\n")[2].partition("\n## ")[0].strip()
+        if not summary:
+            fail("AGENTS.md: write the product summary under ## Project")
+        write(ROOT / "README.md", (
+            f"# {name.strip()}\n\n{summary}\n\n"
+            "## Development\n\n"
+            "See the [project design](docs/design/PROJECT.md) for the platforms and stack.\n"
+            "The [developer wiki](docs/wiki/README.md) covers setup, builds and testing.\n\n"
+            "Run these commands from the repository root.\n\n"
+            "| Command | Purpose |\n|---|---|\n"
+            "| `python -m tools.setup` | Install the development tools and Git hooks |\n"
+            "| `python -m tools.check` | Check code and documents |\n"
+            "| `python -m tools.test` | Run the test suite |\n"
+        ))
+        generated.add("README.md")
     for name in ("provider", "check"):
         code, output = tool(name)
         if code != 0:
@@ -232,6 +267,12 @@ def source_path():
 
 
 def run(args):
+    if args == ["selftest"]:
+        from tools.project_test import selftest
+        return selftest()
+    if args == ["readme"]:
+        print(f"{readme_action(ROOT)} README.md")
+        return
     command = args[0] if args else ""
     if command == "source":
         print(source_path())
@@ -243,7 +284,7 @@ def run(args):
     elif command in ("init", "update"):
         bind(command, args[1:] or None)
     else:
-        fail("usage: python -m tools.project <init|check|source> | update <file> [<file> ...]")
+        fail("usage: python -m tools.project <init|check|readme|source|selftest> | update <file> [<file> ...]")
 
 
 if __name__ == "__main__":
