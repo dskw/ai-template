@@ -1,8 +1,10 @@
-# AI template
+# AI Template
 
-This repository is a template for software projects that AI coding agents build. It works with Claude Code, Codex and Kilo, for a project in any language.
+AI Template is a provider-agnostic software engineering harness for AI coding agents. It combines structured planning, multi-agent orchestration and automated verification in your repository.
 
-The template gives the agents a fixed procedure: milestones, plans, steps, reviews and gates. Python tools make each state change and commit it. The agents write the code, and you make the decisions.
+You define the product and approve key decisions. The main agent breaks milestones into plans and steps. It can delegate independent questions to parallel workers while one agent at a time edits each worktree. Python tools run checks and record progress in Git.
+
+Use Claude Code, Codex, Antigravity or Kilo. Each session uses one provider. You can switch providers between sessions and resume from the plans, review findings and test evidence without the previous chat.
 
 ## Contents
 | Path | Content |
@@ -20,7 +22,7 @@ The template gives the agents a fixed procedure: milestones, plans, steps, revie
 - Python 3.11 or later
 - Git
 - Node.js, for the Mermaid check of the wiki
-- Claude Code, Codex or Kilo
+- Claude Code, Codex, Antigravity or Kilo
 
 ## Use the template
 1. Download the project ZIP and checksum from [Releases](https://github.com/dskw/ai-template/releases/latest). Verify and extract the ZIP per [Setup](tools/SETUP.md).
@@ -57,6 +59,7 @@ Run `python -m tools.progress status` to see the next step.
 
 ## More information
 - [Setup and upgrades](tools/SETUP.md)
+- [Provider configuration and agent delegation](tools/PROVIDER.md)
 - [Setup issues](https://github.com/dskw/ai-template/issues)
 - `docs/DOCS_CONVENTIONS.md`: the full procedure, the file formats and the tool reference
 - `AGENTS.md`: the list of skills
