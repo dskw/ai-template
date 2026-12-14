@@ -10,6 +10,13 @@ The source archives contain the template maintenance tools.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
 4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md) under the account that runs the agent.
 
+## Upgrade from version 2
+
+Version 3 replaces Kilo with [Pi for Strata](PROVIDER.md#pi-with-strata). Pi takes its model from the launcher.
+If the old project has `[models.kilo]` or a Kilo profile, use its existing `project-update` skill to remove those tables before the upgrade.
+Regenerate the old provider files and commit the binding change first. The updater checks those files against their source before it retires them.
+Keep personal settings and caches separate. The upgrade removes only the generated files in the old manifest.
+
 ## Update
 
 Use `setup-update` in the main project checkout. A normal session makes no update request.

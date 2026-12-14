@@ -4,14 +4,14 @@ AI Template is a provider-agnostic software engineering harness for AI coding ag
 
 You define the product and approve key decisions. The main agent breaks milestones into plans and steps. It can delegate independent questions to parallel workers while one agent at a time edits each worktree. Python tools run checks and record progress in Git.
 
-Use Claude Code, Codex, Antigravity or Kilo. Each session uses one provider. You can switch providers between sessions and resume from the plans, review findings and test evidence without the previous chat.
+Use Claude Code, Codex, Antigravity or Pi with local Strata. Each session uses one provider. You can switch providers between sessions and resume from the plans, review findings and test evidence without the previous chat.
 
 ## Contents
 | Path | Content |
 |---|---|
 | `AGENTS.md` | Agent instructions for each provider |
 | `.agents/` | Source of the skills, the agent definitions, the hooks and the MCP servers |
-| `.claude/`, `.codex/`, `.kilo/`, `CLAUDE.md`, `.mcp.json`, `kilo.jsonc` | Provider files that `python -m tools.provider` generates |
+| `.claude/`, `.codex/`, `.pi/extensions/setup-hooks.ts`, `CLAUDE.md`, `.mcp.json` | Provider files that `python -m tools.provider` generates |
 | `tools/` | Python tools for each state change, check and gate |
 | `docs/*_CONVENTIONS.md`, `docs/REVIEW.md` | Rules for code, tests, documents and reviews |
 | `docs/design/` | Your design documents |
@@ -22,14 +22,16 @@ Use Claude Code, Codex, Antigravity or Kilo. Each session uses one provider. You
 - Python 3.11 or later
 - Git
 - Node.js, for the Mermaid check of the wiki
-- Claude Code, Codex, Antigravity or Kilo
+- Claude Code, Codex, Antigravity or Pi with local Strata
+
+Pi runs one local task at a time. Use a provider with independent agents for steps that require them. See [Pi with Strata](tools/PROVIDER.md#pi-with-strata).
 
 ## Use the template
 1. Download the project ZIP and checksum from [Releases](https://github.com/dskw/ai-template/releases/latest). Verify and extract the ZIP per [Setup](tools/SETUP.md).
 2. Put your design documents into `docs/design/`. Describe the product, the platforms and the stack.
 3. Run `python -m tools.setup` in the project folder. It installs the Python packages and the Git pre-commit hook.
 4. Start an agent session in the project folder.
-5. Tell the agent to run the skill `project-init`. It asks for the stack, the tools and the pipeline, then commits the bindings.
+5. Tell the agent to run the skill `project-init`. It confirms the bindings and replaces the unedited template README with your project overview. It preserves an existing custom README.
 6. Tell the agent to run the skill `milestone-create` for your first milestone.
 7. Tell the agent to run the skill `plan-create` for the features of the milestone.
 8. Start a session in the worktree of the plan and run the skill `step-run` for each step.

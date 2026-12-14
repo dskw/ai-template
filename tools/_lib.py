@@ -68,14 +68,13 @@ FEATURE_TYPES = ("new", "update", "refactor")
 GENERATED = [
     ".claude/**",
     ".codex/**",
-    ".kilo/**", ".pi/extensions/setup-hooks.ts",
+    ".pi/extensions/setup-hooks.ts",
     ".agents/.generated/**",
     ".agents/agents/**",
     ".agents/hooks.json",
     ".agents/mcp_config.json",
     "CLAUDE.md",
     ".mcp.json",
-    "kilo.jsonc",
     "docs/MEMORY.md",
     "docs/wiki/assets/pages.js",
     "docs/wiki/index.html",
@@ -501,7 +500,7 @@ def model_request(table, provider, agent, tier):
     model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
     if provider == "codex" and model and model != "inherit" and not effort:
         effort = {"light": "low", "standard": "medium", "deep": "high"}[tier]
-    if provider in ("antigravity", "kilo"):
+    if provider in ("antigravity", "pi"):
         effort = ""
     return model, effort
 
@@ -514,7 +513,7 @@ def asked_lines(agent, tier, project, provider=None):
         provider = providers[0]
     name, table = profile_in_use(project, provider)
     model, effort = model_request(table, provider, agent, tier)
-    if not model or provider == "kilo":
+    if not model:
         return []
     return [f"{provider}: model {model}" + (f", effort {effort}" if effort else "") + (f", profile {name}" if name else "")]
 
@@ -1322,7 +1321,7 @@ def ask(question, answer=None):
 # the records of a manual check; a record of the current form ends with the name of the check and the checked commit
 MANUAL_RECORDS = ("manual passed", "manual failed", "plan manual passed", "plan manual failed", "milestone manual passed", "milestone manual failed")
 ON_DEMAND_RECORDS = ("on demand passed", "on demand failed")
-SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".kilo/**", ".pi/extensions/setup-hooks.ts", "CLAUDE.md", ".mcp.json", "kilo.jsonc", ".vale.ini"]
+SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".pi/extensions/setup-hooks.ts", "CLAUDE.md", ".mcp.json", ".vale.ini"]
 
 
 def product_files(names, folders):

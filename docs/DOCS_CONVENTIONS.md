@@ -37,8 +37,8 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 ## Project structure
 ```
 /AGENTS.md                                     (agent instructions for every provider)
-/CLAUDE.md, /.claude/, /.codex/, /.kilo/       (generated provider files)
-/.mcp.json, /kilo.jsonc                        (generated provider files)
+/CLAUDE.md, /.claude/, /.codex/, /.pi/extensions/setup-hooks.ts  (generated provider files)
+/.mcp.json                                    (generated provider file)
 /.agents/skills/[NAME]/SKILL.md                (skills, the source for every provider)
 /.agents/source/agents/[NAME].md               (agent definitions)
 /.agents/agents/, /.agents/hooks.json          (generated provider files)

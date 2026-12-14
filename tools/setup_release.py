@@ -80,6 +80,9 @@ def project_files(revision, number):
             files[UPDATE] = archive.read("tools/distribution/setup-update/SKILL.md")
             files["AGENTS.md"] = project_agents(files["AGENTS.md"])
     files[LOCK] = f'schema = 1\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{revision}"\n'.encode()
+    if not legacy:
+        digest = hashlib.sha256(files["README.md"]).hexdigest()
+        files[LOCK] += f'readme_sha256 = "{digest}"\n'.encode()
     lock(files[LOCK])
     if legacy:
         files[MANIFEST] = data
@@ -150,6 +153,13 @@ def notes(tag, commits, issues):
         ])
     else:
         lines.extend(f"- {line}" for line in commits.splitlines())
+    if tag == "v3.0.0":
+        lines.extend([
+            "", "## Upgrade from version 2", "",
+            "Pi for Strata replaces Kilo. Before upgrading a bound project, use its existing `project-update` skill to remove "
+            "Kilo model bindings and regenerate provider files. See [the upgrade guide](https://github.com/dskw/ai-template/blob/v3.0.0/tools/SETUP.md#upgrade-from-version-2).",
+            "", "New projects get a project README during initialization. Upgrades keep the existing README.",
+        ])
     if issues:
         lines.extend(["", "## Issues", "", *(f"- #{issue}" for issue in issues)])
     return "\n".join(lines) + "\n"
@@ -189,6 +199,8 @@ def install(files, path, previous):
                 fail("upgrade did not install the new setup files and remove retired files")
         else:
             tool(root, "setup", "hooks")
+            if command(sys.executable, "-B", "-m", "tools.project", "readme", cwd=root).strip() != b"replace README.md":
+                fail("project-init did not recognize the released README")
             tool(root, "provider", "check")
             tool(root, "provider")
         if not all((root / "docs/wiki/assets" / name).is_file() for name in LIBRARIES):
@@ -207,7 +219,7 @@ def check(path, previous):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
     for name in (
-        "provider", "setup", "setup_update", "setup_finding", "setup_release",
+        "provider", "project", "setup", "setup_update", "setup_finding", "setup_release",
         "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "benchmark_run", "benchmark_series", "tuning", "local_status", "workers",
     ):
         tool(ROOT, name, "selftest")

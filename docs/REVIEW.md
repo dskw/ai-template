@@ -151,9 +151,8 @@ The step gate counts only the changes of the plan itself: its commits of the ste
 | .vale.ini |
 | .claude/** |
 | .codex/** |
-| .kilo/** |
+| .pi/extensions/setup-hooks.ts |
 | .mcp.json |
-| kilo.jsonc |
 | CLAUDE.md |
 
 ## Approval paths
@@ -173,14 +172,13 @@ The reviewer skips these generated files.
 |---|
 | .claude/** |
 | .codex/** |
-| .kilo/** |
+| .pi/extensions/setup-hooks.ts |
 | .agents/.generated/** |
 | .agents/agents/** |
 | .agents/hooks.json |
 | .agents/mcp_config.json |
 | CLAUDE.md |
 | .mcp.json |
-| kilo.jsonc |
 | docs/MEMORY.md |
 | docs/wiki/index.html |
 

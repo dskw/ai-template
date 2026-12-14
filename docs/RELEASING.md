@@ -53,7 +53,7 @@ The project ZIP records the source commit in its lock. Keep tags and published a
 2. Run `python -m tools.setup_release export VERSION --out DIR` for a local project ZIP only.
 3. For publication, use `setup-release` on clean `main`. Run `python -m tools.setup_release check VERSION --out DIR`. Use a folder outside the checkout or `docs/milestones/tmp/releases`.
 4. Add `--issue NUMBER` once per verified fix. Use `--previous ZIP` for the previous release unless the output folder already holds it and its checksum.
-5. Check the fresh installation and upgrade results. Review Claude Code, Codex, Kilo and Antigravity outputs, including hooks, models, skills and MCP configuration.
+5. Check the fresh installation and upgrade results. Review Claude Code, Codex, Pi and Antigravity outputs, including hooks, models, skills and MCP configuration.
 6. Review the tag, source commit, notes, issue list and checksum with the user. Use the approval digest only with those inputs.
 7. After approval, use `publish` with the same arguments and `--approve DIGEST`. The tool checks again, pushes the branch and tag, publishes the assets and closes the listed issues.
 8. Verify the release on GitHub. If publication stops, check the remote branch, tag, assets and issues before retrying the same release. Never force a push.

@@ -275,7 +275,8 @@ def update(args):
     estimate = preview and not args.trust_preview
     rules = manifest(new[MANIFEST])
     if estimate:
-        previous = {name: data for name, data in base.items() if owner(rules, name) == "generated"}
+        old_rules = manifest(base[MANIFEST])
+        previous = {name: data for name, data in base.items() if owner(old_rules, name) == "generated"}
         outputs = {name: data for name, data in new.items() if owner(rules, name) == "generated"}
     else:
         previous = old_outputs
