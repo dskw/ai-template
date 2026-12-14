@@ -9,6 +9,7 @@
     claude: .*
     codex: .*
     kilo: .*
+    pi: .*
     antigravity: .*
   command: python -m tools.timing start
   timeout: 10
@@ -17,6 +18,7 @@
     claude: .*
     codex: .*
     kilo: .*
+    pi: .*
     antigravity: .*
   command: python -m tools.timing end
   timeout: 10
@@ -25,6 +27,7 @@
     claude: Edit|Write
     codex: apply_patch|Edit|Write
     kilo: edit|write|multiedit|apply_patch
+    pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.pre_write
   timeout: 30
@@ -33,6 +36,7 @@
     claude: Bash
     codex: Bash
     kilo: bash
+    pi: bash
     antigravity: run_command
   command: python -m tools.agent_guard bash
   timeout: 30
@@ -41,6 +45,7 @@
     claude: Edit|Write
     codex: apply_patch|Edit|Write
     kilo: edit|write|multiedit|apply_patch
+    pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.agent_guard edit
   timeout: 30
@@ -49,6 +54,7 @@
     claude: Edit|Write
     codex: apply_patch|Edit|Write
     kilo: edit|write|multiedit|apply_patch
+    pi: edit|write
     antigravity: write_file|edit_file
   command: python -m tools.post_write
   timeout: 300
@@ -56,6 +62,7 @@
   matcher:
     claude: Read
     kilo: read
+    pi: read
     antigravity: read_file
   command: python -m tools.audit record
   timeout: 10
