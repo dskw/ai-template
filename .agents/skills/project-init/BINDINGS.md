@@ -152,7 +152,7 @@ Prepare these writes. Do not write a file before the confirmation.
 9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
 10. The rows of the Non-ASCII allowlist in `docs/CODE_CONVENTIONS.md` that the stack needs, for example localization files.
 11. The environment bindings and MCP choices from `.agents/cases/project-environment.md`.
-12. Map the first tasks of a new developer to existing articles and the groups of question 12.
+12. Include the reader brief of question 12 with the proposed writes. Map tasks to existing articles.
     Follow `../plan-close/WIKI.md` for the inventory and the writes after confirmation.
 13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
 14. Populate the page map and guides from verified sources under D2400 to D2414. Remove unused starter prompts and their links.

@@ -12,11 +12,16 @@ The reviewer reads this file before each review. The reviewer edits no file outs
 | Milestone review | The design, research and problems files of the milestone, and the list of its changed files | The design and the conventions |
 | Audit review | The files of one batch of `python -m tools.audit next`, each read whole | The failure patterns, the project patterns, the audit patterns of the batch and the dependency rows |
 
-A step review posts no wiki problem. At plan review, derive affected topics from behavior, callers, consumers and tests independently.
-Check related pages even when the diff omits them. Trace a changed claim to a source or test.
-Walk through a representative recipe using only the page and its links. Identify ownership, constraints, required edits, verification, success and failure.
-For a false claim, missed compatibility step or misleading check, state what the reader does and how it fails.
-Use D2400 to D2414. Length and preferred wording alone give no finding. Recheck corrections before sign-off.
+A step review posts no wiki problem. At plan review, use D2400 to D2414.
+Start with a reader task from the overview. Use only the rendered guide and its links before consulting implementation or tests.
+Predict the next state and an alternative. Explain why and which change would affect the result.
+For visual decisions, identify the cue with and without images. Check narrow and wide views for legibility.
+If rendering is unavailable, read the visible text and links. Report which visual checks remain open.
+Walk through a representative recipe for ownership, constraints, edits, verification, success and failure. Trace a symptom through diagnosis and recovery.
+Then derive coverage independently from behavior, callers, consumers and tests. Include related pages outside the diff.
+Repeat the reader check for missed tasks. Verify claims and capture conditions against current sources, even when image paths still resolve.
+Report the first unsupported decision and its concrete effect on the reader. Counts and preferred wording alone give no finding.
+Recheck corrections before sign-off.
 
 ## Risk
 The default is a full step review. Only the user can opt in through `defer_text_reviews` in `tools/project.toml`.
@@ -85,7 +90,7 @@ A milestone review answers these questions. Read the diff of a file only where a
 2. Which problems came back over the plans?
 3. Which fix hides an effect, under the candidate of C013 and T205?
 4. Which rule of a conventions file is missing?
-5. Does the page map cover delivered behavior? Follow one user task across plans. Read the relevant guides in depth.
+5. Does the page map cover delivered behavior? Follow one task across plans and pages with the reader check under Scopes. Read the relevant guides in depth.
    Check for contradictions, missing handoffs or pages, repeated advice and retired mechanisms. Report concrete failures through the milestone review.
 
 ## Candidates

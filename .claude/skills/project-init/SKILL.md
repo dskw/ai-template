@@ -34,7 +34,7 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 | 9 | Does the project have a CI pipeline? | single choice | None, the project lives on the local machine. A pipeline on the host that the user names. |
 | 10 | Which tools, components and MCP servers? | multiple select | Follow the proposal in `.agents/cases/project-environment.md` after the other answers. |
 | 11 | Where is the source of the installed dependencies? | single choice | The derived folder of the stack. None. |
-| 12 | Which groups of its domain does the wiki need? | multiple select | The derived groups, for example content and tuning values. None. |
+| 12 | Which domain groups and examples should the wiki teach? | multiple select | The proposals from Reader brief in `../plan-close/WIKI.md`. None. |
 | 13 | Is the product commercial? | single choice | Commercial. Not commercial. Not decided, which counts as commercial. |
 | 14 | Are paid libraries and paid assets allowed? | single choice | Not allowed. Allowed. |
 | 15 | What does the project already hold a license for? | free text | Nothing. The items that the user names. |

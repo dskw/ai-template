@@ -8,8 +8,8 @@ Starter map for a new project. These guides describe the questions to answer bef
 
 | Guide | Developer task |
 |---|---|
-| [Setup](start/setup.md) | Reach the first visible result. |
-| [Repository tour](start/repository-tour.md) | Find the owner of a change. |
+| [Setup](start/setup.md) | Learn how to reach the first visible result. |
+| [Repository tour](start/repository-tour.md) | Change a rule in the component that owns it. |
 | [Architecture](architecture/overview.md) | Follow an operation across systems. |
-| [Build and run](working/build-and-run.md) | Reproduce and diagnose a build. |
+| [Build and run](working/build-and-run.md) | Diagnose a failed build. |
 | [Testing](working/testing.md) | Verify a change and diagnose a failure. |

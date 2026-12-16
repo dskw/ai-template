@@ -1,9 +1,11 @@
 import json
+import posixpath
 import re
 import shutil
+import string
 import webbrowser
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write_bytes
 
@@ -14,10 +16,14 @@ PARSER = ROOT / "vendor" / "mermaid.min.js"
 LIBRARIES = ("docsify.min.js", "vue.css", "mermaid.min.js", "docsify-mermaid.js")
 MERMAID = re.compile(r"^[ \t]*```mermaid[ \t]*\n(.*?)^[ \t]*```", re.M | re.S)
 EXCLUDED = {"assets", "vendor", "vendored", "third_party", "third-party", "node_modules"}
-LINK = re.compile(r'!?\[[^\]\n]*\]\(\s*(<[^>]+>|(?:[^\s()]|\([^()]*\))+)(?:\s+["\'][^)]*)?\s*\)|<(?:a|img)\b[^>]*?\b(?:href|src)=["\']([^"\']+)', re.I)
+LINK = re.compile(r'!?\[[^\]\n]*\]\(\s*(<[^>]+>|(?:[^\s()]|\([^()]*\))+)(?:\s+["\'][^)]*)?\s*\)|<(?:a|img)\b[^>]*?\b(?:href|src)\s*=\s*["\']([^"\']+)', re.I)
 VIEWER_LINK = re.compile(r'<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["\']([^"\']+)', re.I)
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+)$", re.M)
-EXPLICIT_ID = re.compile(r'(?:\bid=["\']|\{#|:id=)([\w.-]+)')
+DEFINITION = re.compile(r"^ {0,3}\[([^\]\n]+)\]:\s*(<[^>]+>|\S+).*?$", re.M)
+REFERENCE = re.compile(r"(!?)\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?!\()")
+EXTERNAL = re.compile(r"^(?:[a-z][\w+.-]*:|//)", re.I)
+SLUG_PUNCTUATION = re.compile(r"[\u2000-\u206f\u2e00-\u2e7f" + re.escape(string.punctuation.replace("-", "").replace("_", "")) + "]")
+EXPLICIT_ID = re.compile(r"""<[^>]*?\sid=["']([^"']+)["']""", re.I)
 FENCED = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$|<!--.*?-->", re.M | re.S)
 
 
@@ -53,7 +59,7 @@ def bundle(texts, *, refresh=False):
     viewer = read(index) if index.is_file() else ""
     assets = {urlsplit(link).path.removeprefix("./") for link in VIEWER_LINK.findall(viewer)}
     sidebar = "assets/pages.js" in assets and re.search(r"loadSidebar\s*:\s*true", viewer)
-    errors = [] if refresh else structure_errors(texts, sidebar)
+    errors = [] if refresh else structure_errors(texts, sidebar, "assets/docsify.min.js" in assets)
     if "assets/pages.js" not in assets:
         return errors
     output = ASSETS / "pages.js"
@@ -104,41 +110,117 @@ def build():
     print("wiki bundle ready")
 
 
-def anchors(text):
+def anchors(text, starter=False):
     found = set(EXPLICIT_ID.findall(text))
+    if not starter:
+        found.update(re.findall(r"(?:\{#|:id=)([\w.-]+)", text))
+    counts = {}
     for title in HEADING.findall(text):
         title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", title)
-        slug = re.sub(r"[^\w -]", "", title.lower()).strip().replace(" ", "-")
-        key = slug
-        count = 0
-        while key in found:
-            count += 1
-            key = f"{slug}-{count}"
-        found.add(key)
+        if not starter:
+            slug = re.sub(r"[^\w -]", "", title.lower()).strip().replace(" ", "-")
+            key = slug
+            count = 0
+            while key in found:
+                count += 1
+                key = f"{slug}-{count}"
+            found.add(key)
+            continue
+        explicit = re.search(r"(?:^|\s):id=([^\s]+)", title)
+        title = explicit[1] if explicit else re.sub(r"\s+#+\s*$", "", title)
+        title = re.sub(r"<[^>]+>", "", title.strip())
+        title = re.sub("[A-Z]+", lambda match: match[0].lower(), title)
+        slug = SLUG_PUNCTUATION.sub("", title)
+        slug = re.sub(r"^([0-9])", r"_\1", re.sub(r"[\s-]+", "-", slug))
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        found.add(f"{slug}-{count}" if count else slug)
     return found
 
 
-def structure_errors(texts, sidebar=False):
+def local_links(text):
+    text = CODE_SPAN.sub("", FENCED.sub("", text))
+    definitions = {}
+    for label, target in DEFINITION.findall(text):
+        definitions.setdefault(" ".join(label.lower().split()), target.strip("<>"))
+    text = DEFINITION.sub("", text)
+    for match in LINK.finditer(text):
+        link = (match[1] or match[2]).strip("<>")
+        if not EXTERNAL.match(link):
+            yield link, match[0].lower().startswith(("!", "<img"))
+    if definitions:
+        for image, text_label, ref in REFERENCE.findall(LINK.sub("", text)):
+            link = definitions.get(" ".join((ref or text_label).lower().split()))
+            if link and not EXTERNAL.match(link):
+                yield link, bool(image)
+
+
+def starter_target(name, link, image, ids, asset_links):
+    url = urlsplit(link)
+    path = unquote(url.path)
+    base = "" if path.startswith("/") else posixpath.dirname(name)
+    key = posixpath.normpath(posixpath.join(base, path.lstrip("/"))) if path else name
+    anchor = unquote(url.fragment) or parse_qs(url.query).get("id", [""])[0]
+    asset = image or (posixpath.splitext(key)[1] not in ("", ".md") and not path.endswith("/"))
+    if not asset:
+        if path.endswith("/") or path in (".", ".."):
+            key = posixpath.normpath(key + "/README.md")
+        elif not key.endswith(".md"):
+            key += ".md"
+    destination = quote(posixpath.normpath("/" + key).lstrip("/"))
+    route = destination if asset else "#/" + destination.removesuffix(".md") + ("?id=" + quote(anchor) if anchor else "")
+    target = WIKI / key
+    reason = ""
+    repair = "link to a wiki page or asset"
+    if any(c in path for c in ("\\", ":", "?", "#", "%", "//", "\0")) or re.search(r"%2f", link, re.I):
+        reason = "unsupported path"
+    elif key.startswith("../") or not target.resolve().is_relative_to(WIKI):
+        reason = "outside the wiki"
+        repair = "teach the rule here and cite the repository path or a verified web URL"
+    elif asset:
+        if not target.is_file():
+            reason = "missing target"
+        elif not image and not asset_links:
+            reason = "unsupported asset link"
+            repair = "merge the starter assets/offline.js or embed the image"
+    elif key not in ids or key == "_sidebar.md":
+        reason = "missing target"
+    elif anchor and anchor not in ids[key]:
+        reason = "missing anchor"
+        repair = "use the heading id from the rendered article"
+    error = f"docs/wiki/{name}: {reason} {link} -> {route} (offline and HTTP), {repair}" if reason else ""
+    return None if asset else key, error
+
+
+def structure_errors(texts, sidebar=False, starter=False):
     errors = []
     links = {name: set() for name in texts}
-    content = {name: FENCED.sub("", text) for name, text in texts.items()}
-    ids = {name: anchors(text) for name, text in content.items()}
-    for name, text in content.items():
-        for md, html in LINK.findall(CODE_SPAN.sub("", text)):
-            link = (md or html).strip("<>")
+    ids = {name: anchors(FENCED.sub("", text), starter) for name, text in texts.items()}
+    script = ASSETS / "offline.js"
+    asset_links = starter and script.is_file() and "wikiAssetLinks" in read(script)
+    for name, text in texts.items():
+        for link, image in local_links(text):
             url = urlsplit(link)
-            if url.scheme or url.netloc:
-                continue
-            path = unquote(url.path)
-            page = WIKI / name
-            base = WIKI if path.startswith("/") else page.parent
-            target = (base / path.lstrip("/") if path else page).resolve()
-            if target.is_relative_to(ROOT) and target.is_dir() and (target / "README.md").is_file():
-                target = (target / "README.md").resolve()
-            if not target.is_relative_to(ROOT) or not target.exists() or (path.endswith(".md") and not target.is_file()):
-                errors.append(f"docs/wiki/{name}: missing target {link}")
-                continue
-            key = target.relative_to(WIKI).as_posix() if target.is_relative_to(WIKI) else None
+            if starter:
+                key, error = starter_target(name, link, image, ids, asset_links)
+                if error:
+                    errors.append(error)
+            else:
+                path = unquote(url.path)
+                page = WIKI / name
+                base = WIKI if path.startswith("/") else page.parent
+                target = (base / path.lstrip("/") if path else page).resolve()
+                if target.is_relative_to(ROOT) and target.is_dir() and (target / "README.md").is_file():
+                    target = (target / "README.md").resolve()
+                if not target.is_relative_to(ROOT) or not target.exists() or (path.endswith(".md") and not target.is_file()):
+                    errors.append(f"docs/wiki/{name}: missing target {link}")
+                    continue
+                key = target.relative_to(WIKI).as_posix() if target.is_relative_to(WIKI) else None
+                anchor = unquote(url.fragment) or parse_qs(url.query).get("id", [""])[0]
+                if anchor and target.is_file() and target.suffix == ".md":
+                    target_ids = ids[key] if key in ids else anchors(FENCED.sub("", read(target)))
+                    if anchor not in target_ids:
+                        errors.append(f"docs/wiki/{name}: missing anchor {link}")
             if key in texts:
                 if sidebar and name == "_sidebar.md":
                     if not url.path.startswith("/"):
@@ -146,11 +228,6 @@ def structure_errors(texts, sidebar=False):
                     if key in links[name]:
                         errors.append(f"docs/wiki/{name}: duplicate navigation for {key}")
                 links[name].add(key)
-            anchor = unquote(url.fragment) or parse_qs(url.query).get("id", [""])[0]
-            if anchor and target.is_file() and target.suffix == ".md":
-                target_ids = ids[key] if key in ids else anchors(FENCED.sub("", read(target)))
-                if anchor not in target_ids:
-                    errors.append(f"docs/wiki/{name}: missing anchor {link}")
     if "README.md" not in texts:
         errors.append("docs/wiki/README.md: missing overview")
     if sidebar and "_sidebar.md" in texts:
@@ -297,8 +374,11 @@ def ignored(path):
 
 
 def check_errors(with_references=True):
+    from tools.wiki_figures import figure_errors
+
     texts = pages()
     errors = bundle(texts)
+    errors += figure_errors(WIKI, texts, local_links)
     if with_references:
         articles = {name: text for name, text in texts.items() if name != "_sidebar.md"}
         errors += reference_errors(articles, tree_files(), source_text(), wiki_names(), ignored)
@@ -365,13 +445,18 @@ def run(args):
         if errors:
             fail("\n".join(errors))
         print("wiki bundle ok")
+    elif args == ["links"]:
+        errors = structure_errors(pages(), starter=True)
+        if errors:
+            fail("\n".join(errors))
+        print("starter wiki links ok")
     elif not args:
         build()
     elif args == ["open"]:
         build()
         webbrowser.open((WIKI / "index.html").as_uri())
     else:
-        fail("usage: python -m tools.build_wiki_bundle [open | check | selftest]")
+        fail("usage: python -m tools.build_wiki_bundle [open | links | check | selftest]")
 
 
 if __name__ == "__main__":

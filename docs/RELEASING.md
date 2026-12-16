@@ -65,6 +65,13 @@ Use the following procedure only for an earlier template installation without a 
 
 ## Release
 
+Run `python -m tools.setup_release_wiki` before each release and after changes to wiki routes.
+Use a machine with Python Playwright and Google Chrome.
+The test opens a temporary wiki from disk and a local HTTP server.
+It follows links and opens fresh bookmarks at narrow and wide widths.
+Check the article title, heading position, figure and caption if a case fails.
+Keep this test separate from project checks.
+
 1. Run `python -m tools.setup_release suggest`. Use a patch for fixes, a minor version for compatible features and a major version for breaking changes.
 2. Run `python -m tools.setup_release export VERSION --out DIR` for a local project ZIP only.
 3. For publication, use `setup-release` on clean `main`. Run `python -m tools.setup_release check VERSION --out DIR`. Use a folder outside the checkout or `docs/milestones/tmp/releases`.

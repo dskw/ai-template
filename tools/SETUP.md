@@ -10,6 +10,26 @@ The source archives contain the template maintenance tools.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
 4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md) under the account that runs the agent.
 
+## Check wiki links before an upgrade
+
+The starter viewer serves only the wiki tree. To audit an older project, extract the verified new ZIP into a temporary directory.
+Move its `docs/wiki` to a separate folder for comparison. Copy the project wiki into the empty location.
+Run `python -m tools.build_wiki_bundle links` from the temporary directory.
+This read-only report uses starter routes even for a custom viewer. Compare each finding with the routes the project supports.
+
+Repair the articles in the project. Link from the referring page to another wiki page with `../guide.md#retry` or `../guide.md?id=retry`.
+Use `#retry` for the current page. For repeated headings, copy the exact id from the rendered article.
+Use paths from the wiki root in the sidebar. Encode spaces as `%20`.
+Embed a local image with `![Clock at zero](../assets/time.svg)`.
+For material outside the wiki, explain the decision locally. Cite a readable repository path and section or a verified HTTPS link.
+Keep the server root at `docs/wiki`.
+
+The updater preserves the project viewer. Compare `assets/offline.js` with the starter copy you set aside.
+Merge the link and scroll changes to support direct asset links and fresh heading bookmarks. Keep local changes.
+Run `python -m tools.build_wiki_bundle` and then `python -m tools.build_wiki_bundle check` in the project.
+Open a nested page from disk and over HTTP. Follow a link and open its destination in a new tab.
+Confirm that the expected heading and image appear. Repeat the audit before the upgrade.
+
 ## Restore project tools
 
 On another machine, review the trusted checkout and run `python -m tools.setup` for template prerequisites.

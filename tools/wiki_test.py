@@ -12,7 +12,7 @@ def check_wiki():
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         root = Path(temp)
         wiki = root / "docs/wiki"
-        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki/mermaid_parse.js", "vendor/mermaid.min.js", ".gitignore"):
+        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki_figures.py", "tools/wiki/mermaid_parse.js", "vendor/mermaid.min.js", ".gitignore"):
             write_bytes(root / name, (ROOT / name).read_bytes())
         if run(["git", "init", "-q"], cwd=root)[0]:
             fail("wiki selftest: cannot create fixture")
@@ -21,12 +21,13 @@ def check_wiki():
             code, output = run([sys.executable, "-B", "-m", "tools.build_wiki_bundle", *args], cwd=root)
             if bool(code) != bool(error) or error not in output:
                 fail(f"wiki selftest: expected {error or 'success'}, got {output}")
+            return output
 
         page = "catalog/ui/load.md"
         start = "# Cards\n\n[Load](catalog/ui/load.md#read-a-card)\n"
         side = f"[Start](/README.md)\n[Load](/{page})\n"
         guide = "## Read a card\n\n![Card](../../assets/card.png)\n[Home](../../README.md#cards)\n"
-        guide += "Read `External.CardRow` in [reader](../../../../src/cards.py).\n"
+        guide += "Read `External.CardRow` in `src/cards.py`.\n"
         guide += "The cache drops missing cards. A timeout keeps the previous card for a retry.\n"
         write(root / "src/cards.py", "def read_card(): pass\n")
         write(root / "tools/project.toml", 'wiki_names = ["External.CardRow"]\n')
@@ -91,6 +92,29 @@ def check_wiki():
             command("check", error=error)
         write(navigation, complete)
         command("check")
+        write(wiki / "index.html", read(wiki / "index.html") + '<script src="assets/docsify.min.js"></script>\n')
+        write(wiki / "assets/docsify.min.js", "")
+        write(root / "docs/spec.md", "# Storage\n\nPrivate material\n")
+        outside = "[Contract](../../../spec.md#storage)\n"
+        write(wiki / page, guide + outside)
+        command()
+        command("check", error="outside the wiki")
+        command("links", error=f"{page}: outside the wiki ../../../spec.md#storage -> #/spec?id=storage (offline and HTTP)")
+        write(wiki / page, guide + "[Contract][spec]\n\n[spec]: ../../../spec.md#storage\n")
+        command("links", error="outside the wiki ../../../spec.md#storage")
+        if "Private material" in read(output):
+            fail("wiki selftest: exported repository content")
+        write(wiki / "assets/offline.js", read(ROOT / "docs/wiki/assets/offline.js"))
+        write(wiki / page, guide + "[Sibling](read%20card.md#_2-steps-1) [Here](#read-a-card) [Image](../../assets/card.png) [Web](https://example.org) [Title](read%20card.md#%C3%9Cberblick)\n")
+        write(wiki / "catalog/ui/read card.md", "# 2 steps\n\n## 2 steps\n\n## \u00dcberblick!\n")
+        write(navigation, complete + "[Sibling](/catalog/ui/read%20card.md)\n")
+        command()
+        command("check")
+        for link in ("../../../spec.md#storage", "%2e%2e/../../spec.md", "../../vendor/manual.md", "read%20card.md#_2-steps-2", "lost.md"):
+            write(wiki / page, guide + f"[Broken]({link})\n")
+            command("links", error=f"{link} ->")
+        write(wiki / page, guide + outside)
+        (wiki / "catalog/ui/read card.md").unlink()
         write(wiki / "index.html", authored["index.html"])
         write(navigation, "[Load](catalog/ui/load.md)\n")
         command()
@@ -101,3 +125,40 @@ def check_wiki():
         command("check")
         if read(output) != "custom();\n":
             fail("wiki selftest: changed an unrelated export")
+        write(wiki / "index.html", authored["index.html"])
+        output.unlink()
+        check_figures(wiki, page, command)
+
+
+def check_figures(wiki, page, command):
+    manifest = wiki / "figures.json"
+    capture = "screens/first card.png"
+    details = {"revision": "a1b2c3", "display": "960 x 540", "prerequisites": "Empty deck", "cue": "Retry appears"}
+    article = '![Retry](../../screens/first%20card.png)\n[Next](/screens/next.svg)\n`![Example](/screens/draft.png)`\n'
+    write(wiki / page, read(wiki / page) + article)
+    for name in (capture, "screens/next.svg", "screens/draft.png", "assets/viewer.png", "other/unused.jpg"):
+        write(wiki / name, "sample picture")
+    command()
+    if "unused figure" in command("check"):
+        fail("wiki selftest: warned without figure directories")
+    data = json.dumps({"directories": ["screens"], "captures": {capture: details}})
+    write(manifest, data)
+    command()
+    warnings = command("check")
+    if warnings.count("unused figure") != 1 or "screens/draft.png" not in warnings or read(manifest) != data:
+        fail(f"wiki selftest: wrong figure scope or changed metadata: {warnings}")
+    if read(wiki / capture) != "sample picture" or "first%20card.png" not in read(wiki / "assets/pages.js"):
+        fail("wiki selftest: bundle lost a capture or its link")
+    for config, message in [
+        ({"captures": {capture: {**details, "cue": " "}}}, "cue"),
+        ({"captures": {"screens/lost.png": details}}, "missing capture"),
+        ({"captures": {"screens/draft.png": details}}, "no article links"),
+        ({"directories": ["../"]}, "directory"),
+        ({"directories": ["assets"]}, "directory"),
+        ({"directories": "screens"}, "directories"),
+        ({"captures": []}, "captures"),
+    ]:
+        write(manifest, json.dumps(config))
+        command("check", error=message)
+    write(manifest, "{")
+    command("check", error="figures.json")
