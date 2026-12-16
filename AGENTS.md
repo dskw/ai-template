@@ -16,7 +16,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 
 ## Skills
 - The main session orchestrates: it runs the tools, asks the user and reads the agent reports. The `implementor` agent writes the code, the `reviewer` agent reviews it and the `researcher` agent writes a research file. In Codex, start each agent in a fresh context. Pass the model and effort of its tier from `tools/project.toml` when it binds Codex.
-- Use only the current provider for this session and its agents. Follow Session and delegation in `tools/PROVIDER.md` before delegation or GPU jobs. Never delegate between local and cloud models.
+- Use only the current provider for this session and its agents. Follow Session and delegation in `tools/PROVIDER.md` before delegation or GPU jobs. Use [Agent session titles](tools/PROVIDER.md#agent-session-titles) at each launch. Never delegate between local and cloud models.
 - `worker-batch`: split independent read-only work across light agents. Keep one writer per worktree.
 - Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
 - An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
@@ -48,6 +48,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `milestone-close`: closes the open milestone, or closes it early on user request.
 - `idea-add`: records an idea for a later milestone.
 - `idea-edit`: changes the text of an idea and keeps its id.
+- `idea-consolidate`: previews and applies merges and order changes while keeping referenced ideas in place.
 - `idea-remove`: removes planned or dropped ideas. `milestone-create` calls it.
 - `memory-save`: creates or updates a memory.
 - `memory-consolidate`: reviews, merges and deletes memories. `plan-close` calls it.

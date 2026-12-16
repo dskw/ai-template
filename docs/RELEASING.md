@@ -11,16 +11,21 @@ Use [Issues](https://github.com/dskw/ai-template/issues) for the decision histor
 Read only the issues in scope. Check closed issues and the latest release before accepting a duplicate.
 Use the repository name `dskw/ai-template` in each GitHub command.
 
-| Decision | Action after approval |
+Use `gh issue edit` to apply labels to each selected issue without asking for approval.
+Choose one category and the affected providers from the [issue form](../.github/ISSUE_TEMPLATE/setup-finding.yml).
+Omit provider labels for a provider-independent finding. Preserve unrelated labels.
+
+| Decision | Action |
 |---|---|
 | Accept | Add `accepted` and remove `deferred` if present. Keep the issue open until release. |
 | Defer | Add `deferred` and remove `accepted` if present. |
-| Reject | Explain the reason and close as `not planned`. Link the original for duplicates. |
+| Reject | Remove `accepted` and `deferred` if present. After approval, explain the reason and close as `not planned`. Link the original for duplicates. |
 
-Use `gh issue edit` for labels and `gh issue close` for rejection.
-Use component labels from the form. A GitHub milestone can group issues for one release.
+Verify the labels with `gh issue view NUMBER --repo dskw/ai-template --json labels`.
+Ask for approval before any other public triage action. Use `gh issue close` for rejection.
+A GitHub milestone can group issues for one release.
 Use `setup-apply` for local changes. Keep fixes independent of the project that reported them.
-Include a reference such as `Refs #123` in the commit. Reserve issue closure for a successful publication.
+Include a reference such as `Refs #123` in the commit. Close accepted issues only after successful publication.
 Run `python -m tools.setup hooks` in each template clone before the first commit.
 The `commit-msg` hook adds the D2608 summary to the message. Search with `git log --grep="^Template growth" --format=full` or replace the pattern with a rule id.
 

@@ -37,7 +37,7 @@ lint = ""
 
 def recovery_cases():
     errors, count = [], 0
-    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions"):
+    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions", "ideas"):
         found, extra = review_cases(mode)
         errors += found
         count += extra
@@ -49,7 +49,7 @@ def review_cases(mode):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder) / "main"
         root.mkdir()
-        tree = (root / ".worktrees" if mode == "shared" else Path(folder)) / "M001-P001"
+        tree = (root / ".worktrees" if mode in ("shared", "ideas") else Path(folder)) / "M001-P001"
 
         def command(*args, cwd=tree):
             result = subprocess.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace")
@@ -122,6 +122,86 @@ def review_cases(mode):
         else:
             save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
+        if mode == "ideas":
+            path = root / "docs/IDEAS.md"
+            start = "Save routes. Include the start time. Show it in UTC."
+            end = "Save routes. Include the end time. Show it in UTC."
+            for entry in ("Draw routes", "Compare routes", start, "Show limits", end):
+                tool("ideas", "add", entry, "user" if entry == start else "agent", cwd=root)
+            before = read(path)
+            revision = command("git", "rev-parse", "HEAD", cwd=root)
+            closed = "\nSee IDEA001 and IDEA004.\n"
+            write(root / "docs/milestones/archive/M003-route.md", milestone.replace("M001", "M003").replace("draft", "closed") + closed)
+            write(root / "docs/plans/archive/M003-P001-route/plan.md", text.replace("M001", "M003").replace("draft", "closed") + closed)
+            draft = root / "docs/milestones/M002-route.md"
+            write(draft, milestone.replace("M001", "M002") + "\nSee IDEA0040.\n")
+            draft_plan = root / "docs/plans/M001-P002-map/plan.md"
+            write(draft_plan, text.replace("P001", "P002"))
+            extension = tree / plan / "extensions.md"
+            write(extension, read(extension) + "| E01 | Export | user | dropped | Deferred to IDEA002 |\n")
+            merge = ("--merge", "IDEA003", "IDEA005")
+            order = ("--order", "IDEA004", "IDEA002", "IDEA003", "IDEA001")
+            preview = tool("ideas", "consolidate", *merge, *order, cwd=root)
+            if not all(value in preview for value in ("IDEA002", "IDEA005", "Include the end time.", " ".join(order[1:]), "--apply ")):
+                fail(f"incomplete consolidation preview: {preview}")
+            apply = ("--apply", preview.split()[-1])
+
+            def unchanged():
+                if read(path) != before or command("git", "rev-parse", "HEAD", cwd=root) != revision:
+                    fail("a preview or refused consolidation changed the list or committed it")
+
+            unchanged()
+            for source in (root / "docs/milestones/M001-route.md", draft, draft_plan, root / plan / "plan.md", tree / plan / "plan.md"):
+                original = read(source)
+                write(source, original + "\nSee _IDEA001_.\n")
+                tool("ideas", "consolidate", *merge, *order, *apply, cwd=root, refused="cannot move IDEA001")
+                unchanged()
+                write(source, original)
+            for args, reason in (
+                (("--merge", "IDEA005", "IDEA001"), "cannot move IDEA002"),
+                (("--merge", "IDEA002", "IDEA005"), "cannot merge IDEA002"),
+                (("--merge", "IDEA003", "IDEA002"), "cannot merge IDEA002"),
+                (("--merge", "IDEA003", "IDEA003"), "repeated merge id"),
+                ((*merge, *order, "IDEA003"), "exactly once"),
+                ((*merge, *apply), "preview changed"),
+            ):
+                tool("ideas", "consolidate", *args, cwd=root, refused=reason)
+                unchanged()
+            tool("ideas", "consolidate", *merge, *order, *apply, cwd=root)
+            lines = [line for line in before.splitlines() if line.startswith("| IDEA")]
+            result = read(path)
+            after = [line for line in result.splitlines() if line.startswith("| IDEA")]
+            if len(after) != 4 or [after[0], after[1], after[3]] != [lines[3], lines[1], lines[0]]:
+                fail("consolidation lost an id, changed an independent row or chose the wrong order")
+            parts = ("Save routes", "start time. Show it in UTC.", "end time. Show it in UTC.")
+            if not after[2].startswith(lines[2].rsplit(" | ", 1)[0]) or any(after[2].count(part) != 1 for part in parts):
+                fail("the merged row lost its identity or a requirement, or kept a duplicate")
+            if command("git", "show", "HEAD:docs/IDEAS.md", cwd=root) != result.strip():
+                fail("consolidation did not commit the list")
+            write(path, before)
+            command("git", "commit", "-qm", "Restore original list", "--", "docs/IDEAS.md", cwd=root)
+            write(root / "notes.txt", "staged\n")
+            command("git", "add", "notes.txt", cwd=root)
+            write(root / "notes.txt", "unstaged\n")
+            write(path, result)
+            original = read(draft)
+            write(draft, original + "\nSee __IDEA005__.\n")
+            tool("ideas", "consolidate", *merge, *order, *apply, cwd=root, refused="cannot merge IDEA005")
+            write(draft, original)
+            write(path, result + "Unrelated edit\n")
+            tool("ideas", "consolidate", *merge, *order, *apply, cwd=root, refused="preview changed")
+            if read(path) != result + "Unrelated edit\n" or command("git", "show", "HEAD:docs/IDEAS.md", cwd=root) != before.strip():
+                fail("recovery lost an edit or committed a blocked change")
+            write(path, result)
+            tool("ideas", "consolidate", *merge, *order, *apply, cwd=root)
+            if command("git", "show", "HEAD:docs/IDEAS.md", cwd=root) != result.strip() or read(path) != result:
+                fail("recovery did not commit the previewed list")
+            if command("git", "diff", "--cached", "--name-only", cwd=root) != "notes.txt" or read(root / "notes.txt") != "unstaged\n":
+                fail("recovery changed unrelated files")
+            tool("ideas", "add", "Load routes", "user", cwd=root)
+            if "| IDEA006 |" not in read(path):
+                fail("the next idea reused a merged id")
+            return errors, 19
         if mode == "extensions":
             path = tree / plan / "extensions.md"
             header = read(path)

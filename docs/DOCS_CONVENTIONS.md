@@ -615,6 +615,7 @@ The tools make these commits. The agent never makes them by hand.
 | `Bug fixed: M003 B01` | `plan_close` |
 | `Bug dropped: M003 B02 <reason>` | `progress drop-bug` |
 | `Idea added: IDEA001` | `ideas add` |
+| `Ideas consolidated` | `ideas consolidate` |
 | `Ideas removed: IDEA001 IDEA002 <reason>` | `ideas remove` |
 | `Milestone updated: M003` | `progress set-goal`, `progress out-of-scope` |
 | `Plan synced: M003-P002`, `Plan synced with conflicts: M003-P002` | `plan_close sync` |
@@ -685,6 +686,8 @@ version: 1.12.0
 | D1803 | `Idea` has max 100 words and names what the user sees. It can hold more than one sentence. |
 | D1804 | A milestone that plans an idea removes its row with the milestone id as reason. |
 | D1805 | `python -m tools.ideas edit` writes the new text of an idea. The id, the time and the source stay. |
+| D1806 | `ideas consolidate` previews merges and order changes before it applies them. Each merge keeps the first id of its group and every distinct requirement. Each remaining row keeps its id, time and source. |
+| D1807 | During consolidation, a reference in an unclosed milestone or plan keeps the row unchanged at its position. Include drafts and the plan documents in each active worktree. |
 
 ## Licenses file
 `docs/LICENSES.md` records sources, versions and terms. See `tools/LICENSES.md` for the inventory format and notice checks.
@@ -859,7 +862,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `audit` | Hands out the audit batches, records the reads and checks the audit. |
 | `memory_index`, `memory_lint` | Writes and checks the memory index and the entries. |
 | `licenses` | Checks the license of each dependency against the free list. |
-| `ideas` | Adds, changes and removes ideas of `docs/IDEAS.md`. |
+| `ideas` | Adds, changes, merges, reorders and removes ideas in `docs/IDEAS.md`. |
 | `research` | Starts, checks and commits research files, and runs a spike. |
 | `experiment` | Creates, runs, checks and closes independent experiments. |
 | `check_encoding`, `fix_encoding` | Checks and repairs the encoding of the text files. |

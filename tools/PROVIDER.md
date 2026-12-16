@@ -101,6 +101,23 @@ Keep previous conversations, agent logs and worker outputs optional. A provider 
 For an explicit benchmark experiment, a separate runner in the template checkout may send approved historical excerpts to the selected provider.
 Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context.
 
+### Agent session titles
+
+Set the visible title at launch for each agent, including each worker in a batch.
+Use the most specific work id followed by the activity. Include the plan id before a step id.
+For research, use the full research id followed by a short topic. For work without an id, use a short description.
+
+| Work | Session titles |
+|---|---|
+| Step | `M001-P002 S03 Implement`, `M001-P002 S03 Review`, `M001-P002 S03 Close` |
+| Research | `M001-P002-R01 Input timing` |
+| Plan | `M001-P002 Review`, `M001-P002 Close` |
+| Milestone | `M001 Review`, `M001 Close` |
+
+If the client cannot set or display the full title, show it in the task list or the launch report in chat.
+When Codex restricts `task_name`, use a unique name with lowercase letters, digits and underscores, such as `m001_p002_s03_review`.
+Keep the agent role, routing options, request marker and task text unchanged.
+
 ### Pi with Strata
 
 Start the portable Pi launcher at the root of a trusted checkout. It sets `SETUP_PROVIDER=pi` and `SETUP_PROFILE=local`.
@@ -236,7 +253,7 @@ flowchart TD
 | 1 | Run the native provider under the signed-in OS user. A sandbox account can load separate configuration and trust state. |
 | 2 | For Codex, inspect `/status` in that native session. Confirm the project folder, effective model, effort and permissions. |
 | 3 | Inspect `/hooks` in the same session. Confirm the generated source and trust each expected definition after review. Repeat discovery from a project subdirectory. |
-| 4 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent. |
+| 4 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent. Check [Agent session titles](#agent-session-titles) in the session list, task list or launch report. |
 | 5 | For each approved MCP server, check support in the provider table. Report Pi and Antigravity entries with unsupported settings explicitly. |
 | 6 | Check registration in the active client. Leave trust prompts to the user. Report missing credentials or pending trust without sending data. |
 | 7 | Discover the expected tool in that session. Call it on a small isolated fixture for its `used_for` task. Confirm the expected result and worktree. |

@@ -1,5 +1,5 @@
 {
-  "source_hash": "43e1129aea0844a9ac242278b5e9fe179d1b6758076f4903333a8b679fbaa7b5",
+  "source_hash": "eead8c102564d3ab832edb94d48df1a1441cb9520051a3a7b1a71999c7b815d8",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/researcher.md",
@@ -23,6 +23,7 @@
     ".claude/skills/experiment-create/SKILL.md",
     ".claude/skills/experiment-run/SKILL.md",
     ".claude/skills/idea-add/SKILL.md",
+    ".claude/skills/idea-consolidate/SKILL.md",
     ".claude/skills/idea-edit/SKILL.md",
     ".claude/skills/idea-remove/SKILL.md",
     ".claude/skills/memory-consolidate/SKILL.md",
