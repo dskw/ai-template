@@ -1088,16 +1088,22 @@ def name_parts(name):
     return [part for part in NAME_PARTS.split(name) if part]
 
 
-def unknown_names(names, words, contains=False):
-    """The names that no test can have: an empty name, or a part of the name is no word of the test files, or no part
-    of one with `contains`."""
+def unknown_names(names, words, contains=False, stems=()):
     if words is None:
         return [name for name in names if not name_parts(name)]
 
     def known(part):
         return any(part in word for word in words) if contains else part in words
 
-    return [name for name in names if not name_parts(name) or not all(known(part) for part in name_parts(name))]
+    def valid(name):
+        parts = name_parts(name)
+        if not parts or name in stems and name.startswith("-"):
+            return False
+        if name in stems and name in words:
+            return True
+        return all(known(part) for part in parts)
+
+    return [name for name in names if not valid(name)]
 
 
 def select_tests(project, names, contains, review, changed=()):
@@ -1143,13 +1149,14 @@ def select_tests(project, names, contains, review, changed=()):
                 fail(f"test selector names a folder: {name!r}")
             selected.append(name)
         return selected, True
-    if changed:
-        names = list(dict.fromkeys([*names, *(path.stem for path in changed)]))
+    stems = dict.fromkeys(path.stem for path in changed)
+    if stems:
+        names = list(dict.fromkeys([*names, *stems]))
     if review:
         refusal = review_refusal("TEST", names, [], test_functions(project))
         if refusal:
             fail(refusal + "\n" + USAGE)
-    unknown = unknown_names(names, test_words(project), contains)
+    unknown = unknown_names(names, test_words(project), contains, stems)
     if unknown:
         fail(f"no command and no test has the name {', '.join(name if name.strip() else repr(name) for name in unknown)}; this run built nothing\n" + USAGE)
     return names, False

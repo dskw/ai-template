@@ -54,7 +54,14 @@ sys.exit(1 if mode in ("worker", "failure", "error", "exit-with-report") else 0)
 
 
 GATE = '''import sys
-from pathlib import Path
+from tools import test
+code, text = test.execute("TEST", sys.argv[1:], changed=test.changed_tests("HEAD"))
+print(text)
+sys.exit(code)
+'''
+
+
+DEMAND_GATE = '''from pathlib import Path
 from tools import test
 from tools._lib import Problems, git
 
@@ -66,10 +73,7 @@ sample.records.append(sample.parse(f"- on demand passed S01 {title} {head} 2026-
 assert test.earlier_pass([sample], title, test.ON_DEMAND_RECORDS)[0]
 assert not test.earlier_pass([sample], title.split()[-1], test.ON_DEMAND_RECORDS)[0]
 assert test.demand_target("TEST", "test_perf") == "tests.test_file test_perf"
-code, text = test.execute("TEST", ["test_save"], changed=test.changed_tests("HEAD"))
-print(text)
-sys.exit(code)
-'''
+''' + GATE
 
 
 def runner_cases():
@@ -95,7 +99,7 @@ lint = "git --version"
 list = '{runner} --list'
 [[language]]
 tests = ["tests"]
-extensions = [".py"]
+extensions = [".py", ".ts"]
 """
         write(root / "tools/project.toml", bindings)
         for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "test"], ["worktree", "add", "-q", "--detach", str(tree)]):
@@ -140,6 +144,13 @@ extensions = [".py"]
         check("clean", "--review", "tests test_save", cwd=root, code=1)
         check("worker", "--review", "test_save", cwd=root, selected=["test_save"], code=1, output="skipped 31")
         check("error", "--fails", "test_save", cwd=root, selected=["test_save"], code=1)
+        write(root / "tests/sample-case.test.ts", 'test("saves a route", () => {});\n')
+        write(root / "gate.py", GATE)
+        check("clean", "saves a route", cwd=root, module="gate", selected=["saves a route", "sample-case.test"], output="passed 2")
+        check("clean", "sample-case", cwd=root, module="gate", code=1, output="this run built nothing")
+        check("clean", "--review", "sample-case.test", cwd=root, code=1)
+        write(root / "tests/--group.test.ts", 'test("groups routes", () => {});\n')
+        check("clean", "groups routes", cwd=root, module="gate", code=1, output="--group.test")
         write(root / "tools/project.toml", catalogue + bindings.replace('["lint", "list"]', '["lint"]'))
         write(root / "rules.txt", f"{rule}\n")
         check("clean", "--review", rule, cwd=root, code=1)
@@ -167,10 +178,10 @@ extensions = [".py"]
         write(tree / "rules.txt", "tests.test_file test_save\ntests.test_file test_load\ntests.test_file test_perf\ntests.test_file_extra test_one\n")
         limits = f"on_demand = ['{title}', 'tests.test_file test_perf']\ngraphics_tests = ['tests.test_file test_save']\n"
         write(tree / "tools/project.toml", limits + catalogue + bindings)
-        write(tree / "gate.py", GATE)
+        write(tree / "gate.py", DEMAND_GATE)
         check("clean", "test_perf", "test_save", code=1, output="runs alone")
         check("graphics", "--review", *chosen, "test_save", selected=["tests.test_file test_save"])
-        check("clean", module="gate", selected=["tests.test_file test_save", "tests.test_file test_load"], output="skipped the on-demand check")
+        check("clean", "test_save", module="gate", selected=["tests.test_file test_save", "tests.test_file test_load"], output="skipped the on-demand check")
     return errors, count
 
 
