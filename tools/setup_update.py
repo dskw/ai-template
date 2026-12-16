@@ -87,14 +87,16 @@ def preflight(root, allow_milestone):
     else:
         if git(root, "branch", "--list", "milestone/*", "--format=%(refname:short)"):
             fail("check out the open milestone branch before an update")
-        if sum(line.startswith("worktree ") for line in git(root, "worktree", "list", "--porcelain").splitlines()) != 1:
-            fail("close linked worktrees before an update")
         for path in (root / "docs/plans").glob("M*/plan.md"):
             if read_meta(read(path), path).get("status") not in ("closed", "draft"):
                 fail(f"close the active plan {path.parent.name} first")
     current = git(root, "branch", "--show-current")
     if not current or current.startswith("plan/") or current != expected:
         fail(f"check out {expected} before an update")
+    for linked in git(root, "worktree", "list", "--porcelain").split("\n\n")[1:]:
+        path, *fields = linked.split("\n")
+        if f"branch refs/heads/{current}" in fields:
+            fail(f"branch {current} is also checked out in {path.removeprefix('worktree ')}")
     return git(root, "rev-parse", "HEAD")
 
 

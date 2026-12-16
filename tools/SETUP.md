@@ -93,7 +93,17 @@ That option runs the incoming generator locally. Review changes to settings, per
 Use only files from a trusted release. A checksum detects damaged files. It cannot establish who published them.
 
 Work on the main branch when no milestone runs. Use `--allow-milestone` on the open milestone branch with explicit approval.
-Keep plan worktrees unchanged until their normal sync. The updater requires a clean checkout.
+Keep plan worktrees unchanged until their normal sync. The main checkout must be clean. Unrelated linked worktrees can keep local changes.
+If another checkout shares the target branch, switch that checkout to a different branch before the update.
+
+If the installed updater asks you to close linked worktrees, extract the trusted, verified new release ZIP into an empty folder outside the project.
+From that folder, preview the update with the command below. Use absolute paths for the main checkout and the same ZIP.
+Review the preview before you run the second command.
+
+```text
+python -m tools.setup_update diff --target PROJECT --zip ZIP
+python -m tools.setup_update apply --target PROJECT --zip ZIP
+```
 
 `tools/setup_manifest.toml` defines which files the release owns.
 The updater compares the installed release, the local files and the new release.

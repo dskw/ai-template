@@ -162,7 +162,26 @@ def selftest():
         command(*tool, "tools.test", "domain")
         upgrade = root.parent / "upgrade.zip"
         package(upgrade, "1.0.1", {**files, "tools/new.py": ""})
-        command(*tool, "tools.setup_update", "apply", "--base", archive, "--zip", upgrade)
+        topic = root.parent / "topic"
+        command("git", "worktree", "add", "-qb", "topic", topic)
+        inputs = ("--base", archive, "--zip", upgrade)
+        command(*tool, "tools.setup_update", "apply", *inputs, cwd=topic, error="run the update in the main repository")
+        write(topic / "README.md", "staged\n")
+        command("git", "add", "README.md", cwd=topic)
+        write(topic / "README.md", "unstaged\n")
+        before = command("git", "rev-parse", "HEAD")
+        for action in ("diff", "apply"):
+            result = command(*tool, "tools.setup_update", action, *inputs, "--target", root, cwd=ROOT)
+            if action == "diff" and ("add tools/new.py" not in result or (root / "tools/new.py").exists()):
+                fail("setup update missed or applied the preview")
+            if (command("git", "branch", "--show-current", cwd=topic) != "topic"
+                    or command("git", "rev-parse", "HEAD", cwd=topic) != before
+                    or command("git", "status", "--porcelain", cwd=topic) != "MM README.md"
+                    or command("git", "show", ":README.md", cwd=topic) != "staged"
+                    or read(topic / "README.md") != "unstaged\n"):
+                fail(f"setup update {action} changed the topic worktree")
+        if not (root / "tools/new.py").exists() or command("git", "status", "--porcelain"):
+            fail("setup update did not commit the new file on main")
         check_permissions(root)
         run("preview", error="installed setup")
         command(*tool, "tools.milestone_create", "draft", "route")
