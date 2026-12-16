@@ -29,7 +29,7 @@ The caller gives you:
 6. Check the duplication candidates and the fit candidates against the diff of the plan. Read the license of each new dependency, asset and copied code pattern at its source.
 7. Check each candidate against its rule at the source. Read the whole conventions file when the selected ranges leave a question open.
 8. Read the code around the change. Search the repository for existing code that the change can reuse.
-9. Run `python -m tools.test --review <name>` when a test can show a failure. The flag `--review` allows only the name of a test function or its qualified path, or a command of `review_commands`. It refuses the suite, another command, a folder and a crate. A run without `--worktree` tests the main repository, which holds the start code. A rerun of a test of a plan names its worktree: `python -m tools.test --review --worktree <worktree> <name>`. Check that the printed head commit is the head of the plan branch.
+9. Run `python -m tools.test --review <name>` when a test can show a failure. Use an exact name or command under T312. A run without `--worktree` tests the main repository, which holds the start code. For a plan use `python -m tools.test --review --worktree <worktree> <name>`. Check that the printed head commit is the head of the plan branch.
 10. Verify a claim about a temporary file only inside the repository, in the temporary folders of `docs/DOCS_CONVENTIONS.md`.
 11. In a later round, check each problem of the round before against the new diff and its answer.
 

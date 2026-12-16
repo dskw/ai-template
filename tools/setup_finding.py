@@ -1,16 +1,16 @@
 import argparse
-import hashlib
 import json
 import re
 import subprocess
 import tomllib
-from pathlib import Path
 
-from tools._lib import ROOT, Fail, fail, main, run as shell, write
+from tools import _lib
+from tools._lib import ROOT, Fail, fail, main, require_main, run as shell, write
 from tools.setup_archive import LOCK, REPOSITORY, lock, version as archive_version
 
-REMOTE = f"github.com/{REPOSITORY}"
-URL = f"https://{REMOTE}"
+URL = f"https://github.com/{REPOSITORY}"
+API = f"repos/{REPOSITORY}"
+DRAFTS = ROOT / "docs/research/tmp/setup-findings"
 CATEGORIES = ("skills", "agents", "hooks", "tools", "conventions", "bootstrap")
 PROVIDERS = ("codex", "claude", "antigravity", "pi")
 FIELDS = {
@@ -24,8 +24,10 @@ REVISION = re.compile(r"[0-9a-f]{40}")
 PRIVATE = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Z0-9_-]{12,}\b|\bAKIA[A-Z0-9]{16}\b"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|\b(?:api[_ -]?key|password|token|secret)\s*[:=]\s*['\"]?[^\s'\"`]{8,}"
-    r"|(?<![\w/])(?:[A-Z]:[\\/]|\\\\[^\\\s]+\\|/(?:Users|home|root|tmp|private|mnt|var)/)"
+    r"|\b\w*(?:(?:api|secret|access|private)[_ -]?key|password|passwd|passphrase|pwd|token|secret|authorization)"
+    r"['\"`]?\s*[:=]\s*\S"
+    r"|(?<![\w/])(?:[A-Z]:[\\/]|\\\\[^\\\s]+\\|/[^/\s]+/)"
+    r"|(?:[a-z][a-z0-9+.-]*://|(?<!\w)@[\w-]+|\bbearer\s+\S{8,}|~~~|```)"
     r"|\b(?:localhost|127\.0\.0\.1)(?=[:/\s]|$)"
     r"|\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b",
     re.IGNORECASE,
@@ -72,7 +74,7 @@ def installed(optional=False):
 
 
 def scaffold(path):
-    if path.exists() or path.is_symlink():
+    if path.exists() or path.with_suffix(".toml.tmp").is_symlink():
         fail("The draft already exists.")
     revision, release = installed(optional=True)
     lines = [f'{field} = ""' for field in ("title", *FIELDS)]
@@ -98,9 +100,9 @@ def public_text(value, field, limit):
     return value.strip()
 
 
-def load_draft(path):
+def load_draft(data):
     try:
-        draft = tomllib.loads(read_file(path, 64 * 1024).decode("utf-8"))
+        draft = tomllib.loads(data.decode("utf-8"))
     except (UnicodeError, ValueError, RecursionError):
         fail("The draft must use UTF-8 TOML.")
     if draft.keys() - {"title", "category", "providers", "installed_revision", "installed_version", *FIELDS}:
@@ -110,6 +112,14 @@ def load_draft(path):
         fail("The title must fit on one line.")
     for field in FIELDS:
         draft[field] = public_text(draft.get(field), field, 4000)
+    if _lib.PROJECT_FILE.exists():
+        content = "\n".join(draft[key] for key in ("title", *FIELDS))
+        terms = _lib.load_project().get("product_terms")
+        if not isinstance(terms, list) or not terms or not all(isinstance(term, str) and term.strip() for term in terms):
+            fail("Check product_terms in tools/project.toml before reporting.")
+        for term in terms:
+            if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", content, re.I):
+                fail("Remove project terms from the title and public text.")
     if draft.get("category") not in CATEGORIES:
         fail(f"Choose one category from {', '.join(CATEGORIES)}.")
     providers = draft.get("providers")
@@ -143,61 +153,65 @@ def body(draft):
     return "\n".join(f"### {heading}\n\n{value}\n" for heading, value in sections.items())
 
 
-def approval(action, payload):
-    data = json.dumps([action, REMOTE, *payload], ensure_ascii=True).encode("ascii")
-    return hashlib.sha256(data).hexdigest()
-
-
-def gh(*args, body_text=None):
-    command = ["gh", *args]
-    env = {"GH_PROMPT_DISABLED": "1"}
+def github(endpoint, payload=None):
+    command = ["gh", "api", "--hostname", "github.com", f"{API}/{endpoint}"]
+    data = None
+    if payload is not None:
+        command.extend(["--method", "POST", "--input", "-"])
+        data = json.dumps(payload).encode("utf-8")
     try:
-        status, output = shell(command, stdin=body_text.encode("utf-8") if body_text else None, env=env, timeout=30)
+        status, output = shell(command, stdin=data, env={"GH_PROMPT_DISABLED": "1"}, timeout=30)
     except subprocess.TimeoutExpired:
-        if body_text:
-            fail("GitHub did not confirm the submission. Check the issue list before retrying.")
-        fail("GitHub lookup timed out. The draft stays local.")
+        fail("GitHub timed out. Check earlier submissions on retry.")
     except OSError:
-        fail("GitHub CLI is unavailable. The draft stays local.")
+        fail("GitHub CLI is unavailable.")
     if status:
-        if args[:2] == ("release", "view") and output.strip().lower() in {"release not found", "no releases found"}:
-            return ""
-        if args[:2] in {("issue", "create"), ("issue", "comment")}:
-            fail("GitHub did not confirm the submission. Check the issue list before retrying.")
-        fail("GitHub lookup failed. Check connectivity and GitHub CLI authentication.")
-    return output.strip()
-
-
-def lookup(draft, approved):
-    terms = " ".join(re.findall(r"[^\W_]+", draft["title"]))
-    if not terms:
-        fail("Use words in the title for duplicate lookup.")
-    query = f"in:title {terms}"
-    token = approval("lookup", [query])
-    if approved is None:
-        print(f"Public repository: {URL}\nIssue search: {query}\nApproval digest: {token}")
-        return
-    if approved != token:
-        fail("The search approval does not match the preview.")
-    issues = gh(
-        "issue", "list", "--repo", REMOTE, "--state", "all", "--search", query,
-        "--limit", "20", "--json", "number,state,title",
-    )
-    release = gh("release", "view", "--repo", REMOTE, "--json", "tagName")
+        error = output.lower()
+        if endpoint == "releases/latest" and "http 404" in error:
+            return {"tag_name": ""}
+        if "http 401" in error or "auth login" in error or "authentication" in error:
+            fail("GitHub CLI needs authentication for github.com.")
+        if "rate limit" in error:
+            fail("GitHub rate limit reached.")
+        if payload and "labels" in payload and "label" in error and re.search(r"http (403|422)\b", error):
+            return None
+        if "http 403" in error or "denied" in error:
+            fail("GitHub denied access to the template repository.")
+        fail("GitHub request failed. Check connectivity and GitHub CLI access.")
+    if len(output) > 16 * 1024 * 1024:
+        fail("GitHub response exceeds the page limit.")
     try:
-        matches = json.loads(issues)
-        if not isinstance(matches, list) or len(matches) > 20:
-            raise ValueError
-        for issue in matches:
-            number, state, title = issue["number"], issue["state"], issue["title"]
-            if type(number) is not int or number < 1 or state not in ("OPEN", "CLOSED") or not isinstance(title, str):
-                raise ValueError
-            print(f"{state.lower()} {URL}/issues/{number}  {json.dumps(title, ensure_ascii=True)}")
-        if not matches:
-            print("No matching issues.")
-        tag = json.loads(release)["tagName"] if release else ""
-    except (KeyError, TypeError, ValueError):
-        fail("GitHub returned an unexpected lookup result.")
+        result = json.loads(output)
+    except (ValueError, RecursionError):
+        fail("Invalid GitHub response.")
+    if not isinstance(result, list if "per_page=" in endpoint else dict):
+        fail("Unexpected GitHub response.")
+    return result
+
+
+def pages(endpoint):
+    separator = "&" if "?" in endpoint else "?"
+    for page in range(1, 101):
+        items = github(f"{endpoint}{separator}per_page=100&page={page}")
+        if len(items) > 100 or not all(isinstance(item, dict) for item in items):
+            fail("Unexpected GitHub page.")
+        yield from items
+        if len(items) < 100:
+            return
+    fail("Incomplete GitHub search. Check the page limit.")
+
+
+def issue_number(issue):
+    number = issue.get("number")
+    if (type(number) is not int or not 1 <= number <= 2**31 - 1 or "pull_request" in issue
+            or issue.get("html_url") != f"{URL}/issues/{number}" or issue.get("state") not in ("open", "closed")
+            or not isinstance(issue.get("title"), str) or "body" not in issue or (issue["body"] is not None and not isinstance(issue["body"], str))):
+        fail("Unexpected GitHub issue or destination.")
+    return number
+
+
+def latest_release(draft):
+    tag = github("releases/latest").get("tag_name")
     latest = version(tag)
     if latest:
         print(f"Latest release: {URL}/releases/tag/{tag}")
@@ -210,67 +224,143 @@ def lookup(draft, approved):
             print(f"The installed release {draft['installed_version']} is newer.")
         else:
             print(f"The installed release {draft['installed_version']} is current.")
-    elif not tag:
+    elif tag == "":
         print("No release published.")
     else:
         fail("GitHub returned an unexpected release version.")
 
 
-def publication(draft, issue, approved=None):
-    title = draft["title"]
-    text = body(draft)
-    if issue is not None:
-        text = f"## {title}\n\n{text}"
-    token = approval("submit", [issue, title, text])
-    if approved is None:
-        if issue is None:
-            print(f"New public issue in {URL}\nTitle: {title}")
-        else:
-            print(f"Public comment on {URL}/issues/{issue}")
-        print(f"\n{text}\nApproval digest: {token}")
-        return
-    if approved != token:
-        fail("The submission approval does not match the preview.")
+def search(draft, show):
+    expected = body(draft).splitlines()
+    duplicate = None
+    for issue in pages("issues?state=all"):
+        if "pull_request" in issue:
+            continue
+        number = issue_number(issue)
+        if show:
+            print(f"{issue['state']} {URL}/issues/{number}  {json.dumps(issue['title'])}")
+        if issue["title"].casefold() == draft["title"].casefold() or (issue["body"] or "").splitlines() == expected:
+            duplicate = issue
+    return duplicate
+
+
+def check_labels(issue, labels):
+    applied = issue.get("labels", [])
+    if not isinstance(applied, list) or not all(isinstance(label, dict) for label in applied):
+        fail("Unexpected issue labels.")
+    missing = [name for name in labels if not any(item.get("name") == name for item in applied)]
+    if missing:
+        print(f"Ask a maintainer to add these missing labels to #{issue['number']}: {', '.join(missing)}. Do not file again.")
+
+
+def create(draft, labels):
+    payload = {"title": draft["title"], "body": body(draft)}
+    issue = search(draft, False)
     if issue is None:
-        result = gh("issue", "create", "--repo", REMOTE, "--title", title, "--body-file", "-", body_text=text)
-    else:
-        result = gh("issue", "comment", str(issue), "--repo", REMOTE, "--body-file", "-", body_text=text)
-    destination = rf"{issue}#issuecomment-[1-9][0-9]*" if issue else r"[1-9][0-9]*"
-    if not re.fullmatch(rf"{re.escape(URL)}/issues/{destination}", result):
-        fail("GitHub returned an unexpected submission result. Check the issue before retrying.")
-    print(result)
+        issue = github("issues", {**payload, "labels": labels})
+        if issue is None:
+            issue = search(draft, False) or github("issues", payload)
+    number = issue_number(issue)
+    if (issue["body"] or "").splitlines() != payload["body"].splitlines():
+        fail(f"Check {URL}/issues/{number} before creating an issue. Use --reuse or --comment if it covers this finding.")
+    check_labels(issue, labels)
+    return number
 
 
-def issue_number(value):
-    if not value.isascii() or not value.isdecimal() or len(value) > 10 or not 1 <= int(value) <= 2**31 - 1:
-        raise argparse.ArgumentTypeError("Use a positive GitHub issue number.")
-    return int(value)
+def has_evidence(text, evidence):
+    content = "\n" + text.replace("\r\n", "\n")
+    _, heading, section = content.partition(f"\n### {FIELDS['evidence']}\n")
+    if heading:
+        text = section.partition(f"\n### {FIELDS['suggested_adjustment']}\n")[0]
+    return text.split() == evidence
 
 
-def run(args):
+def existing(draft, options, number, labels):
+    issue = github(f"issues/{number}")
+    if issue_number(issue) != number:
+        fail("GitHub returned another issue.")
+    description = issue["body"] or ""
+    if options.inspect:
+        print(json.dumps({"title": issue["title"], "body": description, "state": issue["state"]}))
+    elif description.splitlines() == body(draft).splitlines():
+        check_labels(issue, labels)
+    endpoint = f"issues/{number}/comments"
+    evidence = draft["evidence"].split()
+    known = has_evidence(description, evidence)
+    for comment in pages(endpoint):
+        if not isinstance(comment.get("body"), str) or comment.get("issue_url") != f"https://api.github.com/{API}/issues/{number}":
+            fail("Unexpected GitHub comment.")
+        if options.inspect:
+            print(json.dumps(comment["body"]))
+        if has_evidence(comment["body"], evidence):
+            known = True
+    if options.comment and not known:
+        text = f"## {draft['title']}\n\n{body(draft)}"
+        result = github(endpoint, {"body": text})
+        if (not re.fullmatch(rf"{re.escape(URL)}/issues/{number}#issuecomment-[1-9][0-9]*", str(result.get("html_url")))
+                or result.get("issue_url") != f"https://api.github.com/{API}/issues/{number}"
+                or str(result.get("body")).splitlines() != text.splitlines()):
+            fail("GitHub did not confirm the comment destination and text.")
+        print(result["html_url"])
+    return number
+
+
+def run(args, folder=DRAFTS):
     parser = argparse.ArgumentParser(prog="python -m tools.setup_finding")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("selftest", help="Run the offline selftest")
-    for command in ("draft", "lookup", "preview", "submit"):
-        sub = commands.add_parser(command)
-        sub.add_argument("path", type=Path)
-        if command in ("lookup", "submit"):
-            sub.add_argument("--approve", required=command == "submit")
-        if command in ("preview", "submit"):
-            sub.add_argument("--issue", type=issue_number)
+    commands.add_parser("pending", help="List temporary drafts")
+    commands.add_parser("draft").add_argument("id")
+    report = commands.add_parser("report", help="Check all issues and the latest release, or complete a shared report")
+    report.add_argument("id")
+    action = report.add_mutually_exclusive_group()
+    action.add_argument("--create", action="store_true")
+    for option in ("inspect", "reuse", "comment"):
+        action.add_argument(f"--{option}", type=int)
     options = parser.parse_args(args)
     if options.command == "selftest":
         from tools.setup_finding_test import selftest
 
-        selftest(run)
-    elif options.command == "draft":
-        scaffold(options.path)
-    else:
-        draft = load_draft(options.path)
-        if options.command == "lookup":
-            lookup(draft, options.approve)
+        return selftest(run)
+    require_main()
+    if folder.resolve() != folder:
+        fail("Use a local draft folder without links.")
+    if options.command == "pending":
+        for draft in sorted(folder.glob("*.toml")):
+            print(f"Pending: {draft.stem}")
+        return
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?", options.id):
+        fail("Use a short lowercase draft id.")
+    path = folder / f"{options.id}.toml"
+    if path.is_symlink():
+        fail("Use a local draft without links.")
+    if options.command == "draft":
+        return scaffold(path)
+    try:
+        destination = next((value for value in (options.inspect, options.reuse, options.comment) if value is not None), None)
+        if destination is not None and not 1 <= destination <= 2**31 - 1:
+            fail("Use a positive GitHub issue number.")
+        data = read_file(path, 64 * 1024)
+        draft = load_draft(data)
+        labels = [draft["category"], *draft["providers"]]
+        latest_release(draft)
+        if options.create:
+            number = create(draft, labels)
+        elif destination is not None:
+            number = existing(draft, options, destination, labels)
+            if options.inspect:
+                return
         else:
-            publication(draft, options.issue, getattr(options, "approve", None))
+            search(draft, True)
+            return
+    except Fail as error:
+        fail(f"Pending {options.id}. {error}")
+    print(f"finding #{number} {URL}/issues/{number}")
+    try:
+        if read_file(path, 64 * 1024) == data:
+            path.unlink()
+    except (OSError, Fail):
+        print("Could not remove the temporary draft. Use the verified issue on retry.")
 
 
 if __name__ == "__main__":

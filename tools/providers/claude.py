@@ -4,6 +4,7 @@ import re
 import yaml
 
 from tools._lib import TOOL_COMMIT, agent_bindings
+from tools.providers import FINDING_COMMAND
 
 TOOLS = {
     "read": ["Read"],
@@ -113,7 +114,7 @@ def generate(source, matcher):
         if hook["event"] != "session_start":
             group = {"matcher": matcher(hook, "claude"), **group}
         hooks.setdefault(EVENTS[hook["event"]], []).append(group)
-    permissions = {"ask": ASK_RULES}
+    permissions = {"ask": ASK_RULES, "allow": [f"Bash({' '.join(FINDING_COMMAND)} *)"]}
     settings = {"autoMemoryEnabled": False, "env": {"PYTHONUTF8": "1"}, "permissions": permissions, "hooks": hooks}
     files[".claude/settings.json"] = json.dumps(settings, indent=2) + "\n"
     servers = {server["name"]: server_entry(server) for server in source["mcp"]}

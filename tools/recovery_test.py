@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ lint = ""
 
 def recovery_cases():
     errors, count = [], 0
-    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared"):
+    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions"):
         found, extra = review_cases(mode)
         errors += found
         count += extra
@@ -66,7 +67,8 @@ def review_cases(mode):
                 errors.append(f"expected {wanted}, got {output}")
 
         def tool(name, *args, refused="", cwd=tree, data=None):
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, input=json.dumps(data) if data else None, capture_output=True, encoding="utf-8", errors="replace")
+            env = dict(os.environ, SETUP_PROVIDER="codex", SETUP_PROFILE="balanced") if name == "routing" else None
+            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, env=env, input=json.dumps(data) if data else None, capture_output=True, encoding="utf-8", errors="replace")
             output = result.stdout + result.stderr
             if (refused and (not result.returncode or refused not in output)) or (not refused and result.returncode):
                 fail(f"{name} {args}, expected {refused or 'success'}, got {output}")
@@ -100,8 +102,9 @@ def review_cases(mode):
         write(root / plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
         guide = "docs/guide/routes.md"
         if mode == "guards":
-            source = ".agents/source/agents/reviewer.md"
-            write(root / source, read(ROOT / source))
+            for role in ("reviewer", "implementor"):
+                source = f".agents/source/agents/{role}.md"
+                write(root / source, read(ROOT / source))
             write(root / ".gitignore", read(ROOT / ".gitignore"))
             write(root / plan / "plan.md", read(root / plan / "plan.md").replace("type: feature", "type: fix").replace("features: [F01]", "bugs: [B01]").replace("S01 | F01", "S01 | B01"))
         elif mode != "full":
@@ -119,6 +122,27 @@ def review_cases(mode):
         else:
             save("Plan created: M001-P001", root)
         command("git", "worktree", "add", "-qb", "plan/M001-P001", tree, cwd=root)
+        if mode == "extensions":
+            path = tree / plan / "extensions.md"
+            header = read(path)
+            status("undecided extensions: 0")
+            write(path, header + "| E01 | Compare routes | | | |\n")
+            tool("progress", "status", refused="Source")
+            write(path, header + "| E01 | Compare routes | user | | |\n| E02 | Show limits | agent | | |\n")
+            status("undecided extensions: 2")
+            save("Record extensions")
+            command("git", "merge", "--squash", "plan/M001-P001", cwd=root)
+            save("Plan merged: M001-P001", root)
+            tool("ideas", "add", "Compare routes", "E01", cwd=root)
+            tool("ideas", "add", "Show limits", "E02", cwd=root)
+            tool("ideas", "add", "Missing", "E03", cwd=root, refused="expected one extension")
+            write(root / plan / "extensions.md", "| ID | Extension | Decision | Detail |\n|---|---|---|---|\n| E03 | Show scale | | |\n")
+            tool("ideas", "add", "Show scale", "E03", cwd=root)
+            ideas = read(root / "docs/IDEAS.md")
+            for entry in ("user | Compare routes", "agent | Show limits", "unknown | Show scale"):
+                if f"| {entry} |" not in ideas:
+                    errors.append(f"missing idea source for {entry}")
+            return errors, 7
         if mode == "shared":
             base = command("git", "rev-parse", "HEAD")
             write(root / "milestone.txt", "change\n")
@@ -153,6 +177,18 @@ def review_cases(mode):
             tool("agent_guard", "edit", cwd=other, data=reviewer)
             tool("pre_write", cwd=other, data=reviewer)
             tool("pre_write", cwd=root, data=reviewer, refused="One agent writes in one worktree")
+            job = json.loads(tool("routing", "request", "--provider", "codex", "--agent", "implementor", cwd=other))
+            stop = {"agent_type": "implementor", "agent_id": "writer", "cwd": str(root), "last_assistant_message": "done\n" + job["marker"]}
+            write(root / "parent.txt", "local\n")
+            write(other / "assigned.txt", "unfinished\n")
+            output = tool("agent_report", "stop", "--provider", "codex", data=stop, cwd=root, refused="assigned.txt")
+            if "parent.txt" in output:
+                errors.append("the stop included another worktree")
+            (other / "assigned.txt").unlink()
+            tool("agent_report", "stop", "--provider", "codex", data=stop, cwd=root)
+            if not list((other / "docs/milestones/tmp/reports").glob("*-implementor-writer.md")):
+                errors.append("the stop did not save the report in the assigned worktree")
+            (root / "parent.txt").unlink()
             write(tree / "route.txt", "plan\n")
             save("Plan change")
             write(root / "route.txt", "milestone\n")
@@ -173,7 +209,7 @@ def review_cases(mode):
             tool("plan_close", "sync")
             if command("git", "show", "HEAD:route.txt") != "final" or "bug verified withdrawn B01" not in command("git", "show", f"HEAD:{plan.as_posix()}/problems.md"):
                 errors.append("the resumed sync missed the final resolution or withdrawal")
-            return errors, 12
+            return errors, 14
         status("next step S01", "start S01 before implementation")
         progress = tree / plan / "progress.md"
         problems = tree / plan / "problems.md"
@@ -228,6 +264,19 @@ def review_cases(mode):
                 if f"required verdicts: {scopes}" not in output:
                     errors.append(f"{mode} needs a full review, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
+                if mode == "default":
+                    revision = command("git", "rev-parse", "HEAD")
+                    tool("step_close", "add-problem", "S01", "1", "Nit", "C001", "timing", guide,
+                         "The frame ends one tick late", "Transitions", "Change the scheduler")
+                    verdict("S01", "1", revision, "review", "1")
+                    tool("step_close", "answer-problem", "N01", "closed immaterial", refused="D902")
+                    tool("step_close", "answer-problem", "N01", "closed immaterial Same output and input delivery with no deadline")
+                    tool("step_close", "review", "S01", refused="no Important problem")
+                    tool("step_close", "answer-problem", "N01", "--replace", "--fixed-by", "HEAD", refused="D904")
+                    tool("step_close", "check-problem", "N01", "re-raised The frame ends one tick late", refused="D904")
+                    tool("step_close", "check-problem", "N01", "re-raised Accumulated drift loses the next input")
+                    status("resolve the re-raised problems")
+                    return errors, 11
                 return errors, 4
             reported = f"deferred to plan review: S01 {revision} isolated plain text replacements in {guide}"
             if reported not in output:
@@ -327,13 +376,15 @@ def review_cases(mode):
         tool("step_close", "close", "S01", refused="the answer has no check")
         tool("step_close", "check-problem", "N01", "confirmed")
         write(tree / plan / "plan.md", read(tree / plan / "plan.md").replace("TEST route passes", "MANUAL route"))
-        write(problems, read(problems) + f"- plan manual passed route {command('git', 'rev-parse', '--short=12', 'HEAD')} 2026-01-01\n")
         save("Use the manual route check")
         tool("step_close", "review", "S01")
         status("step review round 2 started", "missing review verdict")
         revision = command("git", "rev-parse", "HEAD")
         verdict("S01", "2", revision, "review")
         verdict("S01", "2", revision, "security")
+        tool("step_close", "close", "S01", refused="[check_package]")
+        write(problems, read(problems) + f"- plan manual passed route {command('git', 'rev-parse', '--short=12', 'HEAD')} 2026-01-01\n")
+        save("Record the previous manual pass")
         tool("step_close", "close", "S01", refused="python -m tools.check fails")
         manual = command("git", "rev-parse", "HEAD")
         if "- manual passed S01 route " not in command("git", "show", f"HEAD:{plan.as_posix()}/problems.md") or "command: MANUAL" not in read(evidence):
@@ -393,4 +444,4 @@ def review_cases(mode):
         write(root / ".git/PLAN_MERGE", "M001-P001\n")
         if "interrupted plan merge" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
             errors.append("missing interrupted plan merge")
-    return errors, 56
+    return errors, 57

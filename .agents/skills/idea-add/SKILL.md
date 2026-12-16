@@ -8,8 +8,8 @@ The ideas file and its rules are in `docs/DOCS_CONVENTIONS.md`, section Ideas fi
 
 ## Procedure
 1. Write the idea in max 100 words. Name what the user sees.
-2. Set the source: `user` when the user has the idea, `agent` when the agent has it.
-3. Run `python -m tools.ideas add "<idea>" <user|agent>`. It takes the next id and commits the file.
+2. Use `user` or `agent` for whoever first proposed a new idea. For an extension, pass its id so the tool copies its source from the closing plan.
+3. Run `python -m tools.ideas add "<idea>" <user|agent|extension-id>`. It takes the next id and commits the file.
 
 ## Rules
 - Never save an idea as a memory.

@@ -15,7 +15,7 @@ from tools.providers import antigravity, claude, codex, pi
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
-SETTINGS = (".codex/config.toml", ".mcp.json", ".agents/mcp_config.json", ".claude/settings.json")
+SETTINGS = (codex.FINDING_RULE, ".codex/config.toml", ".mcp.json", ".agents/mcp_config.json", ".claude/settings.json")
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
@@ -389,6 +389,9 @@ def selftest():
         expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
         expect("codex gets the hook of a sub agent stop", bool(json.loads(stop_files[".codex/hooks.json"])["hooks"].get("SubagentStop")))
         expect("Pi and Antigravity leave the hook of a sub agent stop out", "agent_report" not in stop_files[pi.EXTENSION] + stop_files[".agents/hooks.json"])
+    from tools.setup_finding_test import check_permissions
+
+    check_permissions(ROOT)
     source_hooks = load_list(SOURCE / "hooks.yaml")
     pi.selftest(provider_source({"hooks": source_hooks}, "pi"), matcher, expect)
     expect("Pi rejects project model overrides", bool(binding_errors({"models": {"pi": bound["codex"]}})))

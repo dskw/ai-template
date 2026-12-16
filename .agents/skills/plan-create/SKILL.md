@@ -9,7 +9,7 @@ The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, secti
 
 ## Procedure
 1. Run `python -m tools.progress status` in the main repository. Stop when no milestone is open, or when each open feature and each bug has an active plan.
-2. Read the acceptance of each open feature and bug. When one names a command without a binding in `tools/project.toml`, run `project-update` first. Bind the command before the first plan of the feature starts, also for a plan of one part of the feature.
+2. Read the acceptance of each open feature and bug. Check command bindings and the package bindings of manual checks under D2916 and D2929. Use `project-update` for missing bindings before the first plan starts, also for a plan of one part of the feature.
 3. Choose the ids of the plan under the rules of the section Ids.
 4. Choose a short name in lower case with hyphens.
 5. Run `python -m tools.plan_create start <feature|fix|refactor> <name>`. It creates the draft folder.

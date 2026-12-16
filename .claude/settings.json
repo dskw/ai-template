@@ -16,6 +16,9 @@
       "Bash(*import tools*)",
       "Bash(*from tools.*)",
       "Bash(*from tools import*)"
+    ],
+    "allow": [
+      "Bash(python -m tools.setup_finding report *)"
     ]
   },
   "hooks": {

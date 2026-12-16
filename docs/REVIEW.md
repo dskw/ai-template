@@ -40,6 +40,20 @@ Read the original change with `git diff <revision>^ <revision>`, also when a lat
 Report problems against the plan. The separate security review still covers the full plan scope.
 
 ## Procedure
+Before counting or importing any problem, including a Nit, ask what would break without a change.
+Give the requirement and a supported scenario in `Trigger` or `Evidence`.
+Show an explicit obligation at the claimed precision or a concrete consequence for a user, consumer or system.
+A general correctness rule, reference value, current code or new test alone cannot establish that precision.
+Check cumulative effects, accessibility, data integrity, compatibility and credible rare failures.
+Keep all mandatory checks, including security, safety, legal and architecture rules.
+When uncertainty matters, investigate the smallest representative case. Ask only about a genuine unresolved requirement.
+Drop differences without either basis before reporting. They need no fix, test, follow-up or further round.
+
+In the first step or plan review compare the result with the design, acceptance checks and supplied references.
+Report a failure of current acceptance as a problem in scope.
+For a concrete unmet need outside the plan, name the discrepancy and its source under D803 separately in the report.
+Exclude it from the count and import file. Skip existing entries and unsolicited suggestions.
+
 1. Run the `Validation` of each dependency row of `docs/ARCHITECTURE.md` that the step names. Then check the failure patterns and the project patterns.
 2. Compare the diff with the `Trigger` of each other row. Post an `Important` problem when the step meets a trigger that its cell does not name.
 3. Collect candidates. Each candidate maps to a rule id of a conventions file or to a criterion of `plan.md`.
@@ -47,7 +61,7 @@ Report problems against the plan. The separate security review still covers the 
 5. Drop a candidate when the architecture prevents the failure, when no path to the failure exists, or when a rule allows the change. D603 allows a refactor step that adds the first instance of its structure with a new test.
 6. For a reuse candidate, name the existing function. For a size candidate, name the lines to remove.
 7. Run the test when a test can show the failure. A reviewer reruns only named tests and the commands of `review_commands` with `python -m tools.test --review <name>`. It never starts the suite, another command or a build, because these slow down the plans that run beside it.
-8. Check each problem of the previous round again. Write `confirmed` or `re-raised` with the trigger that still exists.
+8. Recheck previous answers under D908. Write `confirmed` or `re-raised` with the trigger and its impact.
 9. Post the problems that remain. Start the summary with the count. `0 problems` is a valid result.
 
 ## Security review

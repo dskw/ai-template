@@ -23,16 +23,15 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
 3. Follow Conventions in `AGENTS.md` with `--role implementor --step <step>`. Read the step row in `plan.md`. Outside a step, use `--goal` with `--trigger wiki`, `--trigger plan` or both `--trigger research` and `--trigger code` for a spike.
-4. Read the design sections that the plan names for the step, and the code that the step touches. Before the first write, find each place that the change reaches: callers, tests, fixtures, bindings and data files.
+4. Read the design sections that the plan names for the step, and the code that the step touches. Before any edit for a review problem, follow `.agents/cases/problem-fix.md`. Before the first write, find each place that the change reaches: callers, tests, fixtures, bindings and data files.
 5. Do the `Action` of each dependency row of the step. The step can meet the trigger of a row that it does not name. Then do the action of that row too and name the row in your notes.
-6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Do not implement a need that the step text does not cover: add a row to `extensions.md` of the plan instead.
+6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Record needs outside the step in `extensions.md` with their original source under D803. Leave them for plan close.
 7. Never write a memory entry, a milestone file, a setup finding or a setup path of `docs/REVIEW.md` in the worktree of a plan. Add a row to `extensions.md` with the prefix `Memory:` or `Setup:` instead.
 8. Run the verification of the step with `python -m tools.test "<check>" --step <step>`, the check as the step row holds it. Leave the evidence file uncommitted: the step tool commits it.
 9. Run the tests whose files you changed or added in one call: `python -m tools.test <name> [<name> ...]`. Run no other test.
 10. For a fix plan step, follow `.agents/cases/fix-plan-step.md`.
-11. For a fix of review problems, follow `.agents/cases/problem-fix.md`.
-12. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
-13. End with the report as your final text. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
+11. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
+12. End with the report as your final text. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
 
 ## Regression search
 Use `git bisect` to locate a regression across revisions. Work in a clean disposable clone under the plan's `tmp/` folder.

@@ -215,7 +215,7 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
     user[The user reports a bug] --> report[bug-report]
-    review[A review posts a Pre-existing problem] --> report
+    review[A review finds a pre-existing product bug] --> report
     accept[The user accepts a problem of a blocked plan] --> report
     report --> test{Can a test show the bug?}
     test -->|yes| name[Acceptance: name of the regression test]
@@ -243,7 +243,7 @@ flowchart TD
 | D409 | Only the user drops a bug. The reason has max 40 words. It is the value of `--answer`. |
 | D410 | A problem in a `done` feature is a bug. A feature plan never references a `done` feature. |
 | D411 | `Evidence` links the record of a bug in `docs/milestones/evidence/`: the log of the failing run, or the steps to reproduce it. `python -m tools.progress add-bug` enforces it. |
-| D412 | `python -m tools.progress add-bug` refuses an acceptance that runs the selftest of a setup tool. A problem of a setup file becomes a setup finding. |
+| D412 | `python -m tools.progress add-bug` refuses an acceptance that runs the selftest of a setup tool. Decide by cause under D906. |
 
 ## PROGRESS.md
 ```
@@ -358,18 +358,19 @@ stateDiagram-v2
 
 ## Extensions file
 ```
-| ID | Extension | Decision | Detail |
-|---|---|---|---|
-| E01 | Export a route as GPX | feature | M003 |
-| E02 | Undo for the waypoint delete | dropped | Not necessary for the first version |
-| E03 | Zoom to the route after load | | |
+| ID | Extension | Source | Decision | Detail |
+|---|---|---|---|---|
+| E01 | Export a route as GPX | user | feature | M003 |
+| E02 | Undo for the waypoint delete | agent | dropped | Deferred to IDEA007 |
+| E03 | Zoom to the route after load | unknown | | |
 ```
 
 | ID | Rule |
 |---|---|
-| D800 | Each entry gets one decision of the user before the plan closes: `feature`, `refactor` or `dropped`. `feature` and `refactor` hold the milestone id in `Detail`. `dropped` holds a reason of max 40 words. |
+| D800 | Each project entry needs a user decision before plan close. Use `feature`, `refactor` or `dropped`. Record verified shared findings as `dropped` with the issue number. `feature` and `refactor` hold the milestone id in `Detail`. `dropped` holds a reason of max 40 words. |
 | D801 | `refactor` is the decision for a structural extension. It becomes a feature of the type `refactor`, which a refactor plan or the plan of the next instance implements first. |
-| D802 | Add an approved entry with `python -m tools.progress add-feature`. |
+| D802 | Add an approved feature with `python -m tools.progress add-feature`. For a deferred idea, pass the extension id to `idea-add`. Record `dropped` with the idea id in the reason. |
+| D803 | Record who first raised each need in `Source`. Use `user` for a user request and `agent` for an independent discovery. The writer and the approval have no effect on the source. Keep it through close and archive. Read an older entry without a reliable source as `unknown`. Add the column on the next edit. Count only `agent` as an agent discovery. |
 
 ## Problems file
 ```
@@ -395,13 +396,13 @@ stateDiagram-v2
 |---|---|
 | D900 | The reviewer writes its problem blocks into a file in the `tmp/` folder of the plan. `python -m tools.step_close import-problems` imports them, and `add-problem` adds one row. `Step` is a step id or `plan`. |
 | D901 | Only the problem commands of `python -m tools.step_close` write the problems file. They validate each cell and commit at once. |
-| D902 | The implementor writes `Answer` with `python -m tools.step_close answer-problem`: `fixed <commit>` or `closed <category> <reason>`. The usage names each other form. |
-| D903 | The categories are `wrong`, `intentional` and `prevented`. `wrong`: the trigger does not exist. `intentional`: name the design or the convention. `prevented`: name the place that prevents the trigger. |
+| D902 | The implementor writes `Answer` with `python -m tools.step_close answer-problem`. Use `fixed <commit>` or `closed <category> <reason>` with a category from D903. The usage names each other form. |
+| D903 | Use `wrong` for a missing trigger. For `intentional`, cite the design or convention. For `prevented`, name what prevents the trigger. For `immaterial`, explain why the real difference violates no obligation and has no credible consequence. Keep unresolved defects and risk decisions on the usual path. |
 | D904 | In a later round the review skill writes `Check` with `python -m tools.step_close check-problem` for each problem of the round before: `confirmed`, `re-raised <trigger>` or `carried <id>`. |
 | D905 | A gate treats a problem with `carried <id>` as closed when the row with that id has an answer and the check `confirmed`. |
-| D906 | The answer of a `Pre-existing` problem is `bug <id>`, or `finding <id>` when its location lies in a setup path. At plan close run `bug-report` or `setup-finding` in the main repository. Use `answer-problem` with the bug id, issue number including `#`, or local draft id. The tool refuses an answer that does not fit the location. |
+| D906 | The main session resolves each `Pre-existing` problem by cause at plan close. A path or `Setup:` prefix alone decides nothing. Use `bug <id>` for a product defect or `project <type> <detail>` for a local rule, binding or feature. Follow project approvals. Use `setup-finding` for the shared part only and answer `finding #<number>` after verification. Report the GitHub link. A pending draft leaves the answer open. Historical references remain readable. |
 | D907 | `Topic` holds one or two words for the subject of the failure. A problem with the subject of an earlier problem takes its topic. |
-| D908 | The implementor decides before each fix if the trigger exists and if the design wants the behavior. It closes the problem with its category when not. |
+| D908 | Before each fix the implementor independently checks the trigger, design and impact under Procedure in `docs/REVIEW.md`. A closure under D903 needs no fix or test. Reopen or carry an `immaterial` difference only when the new trigger shows new impact evidence or an overlooked requirement. |
 | D909 | A tool writes the answers `reverted`, `user <text>` and `fix <step>`. |
 | D910 | `Evidence` links the record of a problem that names a bug that a run can show. The review skill writes it with `python -m tools.step_close add-evidence`. |
 
@@ -536,7 +537,7 @@ flowchart TD
 | D1201 | The tuning prints a topic only when three plans or more of the open milestone hold it as an `Important` problem. For such a topic, first decide whether it is a rule on how to work or a coupling of two systems under AR010. Only a coupling can become a dependency. Then weigh a change of a present rule, a review pattern under D1206, a dependency or a research on the cause. A refactor feature is a possible result of that research. |
 | D1202 | A rule id closed as `wrong` or `intentional` twice and confirmed: remove the pattern, or add the intent to a rule, under D1206. |
 | D1204 | A bug with the source `user` in a `done` feature: add one review pattern under D1206. |
-| D1205 | Show the tuning changes to the user with the extension decisions. Apply them after the user agrees. |
+| D1205 | Show project tuning changes to the user with the extension decisions. Apply them after the user agrees. |
 | D1206 | The tuning adds a line for a project topic to `PROJECT_RULES.md` with the approval of the user. A general topic, also a blocklist word, goes to `setup-finding`. It never changes a skill or an agent definition. The skill `review-pattern` writes each change of a review pattern. |
 | D1207 | `REVIEW.md` and the conventions files hold no content of the project, such as its entities or its mechanics, outside the tables of `project-init`. `PROJECT_RULES.md` holds it. A tuning line for a project topic goes into that file, into a dependency, or nowhere. |
 
@@ -680,7 +681,7 @@ version: 1.12.0
 |---|---|
 | D1800 | The table has the columns `ID`, `Time`, `Source` and `Idea`. Only `python -m tools.ideas` writes it. |
 | D1801 | `ID` is `IDEA` and a number of three digits, for example `IDEA001`. An id is never used twice, also after its row was removed. |
-| D1802 | `Time` is the local date and time in the form `2026-11-14 15:30`. `Source` is `user` or `agent`. |
+| D1802 | `Time` is the local date and time in the form `2026-11-14 15:30`. `Source` is `user` or `agent`. A deferred idea keeps the source of its extension under D803, including `unknown`. |
 | D1803 | `Idea` has max 100 words and names what the user sees. It can hold more than one sentence. |
 | D1804 | A milestone that plans an idea removes its row with the milestone id as reason. |
 | D1805 | `python -m tools.ideas edit` writes the new text of an idea. The id, the time and the source stay. |
@@ -833,7 +834,7 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `reports` | Builds the recurring milestone report and one-off pages. See `tools/REPORTS.md`. |
 | `routing` | Selects workers within the current provider and records each request. |
 | `workers` | Prepares bounded excerpts and checks worker reports. |
-| `setup_finding` | Prepares a private draft and submits approved public evidence. |
+| `setup_finding` | Checks releases and issues, files shared findings with labels and verifies the destination. |
 | `setup_update` | Checks a release and updates the installation. |
 | `project_takeover` | Previews and installs a trusted release in an existing repository before project initialization. |
 | `setup` | Installs hooks, packages, the wiki bundle and provider files. Previews and restores approved project tools on request. |
@@ -874,5 +875,5 @@ The project init and update and the bindings of `tools/project.toml` are in `.ag
 ## User involvement
 | ID | Rule |
 |---|---|
-| D3000 | Ask the user for: an answer of `project-init` or `project-update`, and the MCP server list. Ask the user for: an acceptance that the design does not give, a manual check, and a decision that the design does not give. Ask the user for: an approval of a protected path, a blocked step, a blocked plan, and the tuning changes. Ask the user for: an extension decision, a dropped feature or bug, the bug list of a bugfix phase, and each new dependency. Ask the user for: a premature close with the new goal, a major version, and a conflict with `DEPLOYMENT.md`. |
+| D3000 | Ask the user for an answer of `project-init` or `project-update` and the MCP server list. Ask for a manual check or an acceptance or decision that the design does not give. Ask for approval of a protected path, a blocked step, a blocked plan and project tuning changes. Ask for project extension decisions, dropped features or bugs, the bug list of a bugfix phase and each new dependency. Ask for a premature close with the new goal, a major version and a conflict with `DEPLOYMENT.md`. |
 | D3001 | Everything else runs without the user. |

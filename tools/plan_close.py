@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from tools import licenses, memory_lint, progress, review, security, test
 from tools.review import BOUNDARIES
 from tools._lib import (
-    EXTENSION_HEADER,
     MAX_ROUNDS,
     PARK_BRANCH,
     PLANS,
@@ -29,7 +28,8 @@ from tools._lib import (
     clean_tree,
     commit,
     dirty_files,
-    earlier_pass,
+    extension_rows,
+    manual_pass,
     fail,
     git,
     git_dir,
@@ -53,7 +53,6 @@ from tools._lib import (
     further_round,
     problem_errors,
     read,
-    read_table,
     rel,
     require_branch,
     require_main,
@@ -141,8 +140,8 @@ def passes(acceptance, item, problems):
     if kind == "MANUAL":
         record = problems.last(("manual passed", "manual failed"), item)
         return bool(record) and record["type"] == "manual passed"
-    if test.is_on_demand(kind, name):
-        passed, note = test.recorded_pass([problems], name)
+    if target := test.demand_target(kind, name):
+        passed, note = test.recorded_pass([problems], target)
         if not passed:
             print(f"{item} {acceptance}: {note}, run python -m tools.plan_close check {item}")
         return passed
@@ -187,8 +186,8 @@ def check(args, answer, by=None):
             problems.record("manual passed" if passed else "manual failed", item, name, git("rev-parse", "--short=12", "HEAD"))
         elif unbound(row["Acceptance"], item):
             continue
-        elif test.is_on_demand(kind, name):
-            passed, note = test.on_demand_check([problems], problems, item, name, kind)
+        elif target := test.demand_target(kind, name):
+            passed, note = test.on_demand_check([problems], problems, item, target, kind)
             source = f"\n{note}"
         else:
             passed = test.execute(kind, name)[0] == 0
@@ -212,9 +211,9 @@ def check(args, answer, by=None):
 def manual_result(problems, name, question, answer, label, target):
     """The result of a manual check of the plan close and a note on its source. Without `--answer`, an earlier pass
     holds while no product file changed since its commit. None means that the user has to answer."""
+    record, changed = manual_pass([problems], name, answer)
     if answer is not None:
         return ask(question, answer), ""
-    record, changed = earlier_pass([problems], name)
     if record and not changed:
         return True, f" (the pass at {record['ids'][-1]} holds, no product file changed since)"
     stale = f". The pass at {record['ids'][-1]} no longer holds, these files changed since: {' '.join(changed)}" if record else ""
@@ -283,7 +282,7 @@ def repeated_topics(rows_by_plan):
     topics = collections.defaultdict(set)
     for plan_id, rows in rows_by_plan.items():
         for row in rows:
-            if row["Severity"] == "Important" and row["Topic"]:
+            if row["Severity"] == "Important" and row["Topic"] and not row["Answer"].startswith("closed immaterial "):
                 topics[row["Topic"].lower()].add(plan_id)
     return {topic: ids for topic, ids in topics.items() if len(ids) >= 3}
 
@@ -299,8 +298,8 @@ def closed_rules(rows):
 def tuning_cases():
     """A topic of two plans prints no line, a topic of three plans prints one. A rule id closed and confirmed twice
     prints a line, a rule id closed once, unconfirmed or fixed prints none."""
-    rows = lambda topic: [{"Severity": "Important", "Topic": topic}]
-    found = repeated_topics({"P1": rows("Lock"), "P2": rows("lock"), "P3": rows("cache"), "P4": rows("Cache"), "P5": rows("cache")})
+    rows = lambda topic, answer="": [{"Severity": "Important", "Topic": topic, "Answer": answer}]
+    found = repeated_topics({"P1": rows("Lock"), "P2": rows("lock"), "P3": rows("cache"), "P4": rows("Cache"), "P5": rows("cache") + rows("lock", "closed immaterial same result")})
     errors = [] if found == {"cache": {"P3", "P4", "P5"}} else [f"the repeated topics are {found}"]
     row = lambda rule, answer, check: {"Rule": rule, "Answer": answer, "Check": check}
     closed = closed_rules([
@@ -622,11 +621,18 @@ def plan_runs(plan, project):
     return [[]] + [[f"COMMAND {name} passes"] for name in dict.fromkeys(commands)], skipped
 
 
+def pending_finding(value):
+    return bool(re.match(r"^(?:finding )?draft-", value))
+
+
 def extension_errors(plan):
     path = plan["dir"] / "extensions.md"
     errors = []
     known = [milestone["id"] for milestone in milestones()]
-    for row in read_table(read(path), None, EXTENSION_HEADER, rel(path)):
+    for row in extension_rows(path):
+        if row["Extension"].startswith("Setup:") and pending_finding(row["Detail"]):
+            errors.append(f"D800: resolve {row['ID']} before close. A draft cannot close a finding.")
+            continue
         if row["Decision"] in FEATURE_EXTENSIONS and row["Detail"] in known:
             continue
         if row["Decision"] == "dropped" and 1 <= words(row["Detail"]) <= RECORD_WORDS:
@@ -647,6 +653,11 @@ def gate(plan, milestone, problems):
         errors.append("a source or test file changed after the merge of the plan, revert the change: " + " ".join(changed))
     errors += [f"step {step_id} is not complete" for step_id in open_steps(plan, milestone, problems)]
     errors += plan_problem_errors(problems)
+    errors += [
+        f"D906: resolve {row['ID']} in the main repository. A draft cannot close a finding."
+        for row in problems.rows
+        if row["Severity"] == "Pre-existing" and (not row["Answer"] or pending_finding(row["Answer"]))
+    ]
     errors += manual_line_errors(plan, milestone, problems)
     if not problems.last(("tuning done",)):
         errors.append("problems.md is not processed, run python -m tools.plan_close tuning")
@@ -672,11 +683,12 @@ def plan_checks(plan):
 
 
 def demand_lines(plan, project=None):
-    own = test.on_demand(project)
+    project = project or load_project()
     lines = []
     for kind, name in plan_checks(plan):
-        if kind in ("TEST", "COMMAND") and name in own and (kind, name) not in lines:
-            lines.append((kind, name))
+        target = test.demand_target(kind, name, project)
+        if target and (kind, target) not in lines:
+            lines.append((kind, target))
     return lines
 
 
@@ -703,7 +715,7 @@ def fix_one(bug_id):
 
 def prune(folder):
     extensions = folder / "extensions.md"
-    if extensions.exists() and not read_table(read(extensions), None, EXTENSION_HEADER, rel(extensions)):
+    if extensions.exists() and not extension_rows(extensions):
         extensions.unlink()
     problems = folder / "problems.md"
     if problems.exists():
@@ -1049,6 +1061,25 @@ def selftest():
     config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
     sync = ["git", *config, "merge", "--no-ff", "--no-edit", "milestone"]
     errors, inputs = input_cases()
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "extensions.md"
+        for header, source in (("", ""), (" Source |", " agent |"), (" Source |", " user |")):
+            table = f"| ID | Extension |{header} Decision | Detail |\n|---|---|{'---|' if header else ''}---|---|\n"
+            text = table + f"| E01 | Show limits |{source} dropped | Deferred to IDEA007 |\n"
+            write(path, text)
+            prune(path.parent)
+            if not path.exists() or read(path) != text:
+                errors.append(f"archive lost extension with source {source}")
+            write(path, table)
+            prune(path.parent)
+            if path.exists():
+                errors.append("archive kept an empty extension table")
+            inputs += 2
+        for detail, blocked in (("finding draft-hooks", True), ("finding #12", False), ("project rule GPU limit", False)):
+            write(path, table + f"| E01 | Setup: Check limits | user | dropped | {detail} |\n")
+            if bool(extension_errors({"dir": path.parent})) != blocked:
+                errors.append(f"unexpected extension decision for {detail}")
+            inputs += 1
     found, runs = run_cases()
     errors += found
     inputs += runs

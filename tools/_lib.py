@@ -26,7 +26,7 @@ BUG_ID = re.compile(r"^B\d{2}$")
 STEP_ID = re.compile(r"^S\d{2}(-fix)?$")
 PROBLEM_ID = re.compile(r"^N\d{2}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-CHECK = re.compile(r"^(?:(TEST|COMMAND) (\S+) passes|(MANUAL) (\S+))$")
+CHECK = re.compile(r"^(?:(TEST) (\S(?:.*\S)?) passes|(COMMAND) (\S+) passes|(MANUAL) (\S+))$")
 
 FEATURE_HEADER = ["ID", "Feature", "Type", "Acceptance", "Plans", "State"]
 BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause", "Evidence"]
@@ -46,7 +46,8 @@ CAUSES = ("missing input", "wrong input", "input ignored", "rule not followed", 
 OLD_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
 # a problems file from before the Evidence column is read too; its next write adds the column
 TOPIC_PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Answer", "Check"]
-EXTENSION_HEADER = ["ID", "Extension", "Decision", "Detail"]
+EXTENSION_HEADER = ["ID", "Extension", "Source", "Decision", "Detail"]
+OLD_EXTENSION_HEADER = ["ID", "Extension", "Decision", "Detail"]
 MILESTONE_HEADER = ["Milestone", "Features", "Done", "Bugs", "Status"]
 DEPENDENCY_HEADER = ["ID", "Systems", "Trigger", "Action", "Validation"]
 # a dependencies table from before the Systems column is read too; its next write adds the column
@@ -617,9 +618,7 @@ def table_span(lines, heading, path):
     return first, last
 
 
-def read_table(text, heading, header, path, old_header=None):
-    """The rows of a table. A table with `old_header`, one header or a list of headers, is read too; its rows get an
-    empty cell per new column."""
+def read_table(text, heading, header, path, old_header=None, missing=""):
     lines = text.split("\n")
     first, last = table_span(lines, heading, path)
     found = split_row(lines[first])
@@ -631,11 +630,19 @@ def read_table(text, heading, header, path, old_header=None):
         cells = split_row(lines[number])
         if len(cells) != len(found):
             fail(f"{path}:{number + 1}: the row must have {len(found)} cells")
-        row = {name: "" for name in header}
+        row = dict.fromkeys(header, missing)
         row.update(zip(found, cells))
         for name in STATE_COLUMNS & row.keys():
             row[name] = plain_state(row[name])
         rows.append(row)
+    return rows
+
+
+def extension_rows(path):
+    rows = read_table(read(path), None, EXTENSION_HEADER, path, OLD_EXTENSION_HEADER, missing="unknown")
+    for row in rows:
+        if row["Source"] not in ("user", "agent", "unknown"):
+            fail(f"{path}: {row['ID']} needs Source user, agent or unknown")
     return rows
 
 
@@ -700,7 +707,7 @@ def parse_check(text):
     match = CHECK.match(text)
     if not match:
         return None
-    return (match.group(1) or match.group(3), match.group(2) or match.group(4))
+    return tuple(value for value in match.groups() if value is not None)
 
 
 def load_project():
@@ -1043,6 +1050,11 @@ class Problems:
         for kind in RECORD_TYPES:
             size = len(kind.split())
             if tokens[:size] == kind.split() and len(tokens) > size and DATE.match(tokens[-1]):
+                if kind in ON_DEMAND_RECORDS:
+                    match = re.fullmatch(rf"- {kind} (\S+) (.+) (\S+) {tokens[-1]}", line)
+                    if not match:
+                        break
+                    return {"type": kind, "ids": list(match.groups()), "date": tokens[-1]}
                 return {"type": kind, "ids": tokens[size:-1], "date": tokens[-1]}
         fail(f"{self.rel}:{number}: not a record line of the form - <type> <ids> <date>")
 
@@ -1075,7 +1087,9 @@ class Problems:
 
 SEVERITIES = ("Important", "Nit", "Pre-existing")
 # the answers that an agent writes with the answer command, and the answers that only a state tool writes
-AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (wrong|intentional|prevented) \S.*|bug \S+|finding (?:A\d+|#[1-9][0-9]*|draft-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?))$")
+CATEGORIES = "wrong|intentional|prevented|immaterial"
+CLOSED_ANSWER = f"closed <{CATEGORIES}> <reason>"
+AGENT_ANSWER = re.compile(r"^(fixed \S+|closed (" + CATEGORIES + r") \S.*|bug \S+|project (?:rule|binding|feature) \S.*|finding (?:A\d+|#[1-9][0-9]*|draft-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?))$")
 TOOL_ANSWERS = ("reverted", "user ", "fix ")
 CHECK_CELL = re.compile(r"^(confirmed|re-raised \S.*|carried N\d{2})$")
 PROBLEM_EVIDENCE = re.compile(r"^evidence/N\d{2}\.\w+$")
@@ -1103,7 +1117,7 @@ def row_errors(row, header=PROBLEM_HEADER):
         errors.append(f"docs/REVIEW.md, Problem format: Cause must be one of {', '.join(CAUSES)}")
     answer = row["Answer"]
     if answer and not (AGENT_ANSWER.match(answer) or answer == "reverted" or re.match(r"^(user \S.*|fix \S+)$", answer)):
-        errors.append("D902: Answer must be 'fixed <commit>' or 'closed <wrong|intentional|prevented> <reason>'")
+        errors.append(f"D902: Answer must be 'fixed <commit>' or '{CLOSED_ANSWER}'")
     if row["Check"] and not CHECK_CELL.match(row["Check"]):
         errors.append("D904: Check must be 'confirmed', 're-raised <trigger>' or 'carried <id>'")
     return errors
@@ -1357,17 +1371,24 @@ def earlier_pass(all_problems, name, types=MANUAL_RECORDS):
     return record, product_changes(record["ids"][-1])
 
 
+def manual_pass(all_problems, name, answer):
+    from tools.check_package import binding
+
+    record, changed = earlier_pass(all_problems, name) if answer is None else (None, [])
+    if not record or changed:
+        binding()
+    return record, changed
+
+
 def manual_answer(all_problems, name, question, answer):
     """Whether the manual check `name` passed, and the earlier record if it holds. Without `--answer`, an earlier pass holds
     while no product file changed since its commit. After such a change, the question names the changed files."""
-    if answer is not None:
-        return ask(question, answer), None
-    record, changed = earlier_pass(all_problems, name)
+    record, changed = manual_pass(all_problems, name, answer)
     if record and not changed:
         return True, record
     if record:
         question += f"\nThe pass at {record['ids'][-1]} no longer holds, these files changed since: {' '.join(changed)}"
-    return ask(question, None), None
+    return ask(question, answer), None
 
 
 def user_reason(answer, question, limit=RECORD_WORDS):

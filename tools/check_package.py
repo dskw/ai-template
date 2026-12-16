@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools._lib import LOG_FOLDER, MILESTONES, ROOT, Fail, command_table, fail, load_project, main, plan_dirs, run as shell, stop_package, take_option
+from tools._lib import LOG_FOLDER, MILESTONES, ROOT, Fail, command_table, fail, load_project, main, parse_check, plan_dirs, run as shell, stop_package, take_option
 
 PACKAGE_FOLDER = "manual-check"
 README = "readme.txt"
@@ -24,7 +24,9 @@ def binding_errors(project):
     if not isinstance(section, dict):
         return [f"{name} must be a table"]
     found = []
-    if section.get("build") not in project.get("commands", {}):
+    build = section.get("build")
+    commands = project.get("commands", {})
+    if not isinstance(build, str) or not isinstance(commands, dict) or not isinstance(commands.get(build), str) or not commands[build].strip():
         found.append(f"{name}: build must name an entry of [commands]")
     port = section.get("agent_port")
     if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 64535:
@@ -37,10 +39,12 @@ def binding_errors(project):
         if not isinstance(table, dict) or not all(isinstance(value, str) for value in table.values()):
             found.append(f"{name}: {key} must map names to text")
     programs = section.get("programs", {})
-    if not programs:
+    if not isinstance(programs, dict) or not programs or not all(isinstance(value, str) and value.strip() for value in programs.values()):
         found.append(f"{name}: programs must name at least one program of the package")
+    if found:
+        return found
     for mode, line in section.get("modes", {}).items():
-        if isinstance(line, str) and line.split()[:1] and line.split()[0] not in programs:
+        if not line.split() or line.split()[0] not in programs:
             found.append(f"{name}: the mode {mode} must start with a program of programs")
     for program in section.get("test_arguments", {}):
         if program not in programs:
@@ -52,14 +56,32 @@ def binding():
     project = load_project()
     found = binding_errors(project)
     if "check_package" not in project:
-        found.append("tools/project.toml: [check_package] is missing, run project-update")
-    if found:
-        fail("\n".join(found))
+        found.append("tools/project.toml: [check_package] is missing. Supply build, agent_port, settle_seconds and programs")
     platform = PLATFORMS.get(sys.platform, sys.platform)
-    script_type = project.get("start_script", {}).get(platform)
-    if not script_type:
-        fail(f"tools/project.toml: [start_script] has no file type for the platform {platform}")
+    scripts = project.get("start_script", {})
+    script_type = scripts.get(platform) if isinstance(scripts, dict) else None
+    if not isinstance(script_type, str) or not script_type.strip() or "." in script_type:
+        found.append(f"tools/project.toml: [start_script] needs a file type without a dot for {platform}")
+    if found:
+        fail("\n".join([*found, "Run project-update with no active plan to bind the manual package (D2916, D2929)"]))
     return project["check_package"], script_type
+
+
+def manual_errors(checks):
+    for text in checks:
+        check = parse_check(text)
+        if check and check[0] == "MANUAL":
+            try:
+                binding()
+            except Fail as error:
+                return [f"{text}: {error}"]
+            break
+    return []
+
+
+def warn_manual(checks):
+    for error in manual_errors(checks):
+        print(f"warning: {error}")
 
 
 def target(name, section):

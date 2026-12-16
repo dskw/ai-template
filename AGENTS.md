@@ -20,7 +20,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `worker-batch`: split independent read-only work across light agents. Keep one writer per worktree.
 - Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
 - An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/DOCS_CONVENTIONS.md`, section Agent tasks.
-- `setup-finding`: report a setup problem. Keep project details private. A plan records it in extensions until the close.
+- `setup-finding`: classify by cause. Keep local needs private. File shared findings on GitHub automatically. A plan hands them to the main session at close.
 - `setup-apply`: evaluate GitHub issues and implement approved changes in the template.
 - `setup-release`: verify and publish a template release from this machine.
 - `project-takeover`: adopt a repository with an existing product. Start from a trusted template or release outside that repository.

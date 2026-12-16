@@ -18,7 +18,7 @@ from tools._lib import (
     commit,
     current_version,
     dirty_files,
-    earlier_pass,
+    manual_pass,
     fail,
     find_milestone,
     git,
@@ -71,10 +71,8 @@ def check(args, answer):
         kind, name = parse_check(row["Acceptance"])
         note = ""
         if kind == "MANUAL":
+            record, changed = manual_pass(milestone_problems(milestone), name, answer)
             if answer is None:
-                # an earlier pass holds while no product file changed since its commit
-                own = milestone_problems(milestone)
-                record, changed = earlier_pass(own, name)
                 if record and not changed:
                     passed, note = True, f" (the pass at {record['ids'][-1]} holds, no product file changed since)"
                 elif not os.isatty(0):
@@ -88,10 +86,10 @@ def check(args, answer):
             problems.record(MANUAL[0] if passed else MANUAL[1], row["ID"], name, git("rev-parse", "--short=12", "HEAD"))
             problems.save()
             commit(f"Manual check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
-        elif test.is_on_demand(kind, name):
+        elif target := test.demand_target(kind, name):
             own = milestone_problems(milestone)
             problems = Problems(done_plan(milestone, row["ID"]))
-            passed, text = test.on_demand_check(own, problems, row["ID"], name, kind)
+            passed, text = test.on_demand_check(own, problems, row["ID"], target, kind)
             note = f"\n{text}"
             problems.save()
             commit(f"On demand check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
@@ -140,9 +138,9 @@ def gate(milestone, migrate):
             record = Problems(done_plan(milestone, row["ID"])).last(MANUAL, row["ID"])
             if not record or record["type"] != MANUAL[0]:
                 errors.append(f"{row['ID']}: the manual check {name} has no pass, run python -m tools.milestone_close check")
-        elif test.is_on_demand(kind, name):
+        elif target := test.demand_target(kind, name):
             own = milestone_problems(milestone)
-            passed, note = test.recorded_pass(own, name)
+            passed, note = test.recorded_pass(own, target)
             if not passed:
                 errors.append(f"{row['ID']}: {note}, run python -m tools.milestone_close check {row['ID']}")
         elif test.execute(kind, name)[0] != 0:

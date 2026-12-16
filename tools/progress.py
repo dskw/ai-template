@@ -3,12 +3,11 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import project, test
+from tools import check_package, project, test
 from tools._lib import (
     BUG_HEADER,
     BUG_ID,
     OLD_BUG_HEADERS,
-    EXTENSION_HEADER,
     FEATURE_ID,
     FIX_HEADER,
     MILESTONE_HEADER,
@@ -33,6 +32,7 @@ from tools._lib import (
     dirty_files,
     evidence_data,
     evidence_source,
+    extension_rows,
     in_worktree,
     load_project,
     merged,
@@ -213,8 +213,7 @@ def check_errors():
 
 def undecided(plan):
     path = plan["dir"] / "extensions.md"
-    rows = read_table(read(path), None, EXTENSION_HEADER, rel(path))
-    return [row["ID"] for row in rows if not row["Decision"]]
+    return [row["ID"] for row in extension_rows(path) if not row["Decision"]]
 
 
 def next_step(plan, milestone):
@@ -442,6 +441,7 @@ def add_feature(milestone_id, kind, text, acceptance):
     check_text(text, TEXT_LIMITS["feature"][1], "the feature text")
     if not parse_check(acceptance):
         fail("the acceptance must be 'TEST <name> passes', 'COMMAND <name> passes' or 'MANUAL <name>'")
+    check_package.warn_manual([acceptance])
     feature_id = next_id("F", [row["ID"] for row in milestone["features"]])
     milestone["features"].append(
         {"ID": feature_id, "Feature": text, "Type": kind, "Acceptance": acceptance, "Plans": "", "State": "open"}
@@ -658,6 +658,7 @@ def add_bug(text, feature, source, acceptance, cause="", evidence=None):
     errors = bug_cell_errors(row) or bug_errors(milestone, row, milestones(), target)
     if errors:
         fail("\n".join(errors))
+    check_package.warn_manual([acceptance])
     before = read(milestone["path"])
     milestone["bugs"].append(row)
     save_milestone(milestone)

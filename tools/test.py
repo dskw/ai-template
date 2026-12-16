@@ -1,14 +1,18 @@
 import atexit
 import datetime
 import fnmatch
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
+from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
 from tools._lib import (
     LOG_FOLDER,
@@ -88,6 +92,8 @@ def evidence_runs(plan, step_id):
             run = None
         elif run is not None and line.startswith("name: "):
             run["names"] = line[6:].split()
+        elif run is not None and line.startswith("names: "):
+            run["names"] = json.loads(line[7:])
         elif run is not None and line.startswith("exit: "):
             run["code"] = int(line[6:])
         elif run is not None and line.startswith("expect: "):
@@ -235,7 +241,10 @@ def end_tree(pid):
 def run_limited(command, limit, env=None):
     """Runs a command line with a time limit in seconds. On the limit and on each early stop it ends the whole process
     tree. Returns the exit code, the output and whether the run hung."""
-    process = subprocess.Popen(command, cwd=ROOT, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        process = subprocess.Popen(command, cwd=ROOT, shell=isinstance(command, str), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as error:
+        return 127, f"{error}. Report missing requirements for project-update.", False
     hung = False
     try:
         output, _ = process.communicate(timeout=limit)
@@ -355,17 +364,29 @@ def on_demand(project=None):
     return set((project or load_project()).get("on_demand", []))
 
 
-def is_on_demand(kind, name, project=None):
-    return kind in ("TEST", "COMMAND") and name in on_demand(project)
+def qualified_names(names, name):
+    return [full for full in names if full.endswith((" " + name, ":" + name, "/" + name, "." + name))]
+
+
+def demand_target(kind, name, project=None):
+    if kind not in ("TEST", "COMMAND"):
+        return None
+    project = project or load_project()
+    own = on_demand(project)
+    if kind == "TEST" and name not in own and project.get("test_list") and qualified_names(own, name):
+        selected, _ = select_tests(project, [name], False, False)
+        name = selected[0]
+    return name if name in own else None
 
 
 def skip_line(kind, name):
     return f'skipped the on-demand check {name}: it runs alone with python -m tools.test "{kind} {name} passes" --step <step>'
 
 
-def demand_split(project, kind, names):
+def demand_split(project, kind, names, targets=None):
     own = on_demand(project)
-    return [name for name in names if name not in own], [skip_line(kind, name) for name in names if name in own]
+    pairs = list(zip(names, targets or names))
+    return [name for name, target in pairs if target not in own], [skip_line(kind, target) for _, target in pairs if target in own]
 
 
 def recorded_pass(all_problems, name):
@@ -403,17 +424,39 @@ def demand_errors(all_problems, names, command):
 
 
 def report_cases(path):
-    """The test cases of a report file in the JUnit XML format as (name, failed, output)."""
     cases = []
-    for case in ElementTree.parse(path).getroot().iter("testcase"):
+    root = ElementTree.parse(path).getroot()
+    if root.tag not in ("testsuite", "testsuites", "testcase"):
+        return [("the run", "error", "invalid JUnit report")]
+    for case in root.iter("testcase"):
         name = " ".join(part for part in (case.get("classname"), case.get("name")) if part)
-        if case.find("skipped") is not None:
-            continue
+        states = {case.get(key, "").lower() for key in ("status", "result")}
+        if case.find("error") is not None or "error" in states:
+            state = "error"
+        elif case.find("failure") is not None:
+            state = "failed"
+        elif case.find("skipped") is not None or states & {"notrun", "skipped", "disabled", "suppressed", "ignored"}:
+            state = "skipped"
+        elif not case.get("name") or states - {"", "run", "passed", "pass", "success", "completed"}:
+            state = "incomplete"
+        else:
+            state = "passed"
         failures = [child for child in case if child.tag in ("failure", "error")]
         parts = []
         for child in failures + [child for child in case if child.tag in ("system-out", "system-err")]:
             parts += [child.get("message") or "", child.text or ""]
-        cases.append((name, bool(failures), "\n".join(part.strip("\n") for part in parts if part.strip())))
+        cases.append((name, state, "\n".join(part.strip("\n") for part in parts if part.strip())))
+    for suite in root.iter():
+        if suite.tag not in ("testsuite", "testsuites"):
+            continue
+        name = suite.get("name") or "the run"
+        for child in suite:
+            if child.tag in ("failure", "error"):
+                cases.append((name, "error", child.get("message") or child.text or child.tag))
+        for key, tag in (("errors", "error"), ("failures", "failure"), ("tests", "testcase")):
+            value = suite.get(key, "0")
+            if not value.isdecimal() or int(value) > sum(1 for _ in suite.iter(tag)):
+                cases.append((name, "error", f"incomplete report: {key}={value}"))
     return cases
 
 
@@ -437,26 +480,45 @@ def matches(case, name, contains=False):
     return re.search(rf"(?:^|[\s:./]){re.escape(name)}(?:$|[\s:./])", case) is not None
 
 
-def read_cases(report):
-    if not report or not (ROOT / report).is_file():
+def read_cases(report, required=False):
+    if not report:
         return None
     try:
         return report_cases(ROOT / report)
-    except ElementTree.ParseError:
-        return None
+    except FileNotFoundError:
+        return [("the run", "error", f"missing report {report}")] if required else None
+    except (ElementTree.ParseError, OSError) as error:
+        return [("the run", "error", f"invalid report {report}: {error}")]
 
 
-def test_commands(project, names):
+def test_commands(project, names, exact=False):
     own = project.get("feature_tests", {})
     shared = [name for name in names if name not in own]
     template = project["test_command"]
     if not shared:
         commands = []
+    elif exact or any(not re.fullmatch(r"[\w:./-]+", item) for item in shared):
+        try:
+            lexer = shlex.shlex(template, posix=True)
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            if os.name == "nt":
+                lexer.escape = ""
+            words = list(lexer)
+        except ValueError as error:
+            fail(f"invalid test_command: {error}")
+        if "{names}" in words:
+            commands = [[arg for word in words for arg in (shared if word == "{names}" else [word])]]
+        elif any("{name}" in word for word in words):
+            commands = [[word.replace("{name}", item) for word in words] for item in shared]
+        else:
+            fail("test_command needs {name} or a separate {names} argument for literal test names")
     elif "{names}" in template:
         commands = [template.replace("{names}", " ".join(shared))]
     else:
         commands = [template.replace("{name}", item) for item in shared]
-    return commands + [own[name] for name in names if name in own]
+    groups = [shared] if "{names}" in template else [[name] for name in shared]
+    return list(zip(commands, groups)) + [(own[name], [name]) for name in names if name in own]
 
 
 def suite_commands(project):
@@ -513,7 +575,7 @@ def take_slot(project, about, folder=None, poll=SLOT_POLL):
         time.sleep(poll)
 
 
-def run_once(command, project, plan, graphics=False):
+def run_once(command, project, plan, graphics=False, required=True):
     """One run of a command line with a fresh report, in a graphics slot for a run that uses the graphics card.
     Returns the exit code, the output, the log, the cases of the report or None, and whether the run hung."""
     report = project.get("test_report")
@@ -529,23 +591,24 @@ def run_once(command, project, plan, graphics=False):
     output = "".join(line + "\n" for line in ended + waited) + output
     log = log_path(plan)
     write(log, output)
-    return code, output, log, read_cases(report), hung
+    return code, output, log, read_cases(report, required), hung
 
 
-def rerun(case, project, plan):
-    """Runs one failed test alone `RUNS - 1` more times. Returns the count of failed runs and the logs."""
-    short = re.split(r"[\s:./]+", case)[-1]
-    command = test_commands(project, [short])[0]
+def rerun(case, project, plan, exact=False):
+    short = case if exact else re.split(r"[\s:./]+", case)[-1]
+    command, _ = test_commands(project, [short], exact)[0]
     failed, logs = 0, []
     for _ in range(RUNS - 1):
         code, output, log, cases, hung = run_once(command, project, plan, uses_graphics(project, [short]))
         logs.append(str(log))
-        found = [bad for name, bad, _ in cases or [] if name == case]
-        failed += 1 if hung or not found or found[0] else 0
+        completed = [(name, state) for name, state, _ in cases or [] if state != "skipped"]
+        if hung or completed != [(case, "failed")] and (code or completed != [(case, "passed")]):
+            return None, logs
+        failed += completed[0][1] == "failed"
     return failed, logs
 
 
-def summary(code, output, cases, names, log, project, plan, contains=False, hung=False):
+def summary(code, output, cases, names, log, project, plan, contains=False, hung=False, exact=False):
     """The short result of a run for the agent, the exit code and one line per failure for the end block. It names
     each test that ran. A failed test runs alone again, so the result tells a steady defect from a test without a fixed
     result. A hang is a failure."""
@@ -557,34 +620,54 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
         if code == 0:
             return 0, "passed", []
         return code, f"failed, full output: {log}\n{tail(output)}", [f"- the run: exit code {code} without a test report, log: {log}"]
-    counted = [item for item in cases if not names or any(matches(item[0], name, contains) for name in names)]
-    extra = [item[0] for item in cases if item not in counted]
-    missing = [name for name in names if not any(matches(case, name, contains) for case, _, _ in cases)]
-    failed = [(case, text) for case, bad, text in counted if bad]
+
+    def selected(case, name):
+        return case == name if exact else matches(case, name, contains)
+
+    completed = [item for item in cases if item[1] in ("passed", "failed")]
+    counted = [item for item in completed if not names or any(selected(item[0], name) for name in names)]
+    extra = [case for case, state, _ in completed if names and not any(selected(case, name) for name in names)]
+    skipped = [case for case, state, _ in cases if state == "skipped"]
+    errors = [f"{case}: {state} {tail(message)}".rstrip() for case, state, message in cases if state in ("error", "incomplete")]
+    failed = [(case, text) for case, state, text in counted if state == "failed"]
     ran = [case for case, _, _ in counted]
-    lines = [f"ran {len(ran)}: {', '.join(ran)}" if len(ran) <= LISTED else f"ran {len(ran)}, each named in {log}"]
-    if len(ran) > LISTED:
+    for name in names:
+        found = sum(selected(case, name) for case in ran)
+        if not found:
+            reason = "skipped" if any(selected(case, name) for case in skipped) else "missing or incomplete"
+            errors.append(f"{name}: {reason}")
+        elif exact and found > 1:
+            errors.append(f"{name}: ambiguous result")
+    listed = len(ran) <= LISTED and not any(", " in case for case in ran)
+    lines = [f"ran {len(ran)}: {', '.join(ran)}" if listed else f"ran {len(ran)}, each named in {log}"]
+    if not listed:
         write(log, read(log) + RAN_HEADING + "\n".join(ran) + "\n")
+    if skipped:
+        lines.append(f"skipped {len(skipped)}: {', '.join(skipped[:LISTED])}")
     if extra:
         lines.append(f"also ran, not counted: {', '.join(extra[:LISTED])}")
-    explained = any(bad for case, bad, _ in cases if case in extra)
-    if not failed and not missing and (code == 0 or explained):
+        if exact or any(state == "failed" and case in extra for case, state, _ in completed):
+            errors.append("the runner executed unexpected checks")
+    if not failed and not errors and code == 0:
         return 0, "\n".join([f"passed {len(ran)}"] + lines), []
-    if not failed and not missing:
-        text = "\n".join([f"failed with exit code {code} and no failed test, full output: {log}"] + lines + [tail(output)])
-        return code, text, [f"- the run: exit code {code} without a failed test, log: {log}"]
+    if code and not failed:
+        errors.append(f"the run: exit code {code}")
+        lines.append(tail(output))
     lines.insert(0, f"passed {len(ran) - len(failed)}, failed {len(failed)}, full output: {log}")
-    lines += [f"no test has the name {name}" for name in missing]
-    block = [f"- {name}: no test has this name" for name in missing]
+    lines += errors
+    block = [f"- {error}, log: {log}" for error in errors]
     if len(failed) > RERUN_LIMIT:
         lines.append(f"{len(failed)} tests failed, so no test runs again: look for a shared cause")
     for case, text in failed:
-        if len(failed) > RERUN_LIMIT:
+        if errors or len(failed) > RERUN_LIMIT:
             lines += [f"--- failed: {case}, full output: {log}", tail(text)]
             block.append(f"- {case}: failed, not run again, log: {log}")
             continue
-        count, logs = rerun(case, project, plan)
-        if count == RUNS - 1:
+        count, logs = rerun(case, project, plan, exact or not names and bool(project.get("test_list")))
+        if count is None:
+            lines.append(f"--- incomplete rerun: {case}. Logs: {log} {' '.join(logs)}")
+            block.append(f"- {case}: incomplete rerun, logs: {log} {' '.join(logs)}")
+        elif count == RUNS - 1:
             lines.append(f"--- fails each time: {case}. A steady defect. Logs: {log} {' '.join(logs)}")
             block.append(f"- {case}: fails each time, logs: {log} {' '.join(logs)}")
         else:
@@ -594,7 +677,7 @@ def summary(code, output, cases, names, log, project, plan, contains=False, hung
             )
             block.append(f"- {case}: fails in {count + 1} of {RUNS} runs, logs: {log} {' '.join(logs)}")
         lines.append(tail(text))
-    return 1, "\n".join(lines), block
+    return code or 1, "\n".join(lines), block
 
 
 FAILED_HEADING = "failed tests:"
@@ -624,10 +707,10 @@ def ran_names(text):
     for line in text.split("\n"):
         listed, logged = RAN_LINE.match(line), RAN_LOG.match(line)
         if listed:
-            names |= {" ".join(name.split()) for name in listed.group(1).split(", ") if name.strip()}
+            names |= {name for name in listed.group(1).split(", ") if name.strip()}
         elif logged and Path(logged.group(1)).is_file():
             parts = read(Path(logged.group(1))).split(RAN_HEADING, 1)
-            names |= {" ".join(name.split()) for name in (parts[1] if len(parts) == 2 else "").split("\n") if name.strip()}
+            names |= {name for name in (parts[1] if len(parts) == 2 else "").split("\n") if name.strip()}
     return names
 
 
@@ -644,14 +727,14 @@ def existing_tests(project):
     if result.returncode != 0:
         return None
     lines = result.stdout.decode("utf-8", errors="replace").splitlines()
-    return {" ".join(line.split()) for line in lines if line.strip()}
+    return Counter(line for line in lines if line.strip())
 
 
 def count_text(ran, existing):
     """The line with the counts and the sorted names of the tests that did not run. Each test that ran exists."""
     if existing is None:
         return f"tests: {len(ran)} ran, the count of the tests that exist needs test_list in tools/project.toml", []
-    total = existing | ran
+    total = set(existing) | ran
     return f"tests: {len(ran)} ran of {len(total)} that exist", sorted(total - ran)
 
 
@@ -674,24 +757,29 @@ def writes_report(command, project):
         if word.startswith("--") or "{" in word:
             break
         words.append(word)
-    return bool(words and project.get("test_report")) and " ".join(words) in command
+    return command != project.get("test_list") and bool(words and project.get("test_report")) and " ".join(words) in command
 
 
-def fails_as_expected(cases, name, contains, code=None):
+def fails_as_expected(cases, name, contains, code=None, exact=False):
     """Whether a run that must fail counts. A command without a test report counts by its exit code `code`. A test
     counts when the build passed, the test ran and it failed; a command with a test report, under the name None, when
     the build passed and a test of the report failed."""
     if code is not None:
         return (True, "failed as it must") if code != 0 else (False, "no failing run: the command passed")
-    found = [bad for case, bad, _ in cases or [] if name is None or matches(case, name, contains)]
-    if cases is None or not found:
+    completed = [(case, state) for case, state, _ in cases or [] if state != "skipped"]
+    if any(state in ("error", "incomplete") for _, state in completed):
+        return False, "no failing run: runner error or incomplete report"
+    found = [state for case, state in completed if name is None or (case == name if exact else matches(case, name, contains))]
+    if not found:
         return False, "no failing run: the build failed or no test has the name"
-    if not any(found):
+    if exact and (len(found) != 1 or len(completed) != 1):
+        return False, "no failing run: unexpected or ambiguous results"
+    if "failed" not in found:
         return False, "no failing run: the test passed"
     return True, "failed as it must"
 
 
-def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False):
+def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False, review=False, changed=()):
     """Runs the suite, the named tests in one call of the runner, or a named command. `name` is one name or a list
     of test names. A run that must fail counts under the rules of `fails_as_expected`. An on-demand check runs
     only with `demand`, alone, and a run with `step_id` records its result. Returns the exit code and the short
@@ -699,13 +787,18 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     hold_run()
     project = load_project()
     names = [name] if isinstance(name, str) and name else list(name or [])
-    skipped = [skip_line("TEST", item) for item in project.get("feature_tests", {}) if item in on_demand(project)] if kind == "SUITE" else []
-    if kind != "SUITE" and not demand:
-        names, skipped = demand_split(project, kind, names)
+    own = on_demand(project)
+    skipped = [skip_line("TEST", item) for item in project.get("feature_tests", {}) if item in own] if kind == "SUITE" else []
+    wanted, exact = select_tests(project, names, contains, review, changed) if kind == "TEST" else ([], False)
+    names.extend(wanted[len(names):])
+    targets = [name if name in own else full for name, full in zip(names, wanted or names)]
+    wanted_on_demand = [item for item in targets if item in own]
+    if wanted_on_demand and not demand:
+        names, skipped = demand_split(project, kind, names, targets)
+        wanted = [full for full, target in zip(wanted, targets) if target not in own]
         if not names:
             return 0, "\n".join(skipped)
-    wanted_on_demand = [item for item in names if item in on_demand(project)] if kind != "SUITE" else []
-    if wanted_on_demand:
+    elif wanted_on_demand:
         if len(names) > 1:
             fail(f"the on-demand check {wanted_on_demand[0]} runs alone, without further names")
         end_leftovers(project.get("test_binaries", []))
@@ -714,44 +807,50 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
             fail(f"the on-demand check {names[0]} runs alone; these tests, builds and bakes still run:\n" + "\n".join(busy))
         head = git("rev-parse", "--short=12", "HEAD")
     if kind == "SUITE":
-        commands, label = suite_commands(project), "suite"
+        commands, label = [(command, []) for command in suite_commands(project)], "suite"
     elif kind == "TEST":
-        commands, label = test_commands(project, names), " ".join(names)
+        commands, label = test_commands(project, wanted, exact), " ".join(names)
     else:
         table = command_table()
         if names[0] not in table:
             fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]. Report the missing binding for project-update.")
-        commands, label = [table[names[0]]], names[0]
-    graphics = bool(project.get("graphics_tests")) if kind == "SUITE" else uses_graphics(project, names)
+        commands, label = [(table[names[0]], [])], names[0]
+    graphics = bool(project.get("graphics_tests")) if kind == "SUITE" else uses_graphics(project, names + wanted)
     code, outputs, cases, hung = 0, [], [], False
-    for command in commands:
-        run_code, output, log, found, stuck = run_once(command, project, plan, graphics)
+    for command, expected in commands:
+        required = kind != "COMMAND" or writes_report(command, project)
+        run_code, output, log, found, stuck = run_once(command, project, plan, graphics, required)
         code, hung = code or run_code, hung or stuck
         outputs.append(output)
+        if exact and found is not None and len(commands) > 1:
+            if any(state in ("passed", "failed") and case not in expected for case, state, _ in found):
+                found.append(("the run", "error", f"unexpected results for {expected}"))
         cases = None if found is None or cases is None else cases + found
-    output, command = "\n".join(outputs), " && ".join(commands)
-    wanted = names if kind == "TEST" else []
+    output = "\n".join(outputs)
+    command = " && ".join(cmd if isinstance(cmd, str) else subprocess.list2cmdline(cmd) for cmd, _ in commands)
     extra = []
     if must_fail:
         if hung:
             counts, text = False, "no failing run: the run hung"
         else:
-            report = kind == "COMMAND" and writes_report(command, project)
-            counts, text = fails_as_expected(cases, None if report else names[0], contains, code if kind == "COMMAND" and not report else None)
+            report = kind == "COMMAND" and cases is not None
+            counts, text = fails_as_expected(cases, wanted[0] if wanted else None, contains, code if kind == "COMMAND" and not report else None, exact)
         extra = ["expect: fail"] + ([] if counts else ["counts: no"]) + ([f"mutation: {mutation}"] if mutation else [])
         evidence_code = 1 if counts else 0
         code, text = (0 if counts else 1), f"{text}, full output: {log}"
     else:
-        code, text, block = summary(code, output, cases, wanted, log, project, plan, contains, hung)
+        code, text, block = summary(code, output, cases, wanted, log, project, plan, contains, hung, exact)
         evidence_code = code
         if kind == "SUITE":
             text += "\n" + count_line([text], plan)
         text += "\n" + end_lines(text, block)
     if step_id:
+        if any(" " in item for item in names):
+            extra.append(f"names: {json.dumps(names)}")
         append_evidence(plan, step_id, label, command, evidence_code, output, extra)
-    if step_id and wanted_on_demand and not must_fail:
+    if step_id and demand and wanted_on_demand and not must_fail:
         problems = Problems(plan)
-        text += "\n" + record_on_demand(problems, step_id, names[0], code == 0, head)
+        text += "\n" + record_on_demand(problems, step_id, wanted_on_demand[0], code == 0, head)
         problems.save()
         commit(f"On demand check recorded: {plan['id']} {step_id}", [problems.path], verify=False)
     return code, "\n".join([*skipped, text])
@@ -797,7 +896,7 @@ def changed_tests(base):
             folders = language.get("tests", [])
             extensions = language.get("extensions", [])
             if f".{extension}" in extensions and any(path.startswith(folder.rstrip("/") + "/") for folder in folders):
-                names.append(stem)
+                names.append(Path(path))
                 break
     return names
 
@@ -806,7 +905,8 @@ USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
     ' | <command name> or "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>]'
     ' | <name> --mutation <patch> [--step <step>] | --worktree <path> [<name or check line> ...] [--contains] [--fails]'
-    ' | --review [--worktree <path>] <test function or its path> [...] | --review [--worktree <path>] <command of review_commands> | [--review] [--worktree <path>] wait | --selftest'
+    ' | --review [--worktree <path>] <exact test name> [...] | --review [--worktree <path>] --encoded <percent-encoded test name>'
+    ' | --review [--worktree <path>] <command of review_commands> | [--review] [--worktree <path>] wait | --selftest'
 )
 
 # a call of a long tool waits this many seconds for its run, below the longest timeout of the shell tool of an agent
@@ -1000,6 +1100,61 @@ def unknown_names(names, words, contains=False):
     return [name for name in names if not name_parts(name) or not all(known(part) for part in name_parts(name))]
 
 
+def select_tests(project, names, contains, review, changed=()):
+    from tools import agent_guard
+
+    command = project.get("test_list")
+    if review and command:
+        allowed = [project["commands"][key] for key in project.get("review_commands", [])]
+        if command not in allowed and (not (ROOT / ".agents/source/agents/reviewer.md").is_file() or agent_guard.bash_refusal("reviewer", command)):
+            command = None
+    if command and not contains:
+        catalogue = existing_tests(project)
+        if catalogue is None:
+            fail("test_list failed, no test ran")
+        additional = []
+        for path in changed:
+            found = [full for full in catalogue if matches(full.partition(" ")[0], path.stem)]
+            if not found:
+                functions = DEFINITION.findall(read(ROOT / path))
+                found = [name for name in functions if name in catalogue or qualified_names(catalogue, name)]
+            if not found:
+                fail(f"test_list has no test for changed file {path}")
+            additional.extend(found)
+        selected = []
+        functions = None
+        for index, name in enumerate([*names, *additional]):
+            if not name.strip() or name.startswith("-") or name.endswith(("/", "\\")) or Path(name).is_absolute() or ".." in Path(name).parts:
+                fail(f"invalid test selector: {name!r}")
+            if not catalogue[name] and name not in project.get("feature_tests", {}):
+                if functions is None:
+                    functions = test_functions(project) or set()
+                if review_refusal("TEST", [name], [], functions):
+                    fail(f"unknown test name in test_list: {name!r}")
+                options = qualified_names(catalogue, name)
+                if len(options) != 1:
+                    fail(f"unknown or ambiguous test name in test_list: {name!r}")
+                name = options[0]
+            if index >= len(names) and name in selected:
+                continue
+            if catalogue[name] > 1 or name in selected:
+                fail(f"ambiguous test name in test_list: {name!r}")
+            if (ROOT / name).is_dir():
+                fail(f"test selector names a folder: {name!r}")
+            selected.append(name)
+        return selected, True
+    if changed:
+        names = list(dict.fromkeys([*names, *(path.stem for path in changed)]))
+    if review:
+        refusal = review_refusal("TEST", names, [], test_functions(project))
+        if refusal:
+            fail(refusal + "\n" + USAGE)
+    unknown = unknown_names(names, test_words(project), contains)
+    if unknown:
+        fail(f"no command and no test has the name {', '.join(name if name.strip() else repr(name) for name in unknown)}; this run built nothing\n" + USAGE)
+    return names, False
+
+
 def review_refusal(kind, names, args, functions, commands=()):
     """The refusal of a run of a reviewer: it runs only the whole name of a test function of `functions` or its
     qualified path, or one command of `commands`, never the suite, another command, an empty name or a folder word,
@@ -1013,7 +1168,7 @@ def review_refusal(kind, names, args, functions, commands=()):
         return None
     if kind != "TEST" or not names:
         return "a review run takes only named tests and one command of review_commands: the suite and another command run in the step or the plan close"
-    broad = [name for name in names if not name_parts(name) or functions is None or name_parts(name)[-1] not in functions]
+    broad = [name for name in names if not re.fullmatch(r"(?:\w+ (?=\w+[:./]))?\w+(?:[:./]+\w+)*", name) or not functions or name_parts(name)[-1] not in functions]
     if broad:
         shown = ", ".join(f'"{name}"' for name in broad)
         return f"a review run takes the name of a test function or its qualified path, not {shown}: an empty name, a folder or a crate runs nearly each test"
@@ -1178,7 +1333,7 @@ def summary_cases():
         path = Path(folder) / "junit.xml"
         write(path, report)
         cases = report_cases(path)
-    own, rerun = rerun, lambda case, project, plan: (RUNS - 1, ["two-again.log"])
+    own, rerun = rerun, lambda case, project, plan, exact: (RUNS - 1, ["two-again.log"])
     try:
         code, text, block = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
     finally:
@@ -1256,8 +1411,8 @@ def failure_cases():
     global rerun
     errors = []
     names = [f"crate sample::{word}" for word in ("one", "two", "three", "four", "five")]
-    cases = [(name, name.endswith(("two", "four")), f"panicked at {name.split('::')[-1]}" if name.endswith(("two", "four")) else "") for name in names]
-    own, rerun = rerun, lambda case, project, plan: (RUNS - 1, [f"{case.split('::')[-1]}-again.log"])
+    cases = [(name, "failed" if name.endswith(("two", "four")) else "passed", f"panicked at {name.split('::')[-1]}" if name.endswith(("two", "four")) else "") for name in names]
+    own, rerun = rerun, lambda case, project, plan, exact: (RUNS - 1, [f"{case.split('::')[-1]}-again.log"])
     try:
         code, text, block = summary(1, "", cases, [], "sample.log", {"test_run_limit": 1}, None)
     finally:
@@ -1303,8 +1458,8 @@ def must_fail_cases():
         ("a command that passes", fails_as_expected(None, "lint_selftest", False, 0)[0], False),
         ("a test without a report", fails_as_expected(None, "route_save", False)[0], False),
         ("a command whose build failed before its report", fails_as_expected(None, None, False)[0], False),
-        ("a command with a failed test in its report", fails_as_expected([("crate a::one", False, ""), ("crate a::two", True, "")], None, False)[0], True),
-        ("a command with a passing report", fails_as_expected([("crate a::one", False, "")], None, False)[0], False),
+        ("a command with a failed test in its report", fails_as_expected([("crate a::one", "passed", ""), ("crate a::two", "failed", "")], None, False)[0], True),
+        ("a command with a passing report", fails_as_expected([("crate a::one", "passed", "")], None, False)[0], False),
     ]
     runner = {"test_command": "python -m tools.cargo nextest run --workspace {names}", "test_report": "report.xml"}
     counts += [
@@ -1338,9 +1493,9 @@ def feature_cases():
     """A test of `feature_tests` runs with its own command, also alone after a failure, and the suite adds it."""
     project = {"test_suite": "runner all", "test_command": "runner {names}", "feature_tests": {"gauge": "runner --feature x gauge"}}
     cases = [
-        ("shared and own tests", test_commands(project, ["alpha", "gauge", "beta"]), ["runner alpha beta", "runner --feature x gauge"]),
-        ("an own test alone", test_commands(project, ["gauge"]), ["runner --feature x gauge"]),
-        ("one name per call", test_commands({**project, "test_command": "runner {name}"}, ["alpha", "gauge"]), ["runner alpha", "runner --feature x gauge"]),
+        ("shared and own tests", test_commands(project, ["alpha", "gauge", "beta"]), [("runner alpha beta", ["alpha", "beta"]), ("runner --feature x gauge", ["gauge"])]),
+        ("an own test alone", test_commands(project, ["gauge"]), [("runner --feature x gauge", ["gauge"])]),
+        ("one name per call", test_commands({**project, "test_command": "runner {name}"}, ["alpha", "gauge"]), [("runner alpha", ["alpha"]), ("runner --feature x gauge", ["gauge"])]),
         ("the suite", suite_commands(project), ["runner all", "runner --feature x gauge"]),
         ("the suite without the key", suite_commands({"test_suite": "runner all"}), ["runner all"]),
     ]
@@ -1356,7 +1511,7 @@ def demand_cases():
     kept, lines = demand_split(project, "COMMAND", ["perf_scene", "lint_selftest"])
     if kept != ["lint_selftest"] or lines != [skip_line("COMMAND", "perf_scene")] or '"COMMAND perf_scene passes" --step' not in lines[0]:
         errors.append(f"the split of a gate run: {kept} {lines}")
-    gated = [(kind, name) for kind in ("TEST", "COMMAND", "MANUAL") for name in ("gauge", "perf_scene", "probe") if is_on_demand(kind, name, project)]
+    gated = [(kind, name) for kind in ("TEST", "COMMAND", "MANUAL") for name in ("gauge", "perf_scene", "probe") if demand_target(kind, name, project)]
     if gated != [("TEST", "gauge"), ("TEST", "perf_scene"), ("COMMAND", "gauge"), ("COMMAND", "perf_scene")]:
         errors.append(f"the gates must ask a recorded pass of an on-demand TEST or COMMAND line: {gated}")
     home, worktree, other = ROOT.resolve() / "sample-home", ROOT.resolve() / "sample-home" / ".worktrees" / "M001-P001", ROOT.resolve() / "sample-other"
@@ -1492,7 +1647,9 @@ def slot_cases():
 
 
 def selftest():
-    errors, count = [], 0
+    from tools.test_runner_test import runner_cases
+
+    errors, count = runner_cases()
     for cases in (worktree_cases, name_cases, failure_cases, must_fail_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases, evidence_cases):
         found, number = cases()
         errors += found
@@ -1545,26 +1702,32 @@ def run(args):
     prefix = [*(["--review"] if review else []), *(["--worktree", worktree] if worktree is not None else [])]
     if rest == ["wait"]:
         return wait_run("test", folder=wait_folder("test", root), prefix=prefix)
-    if review:
-        kind, names = kind_and_names([arg for arg in rest if arg not in ("--fails", "--contains")])
-        refusal = review_refusal(kind, names, rest, test_functions(load_project(), root) if kind == "TEST" else None, load_project().get("review_commands", []))
-        if refusal:
-            fail(refusal + "\n" + USAGE)
     if not nested():
         return detach("test", [*(["--review"] if review else []), *args], root, prefix)
     if worktree is not None:
         return run_in_worktree(worktree, [*(["--review"] if review else []), *rest])
     if review:
         print(worktree_target(str(ROOT))[1], flush=True)
+        if any(arg in rest for arg in ("--step", "--mutation", "--contains")):
+            fail("a review run takes exact names without evidence or a patch\n" + USAGE)
     args = rest
     step_id = take_option(args, "--step")
     patch = take_option(args, "--mutation")
     must_fail = "--fails" in args or patch is not None
     contains = "--contains" in args
-    kind, names = kind_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
-    unknown = unknown_names(names, test_words(load_project()), contains) if kind == "TEST" else []
-    if unknown:
-        fail(f"no command and no test has the name {', '.join(name if name.strip() else repr(name) for name in unknown)}; this run built nothing\n" + USAGE)
+    if review and args[:1] == ["--encoded"]:
+        if len(args) != 2:
+            fail(USAGE)
+        try:
+            kind, names = "TEST", [unquote(args[1], errors="strict")]
+        except UnicodeDecodeError:
+            fail("invalid UTF-8 test name")
+    else:
+        kind, names = kind_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
+    if review and kind != "TEST":
+        refusal = review_refusal(kind, names, rest, None, load_project().get("review_commands", []))
+        if refusal:
+            fail(refusal + "\n" + USAGE)
     refusal = must_fail_refusal(kind, names, load_project()) if must_fail else None
     if refusal:
         fail(refusal + "\n" + USAGE)
@@ -1577,7 +1740,7 @@ def run(args):
     if patch:
         code, output = mutate(kind, names, patch, plan, step_id, contains)
     else:
-        code, output = execute(kind, names, plan, step_id, contains, must_fail, demand=True)
+        code, output = execute(kind, names, plan, step_id, contains, must_fail, demand=True, review=review)
     print(output)
     print(f"exit: {code}")
     return code

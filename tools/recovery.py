@@ -44,7 +44,7 @@ def evidence(plan, problems, step, dirty):
         return f'finish verification with python -m tools.test "{check}" --step {step_id}'
     if runs[-1]["code"]:
         return "inspect the failed verification and fix its cause"
-    if test.is_on_demand(kind, target) and not test.recorded_pass([problems], target)[0]:
+    if (check_name := test.demand_target(kind, target)) and not test.recorded_pass([problems], check_name)[0]:
         return "check the missing or stale on-demand pass"
     print("last matching run passed, check which changes it covers")
     return None

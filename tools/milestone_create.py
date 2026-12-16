@@ -1,4 +1,4 @@
-from tools import progress, project
+from tools import check_package, progress, project
 from tools._lib import (
     FEATURE_TYPES,
     MILESTONE_FILE,
@@ -87,6 +87,7 @@ def validate(milestone, all_milestones, draft=True):
         if draft and row["ID"] != f"B{number:02d}":
             errors.append(f"{name}: bug row {number} must have the id B{number:02d}")
         errors += [f"{name}: {error}" for error in progress.bug_errors(milestone, row, all_milestones)]
+    check_package.warn_manual(row["Acceptance"] for row in milestone["features"] + milestone["bugs"] if row.get("State") not in ("dropped", "migrated"))
     return errors
 
 

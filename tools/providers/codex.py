@@ -1,5 +1,9 @@
 import json
 
+from tools.providers import FINDING_COMMAND
+
+FINDING_RULE = ".codex/rules/setup-finding.rules"
+
 EVENTS = {"session_start": "SessionStart", "pre_tool_use": "PreToolUse", "post_tool_use": "PostToolUse", "subagent_stop": "SubagentStop"}
 
 
@@ -53,6 +57,7 @@ def config(source):
 def generate(source, matcher):
     files = {f".codex/agents/{agent['name']}.toml": agent_file(agent) for agent in source["agents"]}
     files[".codex/config.toml"] = config(source)
+    files[FINDING_RULE] = f'prefix_rule(pattern={text(FINDING_COMMAND)}, decision="allow")\n'
     hooks = {}
     for hook in source["hooks"]:
         module, *arguments = hook["command"].split()[2:]

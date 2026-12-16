@@ -8,7 +8,7 @@ The rules are in `docs/DOCS_CONVENTIONS.md`, sections Bugs and Plan close.
 
 ## Procedure
 1. Read the bug ids from the field `bugs` of the active plan.
-2. For a bug with a manual check, run `python -m tools.plan_close check <bug>`. When it asks, ask the user and run it again with `--answer <yes|no>`. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds.
+2. For a bug with a manual check, run `python -m tools.plan_close check <bug>`. When it asks, follow Evaluation in `step-manual`. Ask the user and run the check again with `--answer <yes|no>`. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds.
 3. Run `python -m tools.plan_close verify-bug <bug>` for each bug.
 4. Report each bug that the tool did not verify, with the reason that the tool prints.
 

@@ -201,7 +201,7 @@ def agent_root(data, root_of=setup_root):
     return Path(roots.most_common(1)[0][0]) if roots else root_of(data.get("cwd") or ".")
 
 
-def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
+def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None, root=None):
     """The refusal of the stop of a setup agent: its worktree has an active run or an uncommitted change. An
     uncommitted change does not count for an agent of `temporary`, which writes only in the temporary folders. A stop
     that passes saves the final text of the agent as its report. A stop that a stop hook already held once passes, so
@@ -209,7 +209,7 @@ def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None):
     agent = data.get("agent_type")
     if agent not in names:
         return None
-    root = agent_root(data, root_of)
+    root = root or agent_root(data, root_of)
     if not data.get("stop_hook_active") and root is not None:
         temporary = temporary_agents() if temporary is None else temporary
         found = refusals(root, builds, dirty=agent not in temporary)
@@ -423,21 +423,31 @@ def marker(lines, provider):
         if not isinstance(message, dict) or message.get("role") != "user":
             continue
         content = message.get("content")
-        parts = [content] if isinstance(content, str) else [item.get("text") for item in content or [] if isinstance(item, dict) and item.get("type") in ("text", "input_text")]
+        if not isinstance(content, (str, list)):
+            continue
+        parts = [content] if isinstance(content, str) else [item.get("text") for item in content if isinstance(item, dict) and item.get("type") in ("text", "input_text")]
         for part in parts:
             if isinstance(part, str):
                 matches.update(MARKER.findall(part))
     return next(iter(matches)) if len(matches) == 1 else None
 
 
+def matching_request(database, invocation, provider, agent, tracked=True):
+    found = database.execute("SELECT metadata FROM requests WHERE id = ?", (invocation,)).fetchone()
+    if not found:
+        return None if tracked else {}
+    if found[0] is not None:
+        selected = json.loads(found[0])
+        if isinstance(selected, dict) and (selected.get("provider"), selected.get("agent")) == (provider, agent):
+            return selected
+    return None
+
+
 def save_run(logs, invocation, provider, agent, status, root, usage, tracked=True):
     plan, step, label, _ = run_place(root) if root is not None else ("", "", "", None)
     with request_store(logs) as database:
-        found = database.execute("SELECT metadata FROM requests WHERE id = ?", (invocation,)).fetchone()
-        if (found and found[0] is None) or (tracked and not found):
-            return False
-        selected = json.loads(found[0]) if found else {}
-        if found and (selected["provider"], selected["agent"]) != (provider, agent):
+        selected = matching_request(database, invocation, provider, agent, tracked)
+        if selected is None:
             return False
         row = {
             "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -493,32 +503,54 @@ def report_invocation(text, worker):
     return None
 
 
-def record_run(data, agent, provider="claude", logs=None):
+def stop_context(data, agent, provider, logs=None):
+    from tools.test import worktree_roots
+
     try:
+        lines = read(data.get("agent_transcript_path") or "").splitlines()
+    except (OSError, UnicodeError, TypeError):
+        lines = []
+    invocation = marker(lines, provider) or report_invocation(final_text(data), agent in ROLES.values())
+    if invocation:
         try:
-            lines = read(data.get("agent_transcript_path") or "").splitlines()
-        except (OSError, UnicodeError):
-            lines = []
-        worker = agent in ROLES.values()
-        invocation = marker(lines, provider) or report_invocation(final_text(data), worker)
+            with request_store(logs or milestone_logs()) as database:
+                selected = matching_request(database, invocation, provider, agent)
+            if selected and isinstance(selected.get("worktree"), str):
+                root = Path(selected["worktree"])
+                if root in worktree_roots() and (root / ".git").exists():
+                    return lines, invocation, root
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            pass
+    return lines, invocation, agent_root(data)
+
+
+def record_run(data, agent, provider="claude", logs=None, context=None):
+    try:
+        lines, invocation, root = context or stop_context(data, agent, provider, logs)
         tracked = bool(invocation)
         if not tracked:
             key = [provider, agent, data.get("session_id"), data.get("agent_id"), data.get("agent_transcript_path")]
             invocation = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:32] if any(key[3:]) else secrets.token_hex(16)
-        status = "stopped" if worker else "completed"
-        return save_run(logs or milestone_logs(), invocation, provider, agent, status, agent_root(data), run_usage(lines, provider), tracked=tracked)
+        status = "stopped" if agent in ROLES.values() else "completed"
+        return save_run(logs or milestone_logs(), invocation, provider, agent, status, root, run_usage(lines, provider), tracked=tracked)
     except Exception:
         return False
 
 
 def hook(refusal, provider="claude"):
     data = hook_input()
-    message = refusal(data, agents())
+    names = agents()
+    agent = data.get("agent_type")
+    if refusal is stop_refusal and agent in names:
+        context = stop_context(data, agent, provider)
+        message = refusal(data, names, root=context[2])
+        if not message:
+            record_run(data, agent, provider, context=context)
+    else:
+        message = refusal(data, names)
     if message:
         print(message, file=sys.stderr)
         return 2
-    if refusal is stop_refusal and data.get("agent_type") in agents():
-        record_run(data, data["agent_type"], provider)
     return 0
 
 

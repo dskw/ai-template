@@ -88,9 +88,15 @@ This restores the matching lock and provider files. Resolve any intervening chan
 
 ## Report a problem
 
-Run `setup-finding` to prepare a private draft. Review each public search and submission first.
-Keep names, local paths, private code, logs, credentials and transcripts out of [public issues](https://github.com/dskw/ai-template/issues).
-Use the GitHub CLI for authenticated operations. No GitHub runner or paid service is necessary.
+Run [setup-finding](../.agents/skills/setup-finding/SKILL.md) for a shared defect or improvement. Decide by cause before any public lookup.
+Keep policies in `docs/PROJECT_RULES.md` with user approval. Use `project-update` for local tools and bindings. Keep product work in the project.
+For a mixed case, report only the generic failure. Remove names, private paths, code, transcripts, logs and credentials.
+
+Use an authenticated GitHub CLI for [template issues](https://github.com/dskw/ai-template/issues).
+The reporting command checks the latest release and searches open and closed issues locally. No search terms leave the project.
+It reuses an issue, adds new evidence or creates one issue with category and provider labels. It reports missing labels for a maintainer.
+Record the verified number and link. Reporting needs no routine confirmation. Host restrictions still apply.
+If blocked, report the cause and retry pending drafts at the next reporting opportunity. Check for an earlier submission first.
 
 ```mermaid
 flowchart TD

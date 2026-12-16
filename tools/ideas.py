@@ -4,7 +4,7 @@ planned or dropped ideas."""
 import re
 from datetime import datetime
 
-from tools._lib import DOCS, commit, fail, git, main, read, read_table, require_main, words, write, write_table
+from tools._lib import DOCS, commit, extension_rows, fail, git, main, read, read_table, require_main, require_plan, words, write, write_table
 
 IDEAS = DOCS / "IDEAS.md"
 IDEAS_HEADER = ["ID", "Time", "Source", "Idea"]
@@ -38,8 +38,14 @@ def check_text(idea):
 
 
 def add(idea, source):
-    if source not in ("user", "agent"):
-        fail("the source must be 'user' or 'agent'")
+    if re.fullmatch(r"E[0-9]+", source):
+        extensions = extension_rows(require_plan()["dir"] / "extensions.md")
+        matches = [row for row in extensions if row["ID"] == source]
+        if len(matches) != 1:
+            fail(f"expected one extension {source} in the closing plan")
+        source = matches[0]["Source"]
+    elif source not in ("user", "agent"):
+        fail("the source must be 'user', 'agent' or an extension id")
     check_text(idea)
     text, table = rows()
     row = {
@@ -87,7 +93,7 @@ def run(args):
     elif len(args) >= 3 and args[0] == "remove":
         remove(args[1:-1], args[-1])
     else:
-        fail('usage: python -m tools.ideas add "<idea>" <user|agent> | edit <id> "<idea>" | remove <id> [<id> ...] "<reason>"')
+        fail('usage: python -m tools.ideas add "<idea>" <user|agent|extension-id> | edit <id> "<idea>" | remove <id> [<id> ...] "<reason>"')
 
 
 if __name__ == "__main__":

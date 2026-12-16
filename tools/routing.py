@@ -218,6 +218,7 @@ def request(selected, logs=None):
     try:
         with request_store(logs or milestone_logs()) as database:
             metadata = {key: selected[key] for key in ("provider", "profile", "binding_profile", "agent", "tier", "model", "effort")}
+            metadata["worktree"] = str(ROOT.resolve())
             database.execute("INSERT INTO requests VALUES (?, ?)", (invocation, json.dumps(metadata)))
     except (OSError, sqlite3.Error):
         result["telemetry"] = "unavailable"

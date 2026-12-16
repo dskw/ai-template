@@ -1,5 +1,5 @@
 {
-  "source_hash": "720ae499197b90cd01289dff3038e3bf39ec2b862a68c937cfeedc1b3f079253",
+  "source_hash": "43e1129aea0844a9ac242278b5e9fe179d1b6758076f4903333a8b679fbaa7b5",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/researcher.md",
@@ -59,14 +59,16 @@
     ".codex/agents/setup-explorer.toml",
     ".codex/config.toml",
     ".codex/hooks.json",
+    ".codex/rules/setup-finding.rules",
     ".mcp.json",
     ".pi/extensions/setup-hooks.ts",
     "CLAUDE.md"
   ],
   "settings": {
+    ".codex/rules/setup-finding.rules": "c83b18f53908b4a298878d76bb46aac40d1e732d14bcf6a850ab7b2598fc79db",
     ".codex/config.toml": "98f50893922e266159ec5bcb372629741d23d58dcc305c18e8c0b0338492ffe1",
     ".mcp.json": "d8e397af03b5b032f21d0aa967086f0c78b33c87b76f2e9898ae0a144df7de02",
     ".agents/mcp_config.json": "d8e397af03b5b032f21d0aa967086f0c78b33c87b76f2e9898ae0a144df7de02",
-    ".claude/settings.json": "17a9d322b61f4c2f6a8c3360863f3c55d0cb15c3e9e16797196afd6b849a6ec7"
+    ".claude/settings.json": "c10c8dd100cb77f8a1bcd53fcb1dc72e0afd0cb7b7b16682b9bbcbc3feacec17"
   }
 }

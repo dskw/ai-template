@@ -60,6 +60,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Claude Code: question tool | `AskUserQuestion`, one to four questions, two to four options, multiple select. |
 | Claude Code: ask rule | `permissions.ask` in `.claude/settings.json` with `Bash(* --answer *)`, one rule for the variable of a tool commit and three rules for an import of the tools. It asks in each permission mode and for a command inside a compound command. |
 | Claude Code: prompt for `cd` with `git` | Not verified. A built-in check is the likely cause: it asks in each permission mode for one command line with `cd` and `git`. An agent in a worktree runs `git -C <worktree>`. |
+| Setup findings | Claude Code allows `python -m tools.setup_finding report` in project settings. Codex uses the same prefix in `.codex/rules/setup-finding.rules` for trusted projects. The wrapper limits requests to template releases, issues and comments on github.com. No general GitHub permission applies. Host restrictions still apply. |
 | Codex: ask rule | Not generated. The rule D1503 is the only protection there. |
 | Codex: agent sandbox | An agent file cannot set `sandbox_mode`. An agent inherits the sandbox of the session. |
 | Codex: hooks | `[features] hooks`, on by default. The trust of the project and `/hooks` are necessary. |
@@ -130,7 +131,7 @@ Only send selected evidence to excerpt workers. Keep the index in the current se
 1. Identify the current provider from the session. Use `claude`, `codex`, `antigravity` or `pi` throughout. Never infer it from installed programs.
 2. Run `python -m tools.routing capabilities --provider NAME --free-slots N`. Check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` if the client lacks native agents.
 3. Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum. Keep it for routine work. Use the task options below to select a higher minimum when needed.
-4. Before each full agent launch use `request` in place of `show` with the same options. Resolve any `blocked` condition first. The batch tool handles excerpt requests.
+4. Before each full agent launch run `request` in the assigned worktree with the same options as `show`. The stop hook uses that worktree for the matching provider, role and invocation. Resolve any `blocked` condition first. The batch tool handles excerpt requests.
 5. Put the returned `marker` alone on a line of the task. This invocation id links the request to its result. Follow D2500 for everything else. When a transcript is unavailable, ask the full agent to repeat the marker on its own final line. Keep it out of repository records.
 6. Apply the route through the current provider. Never send a task to a different provider. If a binding cannot run, report it and retain the current session.
 7. For Antigravity, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. The batch tool handles these entries for workers.

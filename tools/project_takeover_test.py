@@ -8,6 +8,7 @@ from tools.progress import progress_text
 from tools.recovery_test import BINDINGS
 from tools.setup_archive import LOCK, MANIFEST, manifest, owner
 from tools.setup_update import generated
+from tools.setup_finding_test import check_permissions
 from tools.setup_update_test import package
 
 
@@ -141,6 +142,7 @@ def selftest():
             fail("takeover mixed wiki seeds or missed the local skill")
         if "Bash(example)" not in read(root / ".claude/settings.json") or (root / ".claude/stale.json").exists():
             fail("takeover mixed provider outputs from different generators")
+        check_permissions(root)
         write(root / "domain_check.py", command("git", "show", "template-takeover:workflow.py") + "\n")
         write(root / "docs/design/PROJECT.md", "# Atlas\n\nUse the route format in contract.md.\n")
         write(root / "AGENTS.md", "# Instructions\n\n## Project\nAtlas maps routes.\n")
@@ -161,12 +163,35 @@ def selftest():
         upgrade = root.parent / "upgrade.zip"
         package(upgrade, "1.0.1", {**files, "tools/new.py": ""})
         command(*tool, "tools.setup_update", "apply", "--base", archive, "--zip", upgrade)
+        check_permissions(root)
         run("preview", error="installed setup")
         command(*tool, "tools.milestone_create", "draft", "route")
         draft = root / "docs/milestones/M001-route.md"
         write(draft, read(draft).replace("## Goal\n", "## Goal\nVerify routes on a device.\n").replace("\n## Bugs", "| F01 | Verify routes | update | MANUAL device | | open |\n\n## Bugs"))
-        command(*tool, "tools.milestone_create", "commit", "M001")
+        message = command(*tool, "tools.milestone_create", "commit", "M001")
+        if not all(item in message for item in ("[check_package]", "[start_script]", "project-update")):
+            fail(f"missing manual package guidance: {message}")
         command(*tool, "tools.milestone_create", "open", "M001")
+        command(*tool, "tools.plan_create", "start", "feature", "route")
+        plan = root / "docs/plans/M001-P001-route/plan.md"
+        text = read(plan).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard |\n\n## Fix")
+        write(plan, text + "- COMMAND domain passes\n")
+        command(*tool, "tools.plan_create", "commit", error="[check_package]")
+        bindings = root / "tools/project.toml"
+        write(bindings, read(bindings) + """
+[start_script]
+windows = "bat"
+linux = "sh"
+macos = "sh"
+[check_package]
+build = "domain"
+agent_port = 47800
+settle_seconds = 1
+files = { device = "src/route.sample" }
+programs = { device = "device" }
+""")
+        command(*tool, "tools.project", "update", "tools/project.toml")
+        command(*tool, "tools.plan_create", "commit")
         if "M001" not in command(*tool, "tools.progress", "status") or command("git", "rev-parse", "template-takeover") != baseline:
             fail("unexpected history after an upgrade and milestone")
         for name, value in preserved.items():

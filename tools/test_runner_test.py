@@ -1,0 +1,181 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import quote
+
+from tools import agent_guard
+from tools._lib import MILESTONES, ROOT, read, write
+
+
+CHECKER = '''import json, sys
+from pathlib import Path
+from xml.etree import ElementTree as xml
+
+if sys.argv[1:] == ["--list"]:
+    print(Path("rules.txt").read_text(encoding="utf-8"))
+    sys.exit()
+names = sys.argv[1:]
+Path("selected").write_text(json.dumps(names), encoding="utf-8")
+mode = Path("mode").read_text(encoding="utf-8")
+if mode == "graphics":
+    from tools.test import load_project, slot_holders
+    if not slot_holders(load_project()):
+        sys.exit("no graphics slot")
+if mode in ("silent", "exit") or mode == "partial" and names == ["chapter_heading"]:
+    sys.exit(7 if mode == "exit" else 0)
+report = xml.Element("testsuites")
+suite = xml.SubElement(report, "testsuite")
+for name in names:
+    if mode == "missing":
+        continue
+    case = xml.SubElement(suite, "testcase", name=name)
+    if mode in ("skipped", "failure", "error"):
+        xml.SubElement(case, mode)
+    if mode == "mixed":
+        xml.SubElement(case, "failure")
+    if mode == "incomplete":
+        case.set("status", "running")
+if mode == "worker":
+    for i in range(31):
+        xml.SubElement(xml.SubElement(suite, "testcase", name=str(i)), "skipped")
+    xml.SubElement(xml.SubElement(suite, "testcase", name="worker"), "error", message="worker stopped")
+if mode in ("setup", "mixed"):
+    xml.SubElement(suite, "error", message="missing data")
+if mode == "aggregate":
+    report.set("errors", "1")
+if mode == "extra":
+    xml.SubElement(suite, "testcase", name="chapter_heading_large")
+xml.ElementTree(report).write("report.xml")
+sys.exit(1 if mode in ("worker", "failure", "error", "exit-with-report") else 0)
+'''
+
+
+GATE = '''import sys
+from pathlib import Path
+from tools import test
+from tools._lib import Problems, git
+
+project = test.load_project()
+title = project["on_demand"][0]
+sample = Problems({"dir": Path("plan"), "archived": True})
+head = git("rev-parse", "--short=12", "HEAD")
+sample.records.append(sample.parse(f"- on demand passed S01 {title} {head} 2026-12-02", 1))
+assert test.earlier_pass([sample], title, test.ON_DEMAND_RECORDS)[0]
+assert not test.earlier_pass([sample], title.split()[-1], test.ON_DEMAND_RECORDS)[0]
+assert test.demand_target("TEST", "test_perf") == "tests.test_file test_perf"
+code, text = test.execute("TEST", ["test_save"], changed=test.changed_tests("HEAD"))
+print(text)
+sys.exit(code)
+'''
+
+
+def runner_cases():
+    errors, count = [], 0
+    folder = MILESTONES / "tmp"
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        root = Path(temp)
+        tree = root / ".worktrees/M001-P001"
+        for name in ("__init__.py", "_lib.py", "test.py", "agent_guard.py"):
+            write(root / "tools" / name, read(ROOT / "tools" / name))
+        write(root / ".agents/source/agents/reviewer.md", read(ROOT / ".agents/source/agents/reviewer.md"))
+        write(root / "check.py", CHECKER)
+        write(root / "tests/test_file.py", "def test_save(): pass\nchapter_heading = True\n")
+        runner = f'"{Path(sys.executable).as_posix()}" check.py'
+        bindings = f"""test_suite = '{runner} suite'
+test_command = '{runner} {{names}}'
+test_run_limit = 10
+test_report = "report.xml"
+review_commands = ["lint", "list"]
+[commands]
+lint = "git --version"
+list = '{runner} --list'
+[[language]]
+tests = ["tests"]
+extensions = [".py"]
+"""
+        write(root / "tools/project.toml", bindings)
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "test"], ["worktree", "add", "-q", "--detach", str(tree)]):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@t", "-c", "core.hooksPath=.no-hooks",
+                            "-c", "commit.gpgsign=false", *args], cwd=root, check=True)
+        title = 'Chapter  1, title: [a+b] (x) "quoted" & $5'
+        rule = "chapter_heading"
+        write(tree / "rules.txt", f"{rule}\n{rule}_large\n{title}\nrepeat\nrepeat\ntests\nunit file::test_save\n")
+        catalogue = f"test_list = '{runner} --list'\n"
+        write(tree / "tools/project.toml", catalogue + bindings)
+
+        def check(mode, *args, cwd=tree, code=0, selected=None, output="", module="tools.test"):
+            nonlocal count
+            count += 1
+            marker = cwd / "selected"
+            marker.unlink(missing_ok=True)
+            write(cwd / "mode", mode)
+            result = subprocess.run([sys.executable, "-B", "-m", module, *args], cwd=root if "--worktree" in args else cwd, capture_output=True,
+                                    env={**os.environ, "CI": "1"}, encoding="utf-8")
+            text = result.stdout + result.stderr
+            ran = json.loads(read(marker)) if marker.exists() else None
+            if result.returncode != code or output not in text or ran != selected:
+                errors.append(f"{mode} {args}: selected {ran}, exit {result.returncode}: {text}")
+
+        chosen = ("--worktree", str(tree))
+        for review in ((), ("--review",)):
+            check("clean", *review, *chosen, rule, selected=[rule], output="passed 1")
+            check("clean", *review, *chosen, "test_save", selected=["unit file::test_save"], output="passed 1")
+            check("clean", *review, *chosen, f"TEST {title} passes", selected=[title], output="passed 1")
+            for name in ("repeat", "tests", "chapter*", "chapter", "unknown"):
+                check("clean", *review, *chosen, name, code=1)
+        check("clean", "--review", *chosen, code=1)
+        check("clean", "--review", *chosen, "lint")
+        check("clean", "--review", *chosen, "list")
+        encoded = quote(title, safe="")
+        command = f"python -m tools.test --review --encoded {encoded}"
+        if agent_guard.bash_refusal("reviewer", command) or not agent_guard.bash_refusal("reviewer", command + " && git status"):
+            errors.append("the reviewer must be able to pass the encoded title alone")
+        check("clean", "--review", *chosen, "--encoded", encoded, selected=[title])
+        check("clean", "--review", *chosen, "--encoded", "lint", code=1)
+        check("clean", "--review", "test_save", cwd=root, selected=["test_save"])
+        check("clean", "--review", "tests test_save", cwd=root, code=1)
+        check("worker", "--review", "test_save", cwd=root, selected=["test_save"], code=1, output="skipped 31")
+        check("error", "--fails", "test_save", cwd=root, selected=["test_save"], code=1)
+        write(root / "tools/project.toml", catalogue + bindings.replace('["lint", "list"]', '["lint"]'))
+        write(root / "rules.txt", f"{rule}\n")
+        check("clean", "--review", rule, cwd=root, code=1)
+        check("clean", "MANUAL sample", cwd=root, code=1, output="MANUAL")
+        for mode in ("worker", "setup", "aggregate", "exit-with-report"):
+            check(mode, rule, code=1, selected=[rule], output="passed 1")
+        for mode in ("missing", "skipped", "incomplete", "extra"):
+            check(mode, rule, code=1, selected=[rule])
+        write(tree / "report.xml", f'<testsuite><testcase name="{rule}"/></testsuite>')
+        check("silent", rule, code=1, selected=[rule])
+        for mode in ("worker", "setup", "aggregate", "error", "mixed"):
+            check(mode, "--fails", rule, code=1, selected=[rule], output="no failing run")
+        check("failure", "--fails", rule, selected=[rule], output="failed as it must")
+        write(tree / "tools/project.toml", catalogue + bindings.replace("{names}", "{name}"))
+        check("partial", rule, title, code=1, selected=[title], output="missing report")
+        check("failure", title, code=1, selected=[title], output="fails each time")
+        write(tree / "tools/project.toml", catalogue + bindings.replace('test_report = "report.xml"', ""))
+        check("exit", rule, code=7, selected=[rule])
+        check("silent", rule, selected=[rule])
+        if os.name == "nt":
+            write(tree / "bin/check.py", CHECKER)
+            write(tree / "tools/project.toml", catalogue + bindings.replace("check.py", r"bin\check.py"))
+            check("clean", rule, selected=[rule])
+        write(tree / "tests/test_file.py", "def test_save(): pass\ndef test_load(): pass\ndef test_perf(): pass\n")
+        write(tree / "rules.txt", "tests.test_file test_save\ntests.test_file test_load\ntests.test_file test_perf\ntests.test_file_extra test_one\n")
+        limits = f"on_demand = ['{title}', 'tests.test_file test_perf']\ngraphics_tests = ['tests.test_file test_save']\n"
+        write(tree / "tools/project.toml", limits + catalogue + bindings)
+        write(tree / "gate.py", GATE)
+        check("clean", "test_perf", "test_save", code=1, output="runs alone")
+        check("graphics", "--review", *chosen, "test_save", selected=["tests.test_file test_save"])
+        check("clean", module="gate", selected=["tests.test_file test_save", "tests.test_file test_load"], output="skipped the on-demand check")
+    return errors, count
+
+
+if __name__ == "__main__":
+    failures, total = runner_cases()
+    if failures:
+        sys.exit("\n".join(failures))
+    print(f"runner selftest passed: {total} checks")

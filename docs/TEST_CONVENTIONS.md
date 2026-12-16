@@ -14,6 +14,7 @@ Each rule has an id. A review problem names the id.
 | T007 | The name of a test is the name in its check: `TEST <name> passes`. |
 | T008 | A test checks a property of the behavior. It never asserts that a value equals its own setting, also not with the setting read from the program or a data file. |
 | T009 | A step that replaces a mechanism audits the tests of that mechanism against the new design. A step of the same plan rewrites each check that passes with the new path broken. |
+| T010 | Before keeping a check, identify what would break without it. Try a second valid implementation. If the check rejects it, test the shared outcome on representative inputs at the least precision that catches the failure. Group variants of one cause under the same property. Examples include input delivery across frame schedules and membership without duplicates across valid orders. Keep exact checks for exact requirements such as inclusive expiry or specified rounding. A precise reproduction can stay temporary. Keep required regression coverage and the approvals of C013. Never widen a tolerance to pass. |
 
 ## Fakes
 | ID | Rule |
@@ -37,17 +38,18 @@ Each rule has an id. A review problem names the id.
 | ID | Rule |
 |---|---|
 | T300 | Run tests with `python -m tools.test <name> [<name> ...]`, in one call for all names. Run a check line of the plan as it stands, for example `python -m tools.test "COMMAND <name> passes"`. Run the suite with `python -m tools.test`. A bare name of a command of `tools/project.toml` runs that command. A name that is neither a command nor a test fails before any build. |
-| T301 | A test name matches one whole part of the name of a test. `--contains` runs each test whose name contains it. The output names each test that ran. |
+| T301 | Select one unique identifier from `test_list` in the target worktree. Quote names with spaces or punctuation. A function name can select a unique qualified entry. Without a catalogue, a name matches one whole part of a test name. Only `--contains` requests a substring. The output names each completed test. |
 | T302 | The tool runs a failed test three more times alone. `fails each time` names a steady defect, `fails in n of 4 runs` a test without a fixed result. Both fail the gate. A run with more than five failed tests runs none again, because so many failures share a cause. Never run a failed test again by hand to make a gate pass. |
 | T303 | Run the test of a step with `--step <step>`. The tool writes the evidence file and makes no commit. The step tool commits the evidence with the review start and with the step close. |
-| T304 | In a fix step, run the regression test or the acceptance command with `--step` and `--fails` before the fix, then with `--step` after the fix. A test run with `--fails` counts only when the build passes and the test fails. A command counts by its exit code, a command that runs the test runner by a failed test of its report. |
+| T304 | In a fix step, run the regression test or the acceptance command with `--step` and `--fails` before the fix, then with `--step` after the fix. A test needs an assertion failure of the selected test in a fresh report without runner errors. A runner command needs an assertion failure in that report. Other commands count by exit code. |
 | T305 | A step runs its verification and the tests whose files it changes or adds. Nothing else. |
 | T306 | A plan close runs the whole suite and the `COMMAND` checks of its `Verification` section once in the worktree before the plan review. The plan merge runs them again on the merged tree. The milestone close runs the whole suite too. Each gate skips an on-demand check of `on_demand` in `tools/project.toml` and accepts its recorded pass instead. |
 | T308 | A test takes no fixed resource of the machine, for example a fixed port or a fixed file outside its own folder. It passes while other tests run. |
 | T309 | The configuration of the test runner ends a test after the per-test timeout. `python -m tools.test` ends a run after `test_run_limit` seconds and reports the hang. |
 | T310 | A failure of the whole suite at the milestone close is a bug. Run `bug-report` for it and fix it in a fix plan before the close. |
 | T311 | A call of `python -m tools.test` waits max nine minutes. Then it prints `still running` and the run goes on. Call `python -m tools.test wait` in the foreground until it prints the result. A run for another worktree takes `--worktree <path>` before `wait`. The last lines of each run are the line `summary:` and the failed tests. |
-| T312 | A reviewer reruns only named tests and the commands of `review_commands` with `--review`. Each name is a test function of the test files or its qualified path. The tool refuses the suite, another command, an empty name and a folder word with that flag. |
+| T312 | With `--review`, use only exact catalogue names, test functions, qualified function paths or commands of `review_commands`. For shell punctuation, percent-encode the test name as UTF-8, for example `--review --encoded A%26B` for `A&B`. Discovery needs reviewer permission under D2924. The tool refuses the suite, other commands, folders, patterns and ambiguous names. |
+| T313 | A nonzero exit or a runner error fails a run even when all selected tests pass. A missing, skipped or incomplete result cannot pass a selected test. Count only completed tests from the current run. |
 
 ## Test selection
 ```mermaid

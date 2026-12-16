@@ -2,10 +2,11 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import docs_lint, measurements, progress, review as reviews, security, test
+from tools import check_package, docs_lint, measurements, progress, review as reviews, security, test
 from tools.review import rounds
 from tools._lib import (
     AGENT_ANSWER,
+    CLOSED_ANSWER,
     asked,
     changed_since,
     plan_changes,
@@ -412,6 +413,8 @@ def insert_refactor(feature_id, text, verification, answer):
     text = step_text(text)
     if not parse_check(verification):
         fail(f"the verification must be {CHECK_FORM}")
+    if errors := check_package.manual_errors([verification]):
+        fail("\n".join(errors))
     if not ask(f"Insert the refactor step '{text}' for {feature_id} before the open steps: did the user approve it?", answer):
         fail("the user did not approve the refactor step")
     # a reverted step waits for its new attempt: it goes back to open, so the refactor step runs first
@@ -484,6 +487,10 @@ def set_dependencies(step_id, cell, answer=None):
     errors = dependency_errors(cell, step_id)
     if errors:
         fail("\n".join(errors))
+    validations = {item["ID"]: item["Validation"] for item in dependency_rows()}
+    checks = [validations[item] for item in cell.split() if item != "none" and parse_check(validations[item])]
+    if errors := check_package.manual_errors(checks):
+        fail("\n".join(errors))
     old = step["Dependencies"]
     removed = [item for item in old.split() if item != "none" and item not in cell.split()]
     if removed:
@@ -493,10 +500,8 @@ def set_dependencies(step_id, cell, answer=None):
         problems.save()
     step["Dependencies"] = cell
     plan["text"] = write_table(plan["text"], "Steps", STEP_HEADER, plan["steps"], plan["rel"])
-    validations = {item["ID"]: item["Validation"] for item in dependency_rows()}
-    for item in cell.split() if cell != "none" else []:
-        if parse_check(validations[item]):
-            plan["text"] = add_verification(plan["text"], validations[item])
+    for check in checks:
+        plan["text"] = add_verification(plan["text"], check)
     save_plan(plan)
     commit(f"Dependencies changed: {plan['id']} {step_id}", [plan["dir"]])
     print(f"step {step_id} names the dependencies {cell}")
@@ -530,6 +535,7 @@ def close(step_id, answer, by=None):
     if errors:
         fail("step gate:\n" + "\n".join(errors))
     kind, name = parse_check(step["Verification"])
+    target = test.demand_target(kind, name)
     if kind == "MANUAL":
         passed, source = manual_answer([problems], name, f"Manual check {name} of step {step_id}: did it pass?", answer)
         if not source or source["type"] != "manual passed" or source["ids"][0] != step_id:
@@ -539,8 +545,8 @@ def close(step_id, answer, by=None):
             reviews.save(problems, f"Manual check recorded: {plan['id']} {step_id}", step_commit_paths(plan, step_id, [problems.path]))
         if not passed:
             errors.append(f"the manual check {name} failed")
-    elif test.is_on_demand(kind, name):
-        error = demand_error(problems, step_id, kind, name)
+    elif target:
+        error = demand_error(problems, step_id, kind, target)
         if error:
             errors.append(error)
     elif kind == "COMMAND":
@@ -548,10 +554,10 @@ def close(step_id, answer, by=None):
         if code != 0:
             errors.append(f"the verification '{step['Verification']}' fails:\n{output}")
     # one call of the runner: the verification and each test file that the step changed or added
-    names = [name] if kind == "TEST" and not test.is_on_demand(kind, name) else []
-    names += [item for item in test.changed_tests(step_base(problems, step_id)) if item not in names]
-    if names:
-        code, output = test.execute("TEST", names, plan, step_id)
+    names = [name] if kind == "TEST" and not target else []
+    changed = test.changed_tests(step_base(problems, step_id))
+    if names or changed:
+        code, output = test.execute("TEST", names, plan, step_id, changed=changed)
         if code != 0:
             errors.append(f"the tests {' '.join(names)} fail:\n{output}")
     if not test.evidence_path(plan, step_id).is_file():
@@ -587,7 +593,7 @@ def discard_evidence(plan, step_id):
 
 
 def demand_error(problems, step_id, kind, name, project=None):
-    if not test.is_on_demand(kind, name, project):
+    if not (name := test.demand_target(kind, name, project)):
         return None
     passed, note = test.recorded_pass([problems], name)
     return None if passed else f'{note}: run python -m tools.test "{kind} {name} passes" --step {step_id} alone'
@@ -909,6 +915,8 @@ def replace_error(row, replace):
         return f"D909: the answer '{row['Answer']}' of {row['ID']} comes from a tool and stays. A fix step answers its own problems"
     if row["Answer"] and not replace:
         return f"D902: {row['ID']} has the answer '{row['Answer']}'. Check the problem id, or pass --replace to replace that answer"
+    if row["Answer"].startswith("closed immaterial ") and not row["Check"].startswith("re-raised "):
+        return f"D904: re-raise {row['ID']} with new impact evidence or an overlooked requirement before replacing its answer"
     return None
 
 
@@ -952,7 +960,9 @@ def answer_problem(problem_id, answer, replace=False, fixed_by=None):
     if answer.startswith(TOOL_ANSWERS):
         fail("D909: a tool writes the answers reverted, user and fix. A user answer needs the user key: run the unblock command")
     if not AGENT_ANSWER.match(answer):
-        fail("D902: the answer must be 'fixed <commit>', 'fixed <repository>:<commit>', 'closed <wrong|intentional|prevented> <reason>', 'bug <id>' or 'finding <id>'")
+        fail(f"D902: the answer must be 'fixed <commit>', 'fixed <repository>:<commit>', '{CLOSED_ANSWER}', 'bug <id>', 'finding #<number>' or 'project <rule|binding|feature> <detail>'")
+    if row["Severity"] == "Pre-existing" and in_worktree():
+        fail("D906: answer a Pre-existing problem in the main repository at plan close")
     error = pre_existing_error(row, answer)
     if error:
         fail(error)
@@ -967,19 +977,18 @@ def answer_problem(problem_id, answer, replace=False, fixed_by=None):
 
 
 def pre_existing_error(row, answer):
-    """A Pre-existing problem takes `finding <id>` when its location lies in a setup path, else `bug <id>`. Only such a
-    problem takes these answers."""
-    reported = answer.startswith(("bug ", "finding "))
+    reported = answer.startswith(("bug ", "finding ", "project "))
     if (row["Severity"] == "Pre-existing") != reported:
-        return "D906: a Pre-existing problem takes the answer 'bug <id>' or 'finding <id>', and only such a problem takes it"
-    if not reported:
-        return None
-    setup = bool(setup_changes([row.get("Location", "").split(":")[0]]))
-    if setup and answer.startswith("bug "):
-        return "D906: the location lies in a setup path: use setup-finding and answer 'finding <id>'"
-    if not setup and answer.startswith("finding "):
-        return "D906: the location lies outside the setup paths: report a bug and answer 'bug <id>'"
+        return "D906: only a Pre-existing problem needs a bug, a verified finding or a local project answer"
+    if answer.startswith("bug ") and not BUG_ID.fullmatch(answer[4:]):
+        return "D906: use a project bug id"
+    if answer.startswith("finding ") and not answer.startswith("finding #"):
+        return "D906: use setup-finding and answer with the verified GitHub issue number"
     return None
+
+
+def trigger_terms(trigger):
+    return re.findall(r"[a-z0-9]+|[<>=]+|!=|[+-](?=\d)", trigger.casefold())
 
 
 def checked_rows(problems, problem_ids, value):
@@ -989,11 +998,15 @@ def checked_rows(problems, problem_ids, value):
     if len(set(problem_ids)) != len(problem_ids):
         fail("D904: each problem id stands once")
     rows = [find_problem(problems, problem_id) for problem_id in problem_ids]
-    if value.startswith("carried "):
-        carrier = find_problem(problems, value.split()[1])
-        for row in rows:
-            if carrier["ID"] <= row["ID"] or carrier["Step"] != row["Step"]:
-                fail(f"D904: the carrier {carrier['ID']} must be a later row of the step of {row['ID']}")
+    carrier = find_problem(problems, value.split()[1]) if value.startswith("carried ") else None
+    for row in rows:
+        if carrier and (carrier["ID"] <= row["ID"] or carrier["Step"] != row["Step"]):
+            fail(f"D904: the carrier {carrier['ID']} must be a later row of the step of {row['ID']}")
+        if value != "confirmed" and row["Answer"].startswith("closed immaterial "):
+            trigger = carrier["Trigger"] if carrier else value.removeprefix("re-raised ")
+            terms = trigger_terms(trigger)
+            if not terms or terms == trigger_terms(row["Trigger"]):
+                fail(f"D904: {row['ID']} needs new impact evidence or an overlooked requirement in the trigger")
     return rows, value
 
 
@@ -1146,20 +1159,30 @@ def demand_cases():
 
 def check_many_cases():
     sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
-    sample.rows = [{"ID": f"N0{number}", "Step": "S01", "Check": ""} for number in range(1, 6)]
+    sample.rows = [{"ID": f"N0{number}", "Step": "S01", "Answer": "", "Check": ""} for number in range(1, 6)]
+    sample.rows[0].update(Answer="closed immaterial No deadline or lost input", Trigger="The frame ends one tick late")
+    sample.rows[1]["Trigger"] = "The frame ends ONE tick late!"
+    sample.rows[2]["Trigger"] = "Repeated delays lose the next input"
+    sample.rows[3].update(Answer="closed wrong No delay", Trigger="The frame ends one tick late")
+    sample.rows[4].update(Answer="closed immaterial The deadline is inclusive", Trigger="Deadline requires elapsed <= 10")
     rows, value = checked_rows(sample, ["N01", "N02", "N03", "N04"], "confirmed")
     errors = [] if [row["ID"] for row in rows] == ["N01", "N02", "N03", "N04"] and value == "confirmed" else [f"check-problem of four ids: {rows}"]
+    checked_rows(sample, ["N01"], "carried N03")
+    checked_rows(sample, ["N04"], "re-raised The frame ends one tick late")
+    checked_rows(sample, ["N05"], "re-raised Deadline requires elapsed < 10")
     for title, ids, check, wanted in (
         ("an id that does not exist", ["N01", "N09"], "confirmed", "N09"),
         ("an id twice", ["N01", "N01"], "confirmed", "once"),
-        ("a carrier before a checked row", ["N01", "N05"], "carried N04", "N04"),
+        ("a carrier before a checked row", ["N01", "N05"], "carried N03", "N03"),
+        ("punctuation alone", ["N01"], "re-raised The frame ends one tick late.", "D904"),
+        ("a reformatted trigger in a later row", ["N01"], "carried N02", "D904"),
     ):
         message = refused(checked_rows, sample, ids, check)
         if not message or wanted not in message:
             errors.append(f"check-problem with {title}: {message}")
     if any(row["Check"] for row in sample.rows):
         errors.append("check-problem wrote a cell before the validation of each id")
-    return errors, 5
+    return errors, 10
 
 
 def evidence_cases():
@@ -1336,18 +1359,23 @@ def fixed_cases():
     ]
     if [row["ID"] for row in open_rows(sample, "S01")] != ["N01"]:
         errors.append(f"the open problems of a research step: {open_rows(sample, 'S01')}")
-    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented> <reason>", "bug <id>", "finding <id>", "--fixed-by", "import-problems", "complete-review", "short-check", "diff <step|plan>")
+    forms = ("fixed <commit>", "fixed <repository>:<commit>", "closed <wrong|intentional|prevented|immaterial> <reason>", "bug <id>", "finding #<number>", "project <rule|binding|feature> <detail>", "--fixed-by", "import-problems", "complete-review", "short-check", "diff <step|plan>")
     errors += [f"the usage does not name {form}" for form in forms if form not in USAGE]
     setup_row = {"Severity": "Pre-existing", "Location": "tools/test.py:40"}
     product_row = {"Severity": "Pre-existing", "Location": "src/map/view.py:40"}
     cases = [
-        ("a historical finding of a setup path", setup_row, "finding A12", False),
+        ("a historical finding of a setup path", setup_row, "finding A12", True),
         ("an issue of a setup path", setup_row, "finding #12", False),
-        ("a draft finding of a setup path", setup_row, "finding draft-hook-run", False),
-        ("a bug of a setup path", setup_row, "bug B03", True),
+        ("a draft finding of a setup path", setup_row, "finding draft-hook-run", True),
+        ("a bug seen in a setup path", setup_row, "bug B03", False),
+        ("a local rule", setup_row, "project rule GPU budget", False),
+        ("a local tool", setup_row, "project binding Missing executable", False),
+        ("a local feature", product_row, "project feature Style guide", False),
+        ("a draft instead of a bug", product_row, "bug draft-test", True),
         ("a bug of a product file", product_row, "bug B03", False),
-        ("a finding of a product file", product_row, "finding A12", True),
-        ("a finding of an Important problem", {**setup_row, "Severity": "Important"}, "finding A12", True),
+        ("a shared failure seen in a product file", product_row, "finding #12", False),
+        ("a finding of an Important problem", {**setup_row, "Severity": "Important"}, "finding #12", True),
+        ("a project answer for a Nit", {**setup_row, "Severity": "Nit"}, "project rule Budget", True),
     ]
     for title, row, answer, refusal in cases:
         if not AGENT_ANSWER.match(answer) or (pre_existing_error(row, answer) is not None) != refusal:
@@ -1497,8 +1525,7 @@ USAGE = (
     " | complete-review <step|plan> <round> <revision> <review|security> <count>"
     " | short-check <step|plan>"
     " | diff <step|plan>"
-    "\nanswers: fixed <commit> | fixed <repository>:<commit> | closed <wrong|intentional|prevented> <reason> | bug <id> | finding <id>"
-    "\nfinding id: #<number> | draft-<id> | A<number> for a historical finding"
+    f"\nanswers: fixed <commit> | fixed <repository>:<commit> | {CLOSED_ANSWER} | bug <id> | finding #<number> | project <rule|binding|feature> <detail>"
 )
 
 

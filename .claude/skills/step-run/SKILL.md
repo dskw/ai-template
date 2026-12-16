@@ -39,7 +39,7 @@ Never run a failed test again by hand to make a gate pass. The test tool runs it
 An agent waits for its own build or test run in the foreground with the `wait` mode of the tool. Its stop hook refuses while a run is active. When an agent still stops with an active run, send it a message to call the `wait` mode of that tool until it prints the result. Read a saved report again in the folder `tmp/reports/` of the plan folder.
 
 ## Work outside the step
-The implementor implements no need that the step text does not cover. It adds a row with the next id to `extensions.md` of the plan, with `Decision` and `Detail` empty.
+Record each new need outside the step in `extensions.md` with the next id and its source under D803. Leave `Decision` and `Detail` empty.
 A worktree holds no write to a shared file of the milestone. A fact for the memory becomes a row of `extensions.md` with the prefix `Memory:`, a setup finding one with the prefix `Setup:`. The plan close saves them in the main repository.
 A report or a review can name a dependency row of `docs/ARCHITECTURE.md` whose trigger the step meets and that its `Dependencies` cell does not name. Run `python -m tools.step_close set-dependencies <step> "<ids>"` with each id that the step meets. It adds the validation of each row that is a check to the verification of the plan.
 

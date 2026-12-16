@@ -22,7 +22,7 @@ When the tool prints `deferred to plan review`, return to step 9 of `step-run` f
 9. Follow Record a verdict below for each report before any fixes. Use the same review revision for both scopes.
 10. In a later round, write the result of the reviewer for each problem of the round before. Write all confirmed problems with one command: `python -m tools.step_close check-problem <problem> [<problem> ...] confirmed`. Write each re-raised problem with its own command and its trigger: `check-problem <problem> "re-raised <trigger>"`. When the reviewer posts the trigger of a re-raised problem again as a new row, write `carried <id of the new row>` instead of `re-raised`.
 11. When round 3 posted an `Important` problem, run `python -m tools.step_close short-check <step>` after its fix. For `tier: none`, check the fixes yourself as in step 1. Otherwise follow Review agents for the fixed problems only. Confirm or re-raise each fix without new problems. Write the results with `check-problem` as in step 10.
-12. Leave the answer of a `Pre-existing` problem empty. The plan close reports it as a bug or a setup finding.
+12. Leave the answer of a `Pre-existing` problem empty. The main session classifies it by cause at plan close under D906.
 13. Report the count of problems to the caller.
 
 ## Review agents
@@ -33,7 +33,7 @@ For a security review, route a separate `reviewer` with `--task security` on the
 
 ## Record a verdict
 1. Process one report at a time. Use the step id or `plan` as the target.
-2. Check the report against the round, the review revision and the assigned scope. Take the count of new problems from the reviewer.
+2. Check the report against the round, the review revision and the assigned scope. Verify impact under Procedure in `docs/REVIEW.md` before import. Have the reviewer correct any unsupported block and count. For new needs outside the plan, commit the D803 rows in `extensions.md` before import. After that commit, follow Resume a review to restart the same round under D1017.
 3. For a positive count, run `python -m tools.step_close import-problems <target> <round> <file>` on that report. The tool commits the rows and their evidence together. Correct any invalid cell in the file and retry the import.
 4. Run `python -m tools.step_close complete-review <target> <round> <revision> <scope> <count>`, also for `0` problems. Use `review` for the step, plan or research report. Use `security` for the separate security report. Use the printed review revision, which stays the same across problem imports.
 5. In later rounds, record the checks of earlier problems separately. A short check or a check of document fixes uses only `check-problem`.

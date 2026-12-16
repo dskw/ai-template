@@ -2,7 +2,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from tools import docs_lint, progress
+from tools import check_package, docs_lint, progress
 from tools._lib import (
     BUG_ID,
     DOCS_CHECK,
@@ -194,6 +194,9 @@ def validate(plan, milestone, running=False):
     checks = [line[2:] for line in (section(plan["text"], "Verification") or "").split("\n") if line.startswith("- ")]
     if not checks or not all(parse_check(check) for check in checks):
         errors.append(f"{name}: the Verification section must list one check per line")
+    checks.extend(step["Verification"] for step in all_steps(plan))
+    checks.extend(row["Acceptance"] for row in milestone[plan["field"]] if row["ID"] in plan["ids"])
+    errors += check_package.manual_errors(checks)
     return errors
 
 
@@ -273,8 +276,8 @@ def sample(texts, outputs, tier=""):
     milestone = {
         "id": "M999",
         "features": [
-            {"ID": "F97", "Type": "new", "State": "open"},
-            {"ID": "F98", "Type": "refactor", "State": "open"},
+            {"ID": "F97", "Type": "new", "State": "open", "Acceptance": "TEST tool_outputs passes"},
+            {"ID": "F98", "Type": "refactor", "State": "open", "Acceptance": "TEST tool_outputs passes"},
         ],
         "bugs": [],
     }
