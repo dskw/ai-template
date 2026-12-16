@@ -11,7 +11,8 @@ Use [Issues](https://github.com/dskw/ai-template/issues) for the decision histor
 Read only the issues in scope. Check closed issues and the latest release before accepting a duplicate.
 Use the repository name `dskw/ai-template` in each GitHub command.
 
-Use `gh issue edit` to apply labels to each selected issue without asking for approval.
+Skip public actions for review-only or local-only requests.
+Otherwise use `gh issue edit` to apply labels to each selected issue without asking for approval.
 Choose one category and the affected providers from the [issue form](../.github/ISSUE_TEMPLATE/setup-finding.yml).
 Omit provider labels for a provider-independent finding. Preserve unrelated labels.
 
@@ -22,9 +23,11 @@ Omit provider labels for a provider-independent finding. Preserve unrelated labe
 | Reject | Remove `accepted` and `deferred` if present. After approval, explain the reason and close as `not planned`. Link the original for duplicates. |
 
 Verify the labels with `gh issue view NUMBER --repo dskw/ai-template --json labels`.
-Ask for approval before any other public triage action. Use `gh issue close` for rejection.
+Require approval for any other public triage action. Use `gh issue close` for rejection.
 A GitHub milestone can group issues for one release.
-Use `setup-apply` for local changes. Keep fixes independent of the project that reported them.
+Use `setup-apply` to implement fixes and run `setup-release` in the same session.
+Approval to apply specific fixes includes their push and release unless the user limits the request.
+Keep fixes independent of the project that reported them.
 Include a reference such as `Refs #123` in the commit. Close accepted issues only after successful publication.
 Run `python -m tools.setup hooks` in each template clone before the first commit.
 The `commit-msg` hook adds the D2608 summary to the message. Search with `git log --grep="^Template growth" --format=full` or replace the pattern with a rule id.
@@ -67,7 +70,7 @@ Use the following procedure only for an earlier template installation without a 
 3. For publication, use `setup-release` on clean `main`. Run `python -m tools.setup_release check VERSION --out DIR`. Use a folder outside the checkout or `docs/milestones/tmp/releases`.
 4. Add `--issue NUMBER` once per verified fix. Use `--previous ZIP` for the previous release unless the output folder already holds it and its checksum.
 5. Check the fresh installation and upgrade results. Review Claude Code, Codex, Pi and Antigravity outputs, including hooks, models, skills and MCP configuration.
-6. Review the tag, source commit, notes, issue list and checksum with the user. Use the approval digest only with those inputs.
+6. Show the user the release preview. Ask for publication approval unless the user's `setup-apply` approval covers the entire preview. Use the approval digest only with those inputs.
 7. After approval, use `publish` with the same arguments and `--approve DIGEST`. The tool checks again, pushes the branch and tag, publishes the assets and closes the listed issues.
 8. Verify the release on GitHub. If publication stops, check the remote branch, tag, assets and issues before retrying the same release. Never force a push.
 
@@ -76,9 +79,11 @@ flowchart TD
     issues[GitHub issues] --> decision{Accepted?}
     decision -->|no| hold[Defer or close]
     decision -->|yes| local[Implement and verify locally]
-    local --> package[Check the release ZIP]
-    package --> ready{Checks pass and user approves?}
-    ready -->|no| stop[Keep changes local]
+    local --> publish{Local changes only?}
+    publish -->|yes| stop[Keep changes local]
+    publish -->|no| package[Check the release ZIP]
+    package --> ready{Checks pass and approval covers preview?}
+    ready -->|no| stop
     ready -->|yes| push[Push main and tag]
     push --> release[Publish ZIP and checksum]
     release --> close[Close fixed issues]
