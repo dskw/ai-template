@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from tools._lib import PROJECT_FILE, ROOT, fail, git, git_dir, git_ok, load_project, main, run as shell, tool, write
+from tools.providers import pi
 from tools.setup_archive import LOCK
 
 HOOK = "exec python -m tools.check --staged"
@@ -105,6 +106,7 @@ def run(args):
     step("Codex: verify the effective configuration under the signed-in OS user; a sandbox account can load separate state")
     step("Codex: inspect project settings in /status and trust the generated definitions in /hooks in that native session")
     step("Pi: start the portable launcher and check the trusted project extension")
+    step("Pi: the session needs the runtime extensions " + ", ".join(pi.REQUIRED_RUNTIME_EXTENSIONS))
     step("Antigravity: open this folder as the workspace, then check the hooks in /hooks")
     if not PROJECT_FILE.exists():
         step("done. Run the project-init skill")

@@ -32,9 +32,9 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 |---|---|---|---|---|
 | Instructions | `CLAUDE.md` with `@AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 | Skills | copy in `.claude/skills/` | `.agents/skills/` | `.agents/skills/` | `.agents/skills/` |
-| Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | No independent agents | `.agents/agents/*.md` |
+| Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` | Runtime `agent` tool reads `.agents/source/agents` | `.agents/agents/*.md` |
 | Hooks | `.claude/settings.json` | `.codex/hooks.json` | `.pi/extensions/setup-hooks.ts` | `.agents/hooks.json`, each command behind `antigravity_hook` |
-| MCP servers | `.mcp.json` | `.codex/config.toml` | None generated | `.agents/mcp_config.json` |
+| MCP servers | `.mcp.json` | `.codex/config.toml` | `.pi/mcp.json` | `.agents/mcp_config.json` |
 | Model of a tier | `model` of the agent and of the skill copy, and the model next to each tier of an agent start in the skill copy. `inherit` without a binding. `effort` of the agent when bound, and next to the model in the skill copy. A tier in a skill line takes the binding of the agent that the line names before it | Explicit model and effort at each fresh-context start. Agent files leave both unset. The printed effort uses its binding, else `low`, `medium`, `high` by tier | One local Strata model for the whole session | model class `flash` or `pro` when bound, else `inherit` |
 | Tool limits of an agent | `tools` list, project hook `agent_guard` with `agent_type` | Command and write guards with `agent_type`; other limits in the prompt | Command and write guards in the project extension | `tools` list, the rest stated in the prompt |
 
@@ -76,6 +76,11 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Codex: question tool | Use the question tool available in the session. Some sessions expose `request_user_input_async`. Ask in text when none exists. |
 | Codex: skill tier | The session looks up the tier of the source skill in `[models]`. |
 | Pi: approval | The project extension asks before guarded commands and refuses them when it cannot get confirmation. |
+| Pi: runtime extensions | The session needs the runtime extensions `agent`, `AskUserQuestion` and `web` beside the generated files. The generated files alone supply no question, web or sub agent tool. |
+| Pi: sub agent stop | The generated extension runs `python -m tools.agent_report stop --provider pi` on `agent_before_settle` for a child session that the runtime `agent` tool starts with `SETUP_AGENT_TYPE` and `SETUP_AGENT_ID`. |
+| Pi: settings | The generated `.pi/settings.json` enables grep, find, the runtime tools and image input. |
+| Pi: MCP | The generated `.pi/mcp.json` holds the servers of `.agents/mcp.yaml` with `${NAME}` environment variables. |
+| Pi: model guard | The generated extension pins the local Strata model only while `SETUP_PROFILE` is `local`. A project on another Pi model skips the guard. |
 | Antigravity: discovery | It reads `AGENTS.md` and `.agents/` of the workspace: `skills/<name>/SKILL.md`, `agents/<name>.md`, `hooks.json` and `mcp_config.json`. It scans each folder one level deep. |
 | Antigravity: model of an agent | The field `model` takes a class, `inherit`, `flash` or `pro`, never a model name. The provider resolves a class to its current model. The user picks the model of the session in the model selector. |
 | Antigravity: tools of an agent | The documentation names `read_file`, `edit_file`, `write_file`, `run_command`, `search_web`, `invoke_subagent` and `send_message`. It names no search tool, so `grep` and `glob` map to no tool. An unknown tool name can hang a sub agent. |
@@ -126,11 +131,11 @@ Run `python -m tools.local_status strata --provider pi` before local work. Wait 
 Keep GPU generation jobs idle during the session.
 
 Pi reads `AGENTS.md` and discovers `.agents/skills`. Check that Pi loads `.pi/extensions/setup-hooks.ts`.
-This extension supplies progress and memory at startup. It runs the command and file guards, write checks, read audit and timing hooks.
-If the extension fails to load, stop before any project change. Restart Pi after an update.
+This extension supplies progress and memory at startup. It runs the command and file guards, write checks, read audit and timing hooks, and the sub agent stop gate.
+The generated `.pi/mcp.json` and `.pi/settings.json` register the project MCP servers and the default tools.
+Pi needs the runtime extensions `agent`, `AskUserQuestion` and `web` beside these files. They supply the question tool, the web tool and the sub agent tool that reads `.agents/source/agents`.
+If an extension fails to load, stop before any project change. Restart Pi after an update.
 The checks apply to Pi tool events. They cannot isolate processes or control arbitrary terminal commands.
-Pi has no generated MCP settings, native subagents or stop hook. Work through excerpts in sequence.
-When a skill requires an independent agent, leave that gate open. Resume the work in a separate session that supports the role.
 
 ### Task context
 
@@ -176,7 +181,7 @@ Keep both variables out of shared configuration. Execution profiles control disp
 | local | Pi with its Strata profile. Use one local model sequentially. |
 
 Stay within the smaller of the available slots and the worker limit across concurrent batches.
-The limits are four workers for Claude Code, three for Codex or Antigravity and one inline task for Pi.
+The limits are four workers for Claude Code, three for Codex or Antigravity and one worker for Pi.
 Reduce concurrency for rate limits, shared builds or a busy host. Workers never start workers.
 
 | Client | Model selection |
@@ -184,7 +189,7 @@ Reduce concurrency for rate limits, shared builds or a busy host. Workers never 
 | Claude Code | Use native subagents. Bind light work to Haiku when available. Check the actual model against any session overrides. |
 | Codex | Start fresh agents with explicit model and effort when bound. Leave both unset for inheritance. |
 | Antigravity | Select the session planner and executor in the client. Where available, use Neon or Carbon for planning and Hydrogen for execution. Keep custom agent classes separate. |
-| Pi | Verify the Strata profile and process excerpts in the current session. |
+| Pi | Verify the Strata profile, the project extension and the runtime extensions. Run one local agent at a time. |
 
 Antigravity's custom agent schema accepts `inherit`, `flash` and `pro`. Do not equate these classes with any particular current model.
 Use the native planner when available. Do not duplicate its planning step through another agent.

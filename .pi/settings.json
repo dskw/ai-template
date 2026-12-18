@@ -1,0 +1,16 @@
+{
+  "defaultTools": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "agent",
+    "AskUserQuestion",
+    "web"
+  ],
+  "images": {
+    "blockImages": false
+  }
+}

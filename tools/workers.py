@@ -90,7 +90,6 @@ def snapshot(groups):
 
 
 def prepare(provider, profile, kind=None, task=None, groups=None, logs=None, *, project=None, jobs=None, slots=None, no_native=False):
-    no_native = no_native or (provider or os.environ.get("SETUP_PROVIDER")) == "pi"
     shared = (kind, task, groups)
     if (jobs is not None and any(value is not None for value in shared)) or (jobs is None and not all(shared)):
         fail("use repeated --job or supply --kind, --task and --path")
@@ -229,8 +228,6 @@ def merge(batch, files, logs=None, *, provider=None, project=None):
 
 
 def check_routes(jobs, provider, batch, project):
-    if provider == "pi" and batch.get("no_native") is not True:
-        fail("Pi requires an in-session batch.")
     targets = {}
     for key, job in jobs.items():
         binding = job["route"]
@@ -422,15 +419,17 @@ def selftest():
                 and [json.loads(line) for line in read(logs / RUN_LOG).splitlines()] == rows
             )
         with patch.dict(os.environ, sample_pi(logs)):
-            portable = prepare("pi", None, logs=logs, jobs=goals[:2], slots=0, project={})
+            portable = prepare("pi", None, logs=logs, jobs=goals[:2], slots=1, project={})
             current = next_wave(portable, "pi", 8, [], logs, project={})
             first_job, = current["jobs"]
             answer(first_job, files[0])
-            final = next_wave(current, "pi", 0, files[:1], logs, project={})
+            final = next_wave(current, "pi", 1, files[:1], logs, project={})
             second_job, = final["jobs"]
             answer(second_job, files[1])
             done = next_wave(final, "pi", 0, files[1:], logs, project={})
-            cases["Pi inline"] = (portable["no_native"] and portable["limit"] == 1 and done["status"] == "ok"
+            cases["Pi native"] = (portable["limit"] == 1 and "no_native" not in portable
+                                  and all(job["route"]["native"] and job["route"]["stop_hook"] for job in portable["jobs"])
+                                  and done["status"] == "ok"
                                   and [json.loads(line) for line in read(logs / RUN_LOG).splitlines()] == rows)
             cases["Pi mixed batch"] = rejected(next_wave, mixed, "pi", 1, [], logs, project={})
             sample_pi(logs, baseUrl="https://example.org")

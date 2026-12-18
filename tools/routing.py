@@ -125,11 +125,9 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
             pi_profile(environment)
         elif not blocked:
             blocked = "Start the portable Pi launcher with SETUP_PROVIDER=pi before requesting work."
-        if not blocked and not excerpt and agent != "worker":
-            blocked = "Pi has no independent agents. Stop before a required full agent."
     else:
         model, effort = model_request(table, provider, agent, tier)
-    native = not local and not no_native and free_slots != 0
+    native = not no_native and free_slots != 0
     limit = LIMITS[provider] if native and profile != "economy" else 1
     strategy = PROFILES[profile]
     if local and (tier != "light" or escalate):
@@ -170,16 +168,20 @@ def capabilities(selected, free_slots=None, no_native=False):
         "antigravity": ".agents/hooks.json",
         "pi": pi.EXTENSION,
     }[provider]
-    agents = ROOT / Path(hooks).parts[0] / "agents"
-    extension = ".toml" if provider == "codex" else ".md"
+    if provider == "pi":
+        folder = ROOT / ".agents" / "source" / "agents"
+        extension = ".md"
+    else:
+        folder = ROOT / Path(hooks).parts[0] / "agents"
+        extension = ".toml" if provider == "codex" else ".md"
     evidence = {
         "cli_on_path": bool(shutil.which(PROGRAMS[provider])),
         "hooks_file_present": (ROOT / hooks).is_file(),
-        "agent_files": [] if provider == "pi" else sorted(path.stem for path in agents.glob("*" + extension) if path.is_file()),
+        "agent_files": sorted(path.stem for path in folder.glob("*" + extension) if path.is_file()),
     }
     client = {
-        "native": False if no_native or provider == "pi" else None,
-        "free_slots": 0 if provider == "pi" else free_slots,
+        "native": False if no_native else None,
+        "free_slots": 1 if provider == "pi" else free_slots,
         "verify": [
             "Check the active client, including extensions without a CLI.",
             "Confirm available roles, model choices, effort, hooks, tool permissions and free slots.",
@@ -195,7 +197,7 @@ def capabilities(selected, free_slots=None, no_native=False):
     elif provider == "claude":
         client["verify"].append("Check model and effort overrides in the active session.")
     elif provider == "pi":
-        client["verify"] = ["Check the portable Pi launcher and trusted project extension. Process excerpts in this session only."]
+        client["verify"] = ["Check the portable Pi launcher, the trusted project extension and the runtime extensions agent, AskUserQuestion and web."]
         client["verify"].append("Run python -m tools.local_status strata first. Verify the loaded model. Stop if either check fails.")
     return {"policy": selected, "local_evidence": evidence, "client": client}
 
@@ -302,10 +304,9 @@ def selftest():
     }
     for name in PROVIDERS:
         evidence = capabilities(choose(name))["local_evidence"]
-        agents = evidence["agent_files"]
-        cases[name + " files"] = (not agents if name == "pi" else "reviewer" in agents) and evidence["hooks_file_present"]
+        cases[name + " files"] = "reviewer" in evidence["agent_files"] and evidence["hooks_file_present"]
     preview = capabilities(choose("pi", free_slots=4), 4)
-    cases["Pi offline"] = preview["client"]["native"] is False and preview["client"]["free_slots"] == 0 and preview["policy"].get("blocked")
+    cases["Pi offline"] = preview["client"]["native"] is None and preview["client"]["free_slots"] == 1 and preview["policy"].get("blocked")
     cases["Pi local only"] = all(rejected("pi", name) for name in PROFILES if name != "local")
     cases["Pi launcher"] = rejected(environment={"SETUP_PROVIDER": "pi"})
     project["models"]["pi"] = dict.fromkeys(MODEL_TIERS, "inherit")
@@ -325,11 +326,11 @@ def selftest():
         portable = sample_pi(folder)
         inline = choose(agent="setup-explorer", environment=portable, free_slots=8)
         cases["Pi local"] = (inline["model"] == pi.LOCAL_MODEL and inline["profile"] == "local" and inline["limit"] == 1
-                             and not inline["native"] and not inline["stop_hook"] and not inline.get("blocked"))
+                             and inline["native"] and inline["stop_hook"] and not inline.get("blocked"))
         difficult = choose(environment=portable, escalate=mixed, free_slots=8)
         cases["Pi escalation"] = (difficult["model"] == pi.LOCAL_MODEL and difficult["limit"] == 1
-                                  and "fresh context" in difficult["strategy"] and not difficult["native"])
-        cases["Pi no full agent"] = all(choose(environment=portable, task=task).get("blocked") for task in ("review", "implementation", "security"))
+                                  and "fresh context" in difficult["strategy"] and difficult["native"])
+        cases["Pi full agent"] = all(not choose(environment=portable, task=task).get("blocked") for task in ("review", "implementation", "security"))
         cases["Pi session"] = rejected("codex", environment=portable) and rejected("pi", "local", environment={**portable, "SETUP_PROFILE": "fast"})
         model = {"id": PI_MODEL, "contextWindow": 262144}
         cases["Pi overrides"] = all(rejected(environment=sample_pi(folder, **change)) for change in (

@@ -19,7 +19,7 @@ from pathlib import Path
 from tools._lib import PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 from tools.routing import INVOCATION, REPLY_KEYS, ROLES, request_store, unique
 
-USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex] | finish INVOCATION --provider antigravity --agent AGENT [--status STATUS] | selftest"
+USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex|pi] | finish INVOCATION --provider antigravity --agent AGENT [--status STATUS] | selftest"
 REPORTS = "reports"
 # the research files that the caller of a researcher commits
 RESEARCH = "docs/research/**"
@@ -839,7 +839,7 @@ def run(args):
             print("No matching open request or telemetry unavailable", file=sys.stderr)
         return 0
     provider = "claude"
-    if args[-2:] in (["--provider", "codex"], ["--provider", "claude"]):
+    if args[-2:] in (["--provider", "codex"], ["--provider", "claude"], ["--provider", "pi"]):
         args, provider = args[:-2], args[-1]
     if args == ["background"]:
         return hook(background_refusal, provider)

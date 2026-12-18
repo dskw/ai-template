@@ -15,7 +15,7 @@ from tools.providers import antigravity, claude, codex, pi
 
 SOURCE = ROOT / ".agents"
 MANIFEST = SOURCE / ".generated" / "manifest.json"
-SETTINGS = (codex.FINDING_RULE, ".codex/config.toml", ".mcp.json", ".agents/mcp_config.json", ".claude/settings.json")
+SETTINGS = (codex.FINDING_RULE, ".codex/config.toml", ".mcp.json", ".agents/mcp_config.json", ".claude/settings.json", pi.SETTINGS, pi.MCP)
 TIERS = ("light", "standard", "deep")
 TOOLS = ("read", "edit", "write", "bash", "grep", "glob", "web", "agent")
 EVENTS = ("session_start", "pre_tool_use", "post_tool_use", "subagent_stop")
@@ -23,10 +23,10 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODULES = {"claude": claude, "codex": codex, "antigravity": antigravity, "pi": pi}
 PROVIDERS = tuple(MODULES)
 # the providers that have the hook event of a sub agent stop
-SUBAGENT_STOP = ("claude", "codex")
+SUBAGENT_STOP = ("claude", "codex", "pi")
 # the generated files of a provider that reads the source folder itself
 SOURCE_OUTPUTS = (".agents/agents/", ".agents/hooks.json", ".agents/mcp_config.json")
-OUTPUT_ROOTS = (pi.EXTENSION, ".claude/", ".codex/", "CLAUDE.md", ".mcp.json", *SOURCE_OUTPUTS)
+OUTPUT_ROOTS = (pi.EXTENSION, pi.SETTINGS, pi.MCP, ".claude/", ".codex/", "CLAUDE.md", ".mcp.json", *SOURCE_OUTPUTS)
 
 
 def split(path):
@@ -260,7 +260,8 @@ def generate():
                 folder.rmdir()
     write(MANIFEST, json.dumps({"source_hash": source_hash(source["bound"]), "files": sorted(files), "settings": settings}, indent=2) + "\n")
     if source["mcp"]:
-        print("MCP: Pi has no generated support. Other registrations need trust and a functional call in the provider session.")
+        print("MCP: registrations need trust and a functional call in the provider session.")
+    print("Pi: needs the runtime extensions " + ", ".join(pi.REQUIRED_RUNTIME_EXTENSIONS) + " beside the generated files.")
     print(f"generated {len(files)} provider files")
     if hooks_before is not None and hooks_before != hooks_file.read_bytes():
         print("Codex: the hooks changed, approve them again in /hooks")
@@ -388,7 +389,7 @@ def selftest():
         stop_settings = json.loads(stop_files[".claude/settings.json"])["hooks"]
         expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
         expect("codex gets the hook of a sub agent stop", bool(json.loads(stop_files[".codex/hooks.json"])["hooks"].get("SubagentStop")))
-        expect("Pi and Antigravity leave the hook of a sub agent stop out", "agent_report" not in stop_files[pi.EXTENSION] + stop_files[".agents/hooks.json"])
+        expect("Pi gets the hook of a sub agent stop and Antigravity leaves it out", "agent_before_settle" in stop_files[pi.EXTENSION] and "tools.agent_report" in stop_files[pi.EXTENSION] and "agent_report" not in stop_files[".agents/hooks.json"])
     from tools.setup_finding_test import check_permissions
 
     check_permissions(ROOT)

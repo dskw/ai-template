@@ -25,7 +25,7 @@ mixed = [
 generated = [
     ".agents/.generated/", ".agents/agents/", ".agents/hooks.json",
     ".agents/mcp_config.json", ".claude/", ".codex/", ".pi/extensions/setup-hooks.ts",
-    "CLAUDE.md", ".mcp.json",
+    ".pi/settings.json", ".pi/mcp.json", "CLAUDE.md", ".mcp.json",
 ]
 
 template = [

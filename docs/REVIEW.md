@@ -180,6 +180,8 @@ The step gate counts only the changes of the plan itself: its commits of the ste
 | .claude/** |
 | .codex/** |
 | .pi/extensions/setup-hooks.ts |
+| .pi/settings.json |
+| .pi/mcp.json |
 | .mcp.json |
 | CLAUDE.md |
 
@@ -201,6 +203,8 @@ The reviewer skips these generated files.
 | .claude/** |
 | .codex/** |
 | .pi/extensions/setup-hooks.ts |
+| .pi/settings.json |
+| .pi/mcp.json |
 | .agents/.generated/** |
 | .agents/agents/** |
 | .agents/hooks.json |

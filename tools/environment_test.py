@@ -149,9 +149,9 @@ def selftest():
             fail("environment selftest: activated an unapproved server")
         write(root / ".agents/mcp.yaml", MCP)
         report = command(module="provider")
-        if "Pi has no" not in report or "catalog is left out" not in report or "trust" not in report or "verified" in report:
+        if "Pi: needs the runtime extensions" not in report or "catalog is left out" not in report or "trust" not in report or "verified" in report:
             fail("environment selftest: missing trust or support notice")
-        for path in ("tools/project.toml", ".agents/mcp.yaml", ".mcp.json", ".codex/config.toml", ".agents/mcp_config.json"):
+        for path in ("tools/project.toml", ".agents/mcp.yaml", ".mcp.json", ".codex/config.toml", ".agents/mcp_config.json", ".pi/mcp.json", ".pi/settings.json"):
             if any(value in read(root / path) for value in (env["FIXTURE_PRIVATE"], temp, sys.executable)):
                 fail("environment selftest: generated a local path or private value")
         settings = root / ".codex/config.toml"

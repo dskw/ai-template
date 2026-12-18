@@ -8,6 +8,12 @@ from tools.antigravity_hook import ASK, ASK_REASON
 
 LOCAL_MODEL = "strata/qwen4-35b-a3b-custom-qwen4-abliterated-iq3-xxs"
 EXTENSION = ".pi/extensions/setup-hooks.ts"
+SETTINGS = ".pi/settings.json"
+MCP = ".pi/mcp.json"
+# the Pi runtime extensions that a session needs beside the generated files; the setup names them when they are absent
+REQUIRED_RUNTIME_EXTENSIONS = ("agent", "AskUserQuestion", "web")
+# the tools that a project Pi session enables by default; the runtime supplies agent, AskUserQuestion and web
+DEFAULT_TOOLS = ("read", "bash", "edit", "write", "grep", "find", "agent", "AskUserQuestion", "web")
 
 PLUGIN = r"""import { execFileSync, spawnSync } from "node:child_process"
 import { homedir } from "node:os"
@@ -26,24 +32,32 @@ export default function setup(pi) {
   process.env.SETUP_PROVIDER = "pi"
   let root
   let startup
+  let stopState = "initial"
 
-  function run(phase, event, ctx) {
+  function payload(event, ctx) {
     const input = { ...event.input }
     if (typeof input.path === "string") {
       const path = input.path.replace(/^@/, "").replace(/^~(?=[/\\]|$)/, () => homedir())
       input.path = resolve(ctx.cwd, path)
     }
-    const payload = JSON.stringify({
+    const data = {
       cwd: ctx.cwd, session_id: ctx.sessionManager.getSessionId().replace(/[^a-zA-Z0-9_-]/g, "_"),
       tool_use_id: event.toolCallId, tool_name: event.toolName, tool_input: input,
-    })
+    }
+    if (process.env.SETUP_AGENT_TYPE) data.agent_type = process.env.SETUP_AGENT_TYPE
+    if (process.env.SETUP_AGENT_ID) data.agent_id = process.env.SETUP_AGENT_ID
+    return JSON.stringify(data)
+  }
+
+  function run(phase, event, ctx) {
+    const data = payload(event, ctx)
     const messages = []
     for (const hook of hooks) {
       if (hook.event !== phase || !new RegExp("^(?:" + hook.matcher + ")$").test(event.toolName ?? "")) continue
       if (event.isError && hook.matcher !== ".*") continue
       const [program, ...args] = hook.command.split(" ")
       const result = spawnSync(program, args, {
-        cwd: root, input: payload, encoding: "utf8", timeout: hook.timeout * 1000,
+        cwd: root, input: data, encoding: "utf8", timeout: hook.timeout * 1000,
         env: { ...process.env, PYTHONUTF8: "1" },
       })
       if (result.status !== 0) {
@@ -56,20 +70,36 @@ export default function setup(pi) {
     return messages.join("\n")
   }
 
+  function lastText(ctx) {
+    try {
+      const branch = ctx.sessionManager?.getBranch?.() ?? []
+      for (let i = branch.length - 1; i >= 0; i -= 1) {
+        const entry = branch[i]
+        if (!entry || entry.type !== "message" || !entry.message || entry.message.role !== "assistant") continue
+        const content = entry.message.content
+        if (typeof content === "string") { if (content.trim()) return content.trim(); continue }
+        if (!Array.isArray(content)) continue
+        const text = content.filter((part) => Boolean(part) && typeof part === "object" && part.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n").trim()
+        if (text) return text
+      }
+    } catch {}
+    return ""
+  }
+
   pi.on("session_start", (event, ctx) => {
     root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: ctx.cwd, encoding: "utf8" }).trim()
-    startup = run("session_start", event, ctx)
+    startup = process.env.SETUP_AGENT_TYPE ? "" : run("session_start", event, ctx)
   })
 
   pi.on("input", (_event, ctx) => {
-    if (!local(ctx.model)) {
+    if (process.env.SETUP_PROFILE === "local" && !local(ctx.model)) {
       ctx.ui.notify(refusal, "error")
       return { action: "handled" }
     }
   })
 
   pi.on("before_provider_request", (event, ctx) => {
-    if (!local(ctx.model) || event.payload?.model !== ctx.model.id) {
+    if (process.env.SETUP_PROFILE === "local" && (!local(ctx.model) || event.payload?.model !== ctx.model.id)) {
       ctx.abort()
       ctx.ui.notify(refusal, "error")
       return {}
@@ -85,7 +115,7 @@ export default function setup(pi) {
   })
 
   pi.on("tool_call", async (event, ctx) => {
-    if (!local(ctx.model)) return { block: true, reason: refusal }
+    if (process.env.SETUP_PROFILE === "local" && !local(ctx.model)) return { block: true, reason: refusal }
     if (!root) return { block: true, reason: "The setup needs a Git worktree." }
     const reason = run("pre_tool_use", event, ctx)
     if (reason) return { block: true, reason }
@@ -104,8 +134,53 @@ export default function setup(pi) {
   pi.on("tool_execution_end", (event, ctx) => {
     if (root && event.isError && event.durationMs === undefined) run("post_tool_use", event, ctx)
   })
+
+  pi.on("agent_before_settle", (event, ctx) => {
+    const agent = process.env.SETUP_AGENT_TYPE
+    if (!agent || stopState === "done" || event.aborted) return undefined
+    if (!root) return undefined
+    const data = {
+      cwd: ctx.cwd, session_id: ctx.sessionManager.getSessionId().replace(/[^a-zA-Z0-9_-]/g, "_"),
+      agent_type: agent, agent_id: process.env.SETUP_AGENT_ID ?? "",
+      agent_transcript_path: String(ctx.sessionManager?.getSessionFile?.() ?? ""),
+      last_assistant_message: lastText(ctx), stop_hook_active: stopState === "retry",
+    }
+    const result = spawnSync("python", ["-m", "tools.agent_report", "stop", "--provider", "pi"], {
+      cwd: root, input: JSON.stringify(data), encoding: "utf8", timeout: 60000,
+      env: { ...process.env, PYTHONUTF8: "1" },
+    })
+    if (stopState !== "retry" && result.status !== 0) {
+      const message = ((result.stderr ?? "") + (result.stdout ?? "")).trim() || "The agent task cannot end yet. Commit the changes and end with the report as the final text."
+      stopState = "retry"
+      return { entries: [...(event.entries ?? []), { type: "custom_message", customType: "setup-stop-hook", content: message, display: false }], continue: true }
+    }
+    stopState = "done"
+    return undefined
+  })
 }
 """
+
+
+def settings():
+    return json.dumps({"defaultTools": list(DEFAULT_TOOLS), "images": {"blockImages": False}}, indent=2) + "\n"
+
+
+def servers(source):
+    found = {}
+    for server in source.get("mcp", []):
+        env = server.get("env", [])
+        if "url" in server:
+            entry = {"url": server["url"]}
+            if env:
+                entry["headers"] = {"Authorization": f"Bearer ${{{env[0]}}}"}
+        else:
+            entry = {"command": server["command"], "args": server.get("args", [])}
+            if env:
+                entry["env"] = {name: f"${{{name}}}" for name in env}
+        if server.get("used_for"):
+            entry["description"] = server["used_for"]
+        found[server["name"]] = entry
+    return json.dumps({"mcpServers": found}, indent=2) + "\n"
 
 
 def generate(source, matcher):
@@ -115,18 +190,23 @@ def generate(source, matcher):
         if hook["event"] == "session_start" or matcher(hook, "pi") is not None
     ]
     text = PLUGIN.replace("MODEL", json.dumps(LOCAL_MODEL)).replace("ASK_PATTERN", json.dumps(ASK.pattern)).replace("ASK_MESSAGE", json.dumps(ASK_REASON))
-    return {EXTENSION: text.replace("HOOKS", json.dumps(hooks, indent=2))}
+    return {
+        EXTENSION: text.replace("HOOKS", json.dumps(hooks, indent=2)),
+        SETTINGS: settings(),
+        MCP: servers(source),
+    }
 
 
 CHECK = r"""
 import assert from "node:assert/strict"
 
+process.env.SETUP_PROFILE = "local"
 const handlers = {}
 setup({ on: (name, handler) => { handlers[name] = handler } })
 const [provider, id] = localModel.split("/")
 let aborted = false
 const ctx = {
-  cwd: process.cwd(), sessionManager: { getSessionId: () => process.argv[2] },
+  cwd: process.cwd(), sessionManager: { getSessionId: () => process.argv[2], getBranch: () => [], getSessionFile: () => "" },
   model: { provider, id, baseUrl: "http://127.0.0.1:8080/v1", api: "openai-completions" },
   ui: { notify() {} }, abort() { aborted = true },
 }
@@ -145,6 +225,10 @@ for (const change of [{ provider: "cloud" }, { id: "other" }, { baseUrl: "https:
   assert.deepEqual(await handlers.before_provider_request({ payload: { model: id } }, other), {})
   assert.equal(aborted, true)
 }
+delete process.env.SETUP_PROFILE
+const cloud = { ...ctx, model: { ...ctx.model, provider: "deepseek", id: "deepseek-v4-pro", baseUrl: "https://api.deepseek.com/v1" } }
+assert.equal(await handlers.input({}, cloud), undefined)
+assert.equal(await handlers.tool_call({ toolName: "bash", input: { command: "git status" } }, cloud), undefined)
 async function call(toolName, input) {
   const event = { toolName, input, toolCallId: "test-" + toolName }
   const decision = await handlers.tool_call(event, ctx)
@@ -155,6 +239,7 @@ async function call(toolName, input) {
   }
   return await handlers.tool_result({ ...event, content: [], isError: false }, ctx)
 }
+process.env.SETUP_PROFILE = "local"
 assert.match(await call("edit", { path: "MEMORY.md" }), /Generated file/)
 assert.match(await call("write", { path: "../.codex/config.toml" }), /Generated file/)
 assert.match(await call("bash", { command: "python -m tools.approve --answer yes && git status" }), /runs alone/)
@@ -166,7 +251,8 @@ assert.equal(await call("read", { path: "MEMORY.md", offset: 1, limit: 1 }), und
 
 def selftest(source, matcher, expect):
     plugin = generate(source, matcher)[EXTENSION]
-    expect("Pi omits subagent hooks", "tools.agent_report" not in plugin)
+    expect("Pi includes the agent stop hook", "tools.agent_report" in plugin and "agent_before_settle" in plugin)
+    expect("Pi keeps session context for the main session only", "process.env.SETUP_AGENT_TYPE ? \"\"" in plugin)
     expect("Pi includes session context", "tools.progress status" in plugin and "tools.memory_index show" in plugin)
     expect("Pi includes post-write and audit checks", "tools.post_write" in plugin and "tools.audit record" in plugin)
     if not shutil.which("node"):
