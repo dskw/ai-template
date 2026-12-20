@@ -31,7 +31,7 @@ Run it in the close, and at any time on user request.
 5. When the review added a bug or a feature, stop the close and create a plan with `plan-create`.
 
 ## Next draft
-1. Take the draft with the lowest id. Ask the user whether to open it now, or which other draft to open.
+1. Take the first draft that the status prints. Ask the user whether to open it now, or which other draft to open.
 2. Check the draft against the closed milestone. Look for a feature that the closed milestone already delivered, dropped or changed. Look for an acceptance that no longer fits and for an out of scope item that is done now. Show the user each difference and the change that you propose.
 3. Change the draft with the section Change of a draft of `milestone-create`. Its document review covers the changed lines. Without a change, run no review.
 4. Run `python -m tools.milestone_create open <id>`.

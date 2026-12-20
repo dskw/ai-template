@@ -34,6 +34,7 @@ A draft stays editable until it opens. Use this section when the user changes a 
 2. Run the document review of step 11 for the changed lines only, then step 12.
 3. Run `python -m tools.milestone_create commit <id>`. Only this command commits a draft.
 4. Run `python -m tools.milestone_create remove <id>` when the user drops the draft. Run `idea-add` for each feature that the user wants to keep as an idea.
+5. Ask the user in the chat before a change of the opening order. Then run `python -m tools.milestone_create order <ids>` with all draft ids. Park the open milestone without a plan with `python -m tools.milestone_create park <id>` only on the same kind of user decision.
 
 ## Scope change of an open milestone
 After the creation commit, change the goal with `python -m tools.progress set-goal "<text>"`. Change the out of scope list with `python -m tools.progress out-of-scope add "<item>"` or `out-of-scope remove "<item>"`. Change the text of an open feature without an active plan with `python -m tools.progress set-feature <id> "<text>" --answer yes`. Run them only on a user decision.
