@@ -38,7 +38,7 @@ python -m tools.project_takeover preview --target PROJECT --zip RELEASE.zip
 ```
 
 For an installed setup use Update. For an installation without a lock, use the [template release guide](https://github.com/dskw/ai-template/blob/main/docs/RELEASING.md).
-The project owner shares the baseline tag. Collaborators run `git fetch origin tag template-takeover` and compare its commit with the agreed starting revision.
+The project owner shares the baseline tag. Collaborators run `git fetch origin tag template-takeover` and compare its commit with the agreed starting revision. Never recreate the tag from a later checkout.
 
 ## Update
 

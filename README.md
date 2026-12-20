@@ -61,7 +61,7 @@ Run `python -m tools.progress status` to see the next step.
 
 ## More information
 - [Setup and upgrades](tools/SETUP.md)
-- [Provider configuration and agent delegation](tools/PROVIDER.md)
+- [Provider configuration](tools/PROVIDER.md)
 - [Setup issues](https://github.com/dskw/ai-template/issues)
 - `docs/rulesets/`: the full procedure, the file formats and the tool reference
 - `AGENTS.md`: the list of skills

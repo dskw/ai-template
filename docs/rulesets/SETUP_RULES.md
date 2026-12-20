@@ -84,7 +84,7 @@
 | D2544 | An unavailable measurement is unknown. A binding records intent and only the provider supplies an observation. When comparing models, include the cost per accepted result and keep API list prices apart from subscription charges. Never use logs or benchmarks as a requirement to continue work. |
 | D2545 | Provider verification: run the native provider under the signed-in OS user, because a sandbox account can load separate configuration and trust state. For Codex, inspect `/status` for the project folder, model, effort and permissions, and `/hooks` for the generated source. Trust each expected definition after review and repeat the discovery from a project subdirectory. |
 | D2546 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent and the session title of D2524 in the session list, task list or launch report. |
-| D2547 | For each approved MCP server, check its support in the provider table of `tools/PROVIDER.md` and report Pi and Antigravity entries with unsupported settings. Check its registration in the active client. Leave trust prompts to the user and report missing credentials or pending trust without sending data. |
+| D2547 | For each approved MCP server, run `python -m tools.provider` and report each server that the generation leaves out for a provider. Check its registration in the active client. Leave trust prompts to the user and report missing credentials or pending trust without sending data. |
 | D2548 | Discover the expected MCP tool in that session and call it on a small isolated fixture for its `used_for` task. Confirm the expected result and worktree. |
 | D2549 | Report an MCP server as verified only after that call succeeds. A generated entry means configured only. Report a failed task even when the server starts. |
 
@@ -99,7 +99,7 @@
 | D2605 | A fact about the project lives in `docs/design/`, `tools/project.toml`, a memory or a ruleset file. The skill names that place. A skill names no mode, tool or argument of the project. |
 | D2606 | An agent prompt states the role, the input, the procedure and the output. It does not prescribe a decision that the agent can make. |
 | D2607 | `AGENTS.md` holds the sections Project, Conventions, Status, Skills, Agents, Memory and Language. A rule longer than one line moves to a ruleset file. |
-| D2608 | Each instruction file has a byte budget in `tools/budgets.toml`. `python -m tools.check` fails above it. In the template it also fails for an instruction file that the list does not name. `python -m tools.check sizes` prints bytes per ruleset file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
+| D2608 | In the template each instruction file has a byte budget in `tools/budgets.toml`. `python -m tools.check` fails above it and for an instruction file that the list does not name. `python -m tools.check sizes` prints bytes per ruleset file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
 
 ## Tools
 | ID | Rule |

@@ -384,7 +384,7 @@ def run(args):
     checks.append(("encoding", lambda: (check_encoding.errors(files, history), [])))
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None, history) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
-        checks.append(("rule ids", lambda: (rule_ids.check_errors(), [])))
+        checks.append(("rule ids", lambda: (rule_ids.check_errors(template_checkout()), [])))
     if touches(files, ["docs/ARCHITECTURE.md"]):
         checks.append(("architecture", lambda: (architecture.check_errors(), [])))
     if touches(files, ["docs/MEMORY.md", "docs/memories/**"]):
@@ -399,7 +399,7 @@ def run(args):
     if touches(files, ["tools/migrations/**"]):
         checks.append(("migrations", lambda: (migrate.lint_errors(), [])))
     checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
-    if files is None and (ROOT / BUDGETS).is_file():
+    if (files is None or documents_only) and template_checkout() and (ROOT / BUDGETS).is_file():
         checks.append(("budgets", lambda: (budget_errors(work_tree_sizes(), tomllib.loads(read(ROOT / BUDGETS)), template_checkout()), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))

@@ -437,7 +437,7 @@ def selftest():
             path.unlink()
     expect("a local binding passes", binding_errors({"local": {"endpoint": "http://127.0.0.1:9000", "model": "a/b", "context": 4096}}) == [])
     expect("a bad local binding fails", all(binding_errors({"local": value}) for value in (
-        {"endpoint": "https://example.org"}, {"endpoint": "http://127.0.0.1:80/x"}, {"model": "plain"}, {"context": 0}, {"context": "big"}, {"other": 1})))
+        {"endpoint": "https://example.org"}, {"endpoint": "http://127.0.0.1:80/x"}, {"endpoint": "http://127.0.0.1:0"}, {"endpoint": "http://127.0.0.1:70000"}, {"model": "plain"}, {"context": 0}, {"context": "big"}, {"other": 1})))
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)

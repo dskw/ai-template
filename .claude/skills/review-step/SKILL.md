@@ -27,7 +27,7 @@ When the tool prints `deferred to plan review`, return to step 9 of `step-run`. 
 13. Leave the answer of a `Pre-existing` problem empty, as D906 assigns it to the main session. Report the count of problems to the caller.
 
 ## Review agents
-For each step review, plan review or short check, follow the routing rules D2527 to D2533 in `docs/rulesets/SETUP_RULES.md` with the printed tier as the minimum.
+For each step review, plan review or short check, follow the routing rules D2527 to D2536 in `docs/rulesets/SETUP_RULES.md` with the printed tier as the minimum.
 Use `--task review` for deep or high-risk reviews only.
 Start each `reviewer` in a fresh context under D2500.
 For a security review, route a separate `reviewer` with `--task security` on the tier `deep`. Give it the start commit and security scope output.

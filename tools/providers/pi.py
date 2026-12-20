@@ -17,7 +17,7 @@ def local_errors(project):
         return ["tools/project.toml: [local] holds only endpoint, model and context"]
     found = []
     endpoint, model, context = (table.get(key, LOCAL_DEFAULT[key]) for key in LOCAL_DEFAULT)
-    if not isinstance(endpoint, str) or not re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}", endpoint):
+    if not isinstance(endpoint, str) or not re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}", endpoint) or not 0 < int(endpoint.rsplit(":", 1)[1]) < 65536:
         found.append("tools/project.toml: [local] endpoint must be a loopback HTTP address with a port and no path")
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.:-]+", model):
         found.append("tools/project.toml: [local] model must have the form provider/id")

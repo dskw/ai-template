@@ -20,12 +20,12 @@ RULESETS = {
     "PROJECT_RULES.md": None, "ARCHITECTURE_RULES.md": None, "CODE_RULES.md": None, "WRITING_RULES.md": None, "ACCESS_RULES.md": None,
     "TEST_RULES.md": {"code", "test", "plan", "step", "bug", "review"},
     "REVIEW_RULES.md": {"review"},
-    "PLAN_RULES.md": {"plan", "step", "review"},
-    "MILESTONE_RULES.md": {"milestone", "bug", "ideas", "manual"},
-    "RESEARCH_RULES.md": {"research", "experiment", "document"},
-    "LICENSE_RULES.md": {"license", "plan"},
+    "PLAN_RULES.md": {"plan", "step", "review", "milestone"},
+    "MILESTONE_RULES.md": {"milestone", "bug", "ideas", "manual", "plan"},
+    "RESEARCH_RULES.md": {"research", "experiment", "document", "plan"},
+    "LICENSE_RULES.md": {"license", "plan", "step", "code"},
     "MEMORY_RULES.md": {"memory"},
-    "WIKI_RULES.md": {"wiki"},
+    "WIKI_RULES.md": {"wiki", "plan"},
     "SETUP_RULES.md": {"setup", "delegation"},
 }
 CONVENTIONS = tuple(RULES + name for name in RULESETS)

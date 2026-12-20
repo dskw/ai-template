@@ -9,7 +9,7 @@
 | RV004 | Document review: read a new or changed milestone, plan or extensions file. Check it against `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone. |
 | RV005 | Milestone review: read the design, research and problems files and the list of changed files. Check them against the design and the rules. |
 | RV006 | Audit review: read each file of one batch of `python -m tools.audit next` whole. Check it against the failure, project and audit patterns and the dependency rows. |
-| RV010 | A step review posts no wiki problem. At plan review, use D2400 to D2414. |
+| RV010 | A step review posts no wiki problem. At plan review, use D2400 to D2416. |
 | RV011 | Start the reader check with a reader task from the overview. Use only the rendered guide and its links before the implementation or tests. |
 | RV012 | Predict the next state and an alternative. Explain why and which change would affect the result. |
 | RV013 | For visual decisions, identify the cue with and without images. Check narrow and wide views for legibility. |
@@ -56,7 +56,7 @@
 9. Post the problems that remain. Start the summary with the count. `0 problems` is valid.
 
 ## Security review
-1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that `python -m tools.security scope <commit>` prints. Run `python -m tools.security` for the trigger rules.
+1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that `python -m tools.security scope <commit>` prints. The trigger rules are D2931, D2960 and D2961 in `.agents/skills/project-init/BINDINGS.md`.
 2. First pass: collect candidates in these categories: injection, authentication and authorization, data exposure, cryptography, and the validation of untrusted input. Collect logic races, insecure configuration, the supply chain and code execution through deserialization too.
 3. Second pass: try to prove each candidate false. Keep a candidate only when a concrete exploit path exists: the untrusted input, the code path and the effect.
 4. Drop denial of service, rate limits and resource exhaustion, unless `include` of `[security]` names the category. For each included category, check the limits on work, memory and requests per client and across clients. Check them before allocation, decompression or queue insertion. Drop a candidate that needs an attacker who already controls the machine of the player or the repository.

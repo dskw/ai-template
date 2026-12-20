@@ -44,7 +44,7 @@ Antigravity reads `.agents/` itself, so its generated files lie there. It scans 
 | D2801 | Use `.agents/cases/project-environment.md` for the first MCP choices. Change them through `project-update` only. |
 | D2802 | A provider change takes effect in the next session. |
 
-The provider facts are in the maintainer file `docs/PROVIDERS.md`. The delegation rules are in `docs/rulesets/SETUP_RULES.md`, section Delegation.
+The template repository holds the provider facts for its maintainers. The delegation rules are in `docs/rulesets/SETUP_RULES.md`, section Delegation.
 
 ## Bootstrap
 `python -m tools.setup` runs once per machine and per copy of the repository.

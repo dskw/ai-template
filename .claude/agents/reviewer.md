@@ -27,7 +27,7 @@ The caller gives you:
 4. Read the step text or the plan in `plan.md` of the plan folder.
 5. Read the diff of the plan itself with `python -m tools.step_close diff plan`, and for a step review the diff of the step with `python -m tools.step_close diff <step>`. Neither holds the content of a sync.
 6. Check the duplication candidates and the fit candidates against the diff of the plan. Read the license of each new dependency, asset and copied code pattern at its source.
-7. Check each candidate against its rule at the source. Read the whole conventions file when the selected ranges leave a question open.
+7. Check each candidate against its rule at the source. Read the whole ruleset file when the selected ranges leave a question open.
 8. Read the code around the change. Search the repository for existing code that the change can reuse.
 9. Run `python -m tools.test --review <name>` when a test can show a failure. Use an exact name or command under T312. A run without `--worktree` tests the main repository, which holds the start code. For a plan use `python -m tools.test --review --worktree <worktree> <name>`. Check that the printed head commit is the head of the plan branch.
 10. Verify a claim about a temporary file only inside the repository, in the temporary folders of `docs/rulesets/WRITING_RULES.md`.

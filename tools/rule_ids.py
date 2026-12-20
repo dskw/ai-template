@@ -136,9 +136,10 @@ def rule_files():
     return [name for name in tree_files() if any_match(name, RULE_FILES)]
 
 
-def check_errors():
+def check_errors(prose=True):
+    """The errors of the rule files. `prose` adds the lines outside a table, which only the template refuses."""
     texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in rule_files()}
-    return errors(texts) + prose_errors(texts)
+    return errors(texts) + (prose_errors(texts) if prose else [])
 
 
 SAMPLE_CONVENTIONS = """# Sample conventions

@@ -26,7 +26,7 @@ def template_checkout():
     return (ROOT / "tools/setup_growth.py").is_file() and not PROJECT_FILE.exists() and not (ROOT / LOCK).exists()
 
 
-# the program of each provider, and the least version that a fact of docs/PROVIDERS.md needs
+# the program of each provider, and the least version that a provider fact needs
 PROGRAMS = {"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi"}
 MINIMUMS = {"claude": ((2, 1, 292), "the effort of an agent start")}
 
