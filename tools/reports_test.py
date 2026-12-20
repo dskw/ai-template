@@ -145,6 +145,9 @@ def selftest():
             command("git", "cat-file", "-e", "HEAD:" + path.relative_to(root).as_posix())
         if before != (frozen.read_bytes(), first.read_bytes()):
             fail("the close changed a frozen report or an archived snapshot")
+        for legend in ("<h2>Legend</h2>", "Colours and missing data", "Later defects"):
+            if legend not in read(page):
+                fail(f"the report page lacks the legend text: {legend}")
         page.unlink()
         index.unlink()
         tool("reports", "milestone")

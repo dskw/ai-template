@@ -45,6 +45,8 @@ def selftest():
                 fail(f"incomplete preview: {preview}")
             return call("close", *args, "--apply", preview.split()[-1], expected=expected)
 
+        if "close EXP002" not in call("--help") or "experiment-sandbox-v1" not in call("--help"):
+            fail("the usage text lacks the command examples")
         index = root / "experiments/EXPERIMENTS.md"
         overview = "# Experiments\n\nRun the prototype.\n"
         write(index, overview)

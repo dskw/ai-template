@@ -247,6 +247,40 @@ tbody th:first-child { padding-left: 10px }
         <p class="note">Findings show rounds with at least one finding out of all review rounds. Important fixes count problems that reviewers rated Important and the team fixed.</p>
         <p class="note">Usage totals include only runs with measurements. A dash means the record lacks data.</p>
       </section>
+      <section class="wide">
+        <h2>Legend</h2>
+        <details>
+          <summary>Measures</summary>
+          <div class="scroll" tabindex="0" role="region" aria-label="Measures">
+            <table aria-label="Measures">
+              <thead><tr><th>Measure</th><th>Meaning</th></tr></thead>
+              <tbody>
+              <tr><th scope="row">Features and steps</th><td>Features with state done and completed steps in closed plans.</td></tr>
+              <tr><th scope="row">Reviews with findings</th><td>Review rounds with at least one problem divided by review rounds of that type. A deferral adds no review.</td></tr>
+              <tr><th scope="row">Important fixes</th><td>Important problems with a fix across step and plan reviews.</td></tr>
+              <tr><th scope="row">Bugs fixed</th><td>Distinct bugs in the completed work of fix plans.</td></tr>
+              <tr><th scope="row">Tokens</th><td>Sum of reported token counts across measured agent runs. A subscription can leave token counts unknown.</td></tr>
+              <tr><th scope="row">Agent time</th><td>Sum of reported run durations. Parallel runs can overlap.</td></tr>
+              <tr><th scope="row">Step time</th><td>Mean elapsed time from the first recorded start to closure, including pauses, retries and time away from the project.</td></tr>
+              <tr><th scope="row">Feature time</th><td>Mean elapsed time from the earliest step start to the last step closure of a completed feature. All its completed steps need timing data. Overlapping features can share time.</td></tr>
+              <tr><th scope="row">First pass</th><td>Completed steps with a recorded start and no revert divided by completed steps with a recorded start. A review fix can still count as a first pass.</td></tr>
+              <tr><th scope="row">Retries</th><td>Step reverts in those attempts.</td></tr>
+              <tr><th scope="row">Findings by round</th><td>Important and Nit findings in each recorded step or plan review round.</td></tr>
+              <tr><th scope="row">Interventions</th><td>Recorded decisions such as approvals, rejections, unblocks, changes and drops. Unrecorded conversations are not counted.</td></tr>
+              <tr><th scope="row">Later defects</th><td>Bugs reported during this milestone that link to a completed feature in an earlier archived milestone. Missing links or history leave the count unknown.</td></tr>
+              <tr><th scope="row">Context</th><td>Selected rule bytes and available rule bytes across successful step context requests. These counts exclude prompts and model output.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <details>
+          <summary>Colours and missing data</summary>
+          <p class="note">In the history chart the selected milestone is dark, the comparison milestone is amber and other milestones are light grey-blue.</p>
+          <p class="note">A dash means the record lacks data. Missing logs leave usage unknown, so check the coverage counts before you compare totals.</p>
+          <p class="note">A small number of reviews can make one finding look like a large change. A large milestone can have more fixes because it has more work. The review rate alone cannot show a change in quality.</p>
+          <p class="note">Agent measurements group by plan id and exclude parked trials. Older snapshots stay unchanged. The page marks details that it rebuilds from archived records.</p>
+        </details>
+      </section>
     </div>
   </div>
 </main>
