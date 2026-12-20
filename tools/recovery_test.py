@@ -343,6 +343,8 @@ def review_cases(mode):
                 scopes = "review security" if mode == "boundary" else "review"
                 if f"required verdicts: {scopes}" not in output:
                     errors.append(f"{mode} needs a full review, got {output}")
+                if mode == "boundary" and "no deferral, the usual round follows" not in output:
+                    errors.append(f"a refused deferral does not name its conditions, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 if mode == "default":
                     revision = command("git", "rev-parse", "HEAD")

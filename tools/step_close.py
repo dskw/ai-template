@@ -133,6 +133,11 @@ def start(step_id):
     print(started)
 
 
+DEFER_REFUSED = ("no deferral, the usual round follows: a deferral needs a feature step on light or standard without dependencies, "
+                 "one implementation commit, one listed file, one passing test or document check, no protected path or security scope, "
+                 "and up to eight short replacements of plain prose")
+
+
 def isolated_text(plan, milestone, problems, step_id, base, scope):
     project = load_project()
     files = reviews.text_files(project)
@@ -201,6 +206,8 @@ def review(step_id, full=False):
         if path := isolated_text(plan, milestone, problems, step_id, base, scope):
             reviews.defer(plan, problems, step_id, path, paths)
             return
+        if reviews.text_files(load_project()):
+            print(DEFER_REFUSED)
     reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths)
     print(f"review round {count + 1} of step {step_id}")
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
