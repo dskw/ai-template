@@ -7,13 +7,14 @@ from unittest.mock import patch
 
 from tools._lib import Fail, fail
 from tools.benchmarks.pi import invoke, preflight
-from tools.routing import PI_MODEL, sample_pi
+from tools.local_status import endpoint
+from tools.routing import PI_CONTEXT, PI_MODEL, STRATA, sample_pi
 
 
 def selftest():
     cases, calls, sequence = {}, [], []
     model = PI_MODEL
-    loaded = dict(service="strata", loaded=True, model=model, context=dict(native=262144, max_positions=262144),
+    loaded = dict(service="strata", loaded=True, model=model, context=dict(native=PI_CONTEXT, max_positions=PI_CONTEXT),
                   concurrency=dict(serving=1))
     prompt = "Read this plain excerpt.\n'private' \u00fc"
     usage = dict(totalTokens=2455, input=2430, output=14, reasoning=12, cacheRead=8, cacheWrite=3)
@@ -76,7 +77,7 @@ def selftest():
         cases["usage"] = invoke(*request) == dict(model=model, effort=None, answer="yes", tokens=2455, input=2430,
                                                   output=14, reasoning_output=12, cache_read=8, cache_write=3)
         cases["status"] = (sequence == ["status", "cli", "status"] * 2 and
-                           all(call.args == ("127.0.0.1", 8080) for call in connection.call_args_list) and
+                           all(call.args == endpoint(STRATA) for call in connection.call_args_list) and
                            all(call.args == ("GET", "/v1/status") for call in connection.return_value.request.call_args_list))
         args, data, cwd, env = calls[-1]
         cases["stdin"] = data == prompt and args == [
@@ -117,7 +118,7 @@ def selftest():
         rejected("effort", invoke, exe, model, "high", prompt, 90)
         rejected("timeout argument", invoke, exe, model, None, prompt, float("nan"))
         for before in (dict(loaded, loaded=False), dict(loaded, model=model.upper()),
-                       dict(loaded, context=dict(native=262144, max_positions=65536)), {}):
+                       dict(loaded, context=dict(native=PI_CONTEXT, max_positions=65536)), {}):
             rejected(f"bad status {len(cases)}", invoke, *request)
         before = loaded
         response.status = 503

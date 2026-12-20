@@ -20,6 +20,74 @@
 | `standard` | A bounded judgment on a known scope | Short checks and later review rounds after a fix of code, first reviews of a diff without code, plan drafts, the fixes of `Nit` problems |
 | `deep` | A judgment on an open scope | First reviews, research, code steps, model work |
 
+## Delegation
+| ID | Rule |
+|---|---|
+| D2520 | Start a fresh session in the intended checkout. Run `python -m tools.progress status` when no hook ran, and follow `resume:` before a new operation. |
+| D2521 | Check prior work with Git, the plan, problem rows and evidence. Never infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round. |
+| D2522 | Previous conversations, agent logs and worker outputs are optional. A provider switch needs no change to the project. |
+| D2523 | A benchmark experiment uses a separate runner in the template checkout with approved historical excerpts. Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context. |
+| D2524 | Set the visible title at each agent launch, including each worker of a batch. Use the most specific work id followed by the activity, with the plan id before a step id. |
+| D2525 | A research title is the full research id and a short topic. Work without an id gets a short description. A client that cannot show the full title shows it in the task list or the launch report. |
+| D2526 | When Codex restricts `task_name`, use a unique name of lowercase letters, digits and underscores, such as `m001_p002_s03_review`. Keep the agent role, the routing options, the request marker and the task text unchanged. |
+
+| Work | Session titles |
+|---|---|
+| Step | `M001-P002 S03 Implement`, `M001-P002 S03 Review`, `M001-P002 S03 Close` |
+| Research | `M001-P002-R01 Input timing` |
+| Plan | `M001-P002 Review`, `M001-P002 Close` |
+| Milestone | `M001 Review`, `M001 Close` |
+
+| ID | Rule |
+|---|---|
+| D2527 | Identify the current provider from the session as `claude`, `codex`, `antigravity` or `pi`. Never infer it from installed programs. |
+| D2528 | Run `python -m tools.routing capabilities --provider NAME --free-slots N` and check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` when the client lacks native agents. |
+| D2529 | Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum and keep it for routine work. Select a higher minimum with the task options of the table below. |
+| D2530 | Before each full agent launch, run `routing request` in the assigned worktree with the options of `show`, and resolve each `blocked` condition first. The stop hook uses that worktree for the matching provider, role and invocation. The batch tool handles excerpt requests. |
+| D2531 | Put the returned `marker` alone on a line of the task. Without a transcript, ask the full agent to repeat it on its own final line. Keep it out of repository records. |
+| D2532 | Apply the route through the current provider only. Never send a task to a different provider and never delegate between local and cloud models. When a binding cannot run, report it and keep the current session. |
+| D2533 | In Antigravity, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. The batch tool handles workers. |
+
+| Situation | Option or action |
+|---|---|
+| A deterministic check suffices | Run the tool directly. |
+| Independent evidence questions | Use `worker-batch` on light. For a lookup use `--task lookup`. |
+| Bounded implementation | Use `--task implementation` for a standard minimum. |
+| Structural decision or a high-risk review | Use `--task architecture` or `--task review` for a deep minimum. |
+| Required security review | Use `--task security` with a separate full reviewer. |
+| Failed verification, conflicting evidence or scope growth | Investigate the cause. Repeat `--escalate` with each applicable value from `failed-verification`, `conflicting-evidence` and `expanded-scope`. |
+| Missing prerequisite | Use `--escalate missing-evidence`. Obtain the input before a new request. |
+| Unresolved result at the highest tier | Narrow the question or ask the user. Keep all mandatory gates. |
+
+| ID | Rule |
+|---|---|
+| D2534 | Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default. Keep both out of shared configuration. Execution profiles control dispatch, model profiles control model bindings. |
+| D2535 | Stay within the smaller of the free slots and the worker limit across concurrent batches. The limits are four workers for Claude Code, three for Codex or Antigravity and one for Pi. Reduce concurrency for rate limits, shared builds or a busy host. Workers never start workers. |
+| D2536 | Select the model per client as the table below states. Never equate the Antigravity classes `inherit`, `flash` and `pro` with a current model. Use the native planner of Antigravity and never repeat its planning in another agent. |
+
+| Client | Model selection |
+|---|---|
+| Claude Code | Use native subagents. Bind light work to Haiku when available. Check the actual model against any session overrides. |
+| Codex | Start each agent in a fresh context with explicit model and effort of its tier from `tools/project.toml` when bound. Leave both unset for inheritance. |
+| Antigravity | Select the session planner and executor in the client. Where available, use Neon or Carbon for planning and Hydrogen for execution. Keep custom agent classes separate. |
+| Pi | Verify the local profile, the project extension and the runtime extensions. Run one local agent at a time. |
+
+| ID | Rule |
+|---|---|
+| D2537 | Start Pi with the portable launcher at the root of a trusted checkout. It sets `SETUP_PROVIDER=pi` and `SETUP_PROFILE=local`. Keep Pi out of `[models]` of `tools/project.toml`. |
+| D2538 | Run `python -m tools.local_status strata --provider pi` before local work and wait for the context of `[local]` and an idle server. Keep GPU generation jobs idle during the session. |
+| D2539 | Check that Pi loads `.pi/extensions/setup-hooks.ts` and has the runtime extensions `agent`, `AskUserQuestion` and `web`. When one fails to load, stop before any project change. Restart Pi after an update. |
+| D2540 | When the local check fails, stop local tasks. Never start, stop or switch services and never fall back to another provider. For a difficult task, narrow the scope, inspect more evidence or repeat an independent check with the same model. |
+| D2541 | In a project with a local GPU broker, run `python -m tools.local_status broker` before a generation job. When the local model owns the GPU or the queue cannot accept work, report the blocked step. A local session never swaps out its own model. |
+| D2542 | Use `worker-batch` for mixed jobs and dispatch only the current wave. Send only selected evidence to excerpt workers. Without a role identity from a hook, use native permissions and the no-tools role instructions. When the client cannot enforce the boundary, process excerpts sequentially in the session. |
+| D2543 | The lifecycle status in `agent-runs.jsonl` cannot establish correctness. A missing or invalid worker reply can still receive a corrected merge. |
+| D2544 | An unavailable measurement is unknown. A binding records intent and only the provider supplies an observation. When comparing models, include the cost per accepted result and keep API list prices apart from subscription charges. Never use logs or benchmarks as a requirement to continue work. |
+| D2545 | Provider verification: run the native provider under the signed-in OS user, because a sandbox account can load separate configuration and trust state. For Codex, inspect `/status` for the project folder, model, effort and permissions, and `/hooks` for the generated source. Trust each expected definition after review and repeat the discovery from a project subdirectory. |
+| D2546 | Verify startup output, command refusal and saved agent reports. Confirm the requested model and effort in the resulting agent and the session title of D2524 in the session list, task list or launch report. |
+| D2547 | For each approved MCP server, check its support in the provider table of `tools/PROVIDER.md` and report Pi and Antigravity entries with unsupported settings. Check its registration in the active client. Leave trust prompts to the user and report missing credentials or pending trust without sending data. |
+| D2548 | Discover the expected MCP tool in that session and call it on a small isolated fixture for its `used_for` task. Confirm the expected result and worktree. |
+| D2549 | Report an MCP server as verified only after that call succeeds. A generated entry means configured only. Report a failed task even when the server starts. |
+
 ## Skills, agent definitions and AGENTS.md
 | ID | Rule |
 |---|---|
@@ -34,7 +102,9 @@
 | D2608 | Each instruction file has a byte budget in `tools/budgets.toml`. `python -m tools.check` fails above it. In the template it also fails for an instruction file that the list does not name. `python -m tools.check sizes` prints bytes per ruleset file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
 
 ## Tools
-Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m <project_tools>.<name>`. Each tool prints its usage on a call with wrong arguments. The usage names the selftest of a tool.
+| ID | Rule |
+|---|---|
+| D2510 | Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m <project_tools>.<name>`. Each tool prints its usage on a call with wrong arguments. The usage names the selftest of a tool. |
 
 | Tool | Purpose |
 |---|---|

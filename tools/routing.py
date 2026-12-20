@@ -14,9 +14,9 @@ from tools.provider import PROVIDERS, SUBAGENT_STOP, binding_errors
 from tools.providers import pi
 from tools.setup import PROGRAMS
 
-STRATA = "http://127.0.0.1:8080"
+STRATA = pi.LOCAL_ENDPOINT
 PI_PROVIDER, PI_MODEL = pi.LOCAL_MODEL.split("/")
-PI_CONTEXT = 262144
+PI_CONTEXT = pi.LOCAL_CONTEXT
 LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "pi": 1}
 PROFILES = {
     "economy": "Run one worker at a time. Skip optional work.",
@@ -230,8 +230,8 @@ def request(selected, logs=None):
 def sample_pi(folder, **overrides):
     from tools._lib import write
 
-    model = {"id": PI_MODEL, "contextWindow": 262144, "input": ["text"], "maxTokens": 8192}
-    provider = {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions",
+    model = {"id": PI_MODEL, "contextWindow": PI_CONTEXT, "input": ["text"], "maxTokens": 8192}
+    provider = {"baseUrl": STRATA + "/v1", "api": "openai-completions",
                 "apiKey": "local", "models": [model], **overrides}
     write(Path(folder) / "models.json", json.dumps({"providers": {"strata": provider}}))
     return {"SETUP_PROVIDER": "pi", "PI_CODING_AGENT_DIR": str(folder), "SETUP_PROFILE": "local"}
@@ -332,7 +332,7 @@ def selftest():
                                   and "fresh context" in difficult["strategy"] and difficult["native"])
         cases["Pi full agent"] = all(not choose(environment=portable, task=task).get("blocked") for task in ("review", "implementation", "security"))
         cases["Pi session"] = rejected("codex", environment=portable) and rejected("pi", "local", environment={**portable, "SETUP_PROFILE": "fast"})
-        model = {"id": PI_MODEL, "contextWindow": 262144}
+        model = {"id": PI_MODEL, "contextWindow": PI_CONTEXT}
         cases["Pi overrides"] = all(rejected(environment=sample_pi(folder, **change)) for change in (
             {"baseUrl": "https://example.org/v1"}, {"apiKey": "!command"}, {"api": "other"}, {"headers": {}},
             {"models": [model, model]}, {"models": [{**model, "id": "other"}]},

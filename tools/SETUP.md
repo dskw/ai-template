@@ -8,7 +8,7 @@ The source archives contain the template maintenance tools.
 1. Download `ai-template-X.Y.Z.zip` and `ai-template-X.Y.Z.sha256` into one folder. Replace X.Y.Z with the release number.
 2. Compare `Get-FileHash ai-template-X.Y.Z.zip -Algorithm SHA256` with the checksum. On Linux use `sha256sum -c ai-template-X.Y.Z.sha256`.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
-4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md#provider-verification) under the account that runs the agent.
+4. Add the design, run `python -m tools.setup` and start `project-init`. Follow provider verification (rules D2545 to D2549 of `docs/rulesets/SETUP_RULES.md`) under the account that runs the agent.
 
 ## Restore project tools
 
