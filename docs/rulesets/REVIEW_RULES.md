@@ -4,9 +4,9 @@
 | ID | Rule |
 |---|---|
 | RV001 | Step review: read the diff of the step and of the plan since the `Plan created:` commit. Check it against the step text and its dependencies. |
-| RV002 | Plan review: read the diff of the plan. Check it against `plan.md`, `extensions.md` and the wiki pages that the plan touches. |
+| RV002 | Plan review: read the diff of the plan. Check it against `plan.md`, `implementation.md` (each change where it says, each boundary kept), `extensions.md` and the wiki pages that the plan touches. |
 | RV003 | Security review: read the diff of a step or plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it. Check it against the security rules of `docs/rulesets/CODE_RULES.md` and `[security]` in `tools/project.toml`. |
-| RV004 | Document review: read a new or changed milestone, plan or extensions file. Check it against `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone. |
+| RV004 | Document review: read a new or changed milestone, plan, implementation or extensions file. Check it against `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone. |
 | RV005 | Milestone review: read the design, research and problems files and the list of changed files. Check them against the design and the rules. |
 | RV006 | Audit review: read each file of one batch of `python -m tools.audit next` whole. Check it against the failure, project and audit patterns and the dependency rows. |
 | RV010 | A step review posts no wiki problem. At plan review, use `docs/rulesets/WIKI_RULES.md`. With `wiki = "off"`, skip the wiki review. |

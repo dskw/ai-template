@@ -86,7 +86,7 @@ def selftest():
         write(root / "docs/milestones/M001-route.md", milestone.replace("draft", "open").replace("\n## Bugs", feature + "\n## Bugs"))
         plan = Path("docs/plans/M001-P001-route")
         text = plan_create.TEMPLATE.format(id="M001-P001", title="Route", milestone="M001", type="feature", field="features")
-        step = "| S01 | F01 | Add a route | TEST add passes | DEP-02 | deep |\n"
+        step = "| S01 | F01 | Add a route | TEST add passes | DEP-02 | deep | |\n"
         write(root / plan / "plan.md", text.replace("draft", "in progress").replace("features: []", "features: [F01]").replace("\n## Fix", step + "\n## Fix"))
         plan_create.skeleton(root / plan)
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))

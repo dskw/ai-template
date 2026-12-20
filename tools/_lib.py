@@ -32,9 +32,13 @@ FEATURE_HEADER = ["ID", "Feature", "Type", "Acceptance", "Plans", "State"]
 BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause", "Evidence"]
 # a milestone file from before the Cause or the Evidence column is read too; its next write adds the columns
 OLD_BUG_HEADERS = [["ID", "Bug", "Feature", "Source", "Acceptance"], ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause"]]
-STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"]
-# a plan from before the Dependencies or the Tier column keeps its table
-OLD_STEP_HEADER = [["Step", "Feature", "Text", "Verification"], ["Step", "Feature", "Text", "Verification", "Dependencies"]]
+STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier", "Implements"]
+# a plan from before the Dependencies, the Tier or the Implements column keeps its table
+OLD_STEP_HEADER = [
+    ["Step", "Feature", "Text", "Verification"],
+    ["Step", "Feature", "Text", "Verification", "Dependencies"],
+    ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"],
+]
 FIX_HEADER = ["Step", "Feature", "Problem", "Text", "Verification"]
 PROGRESS_HEADER = ["Step", "Feature", "State", "Evidence", "Round"]
 PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Cause", "Answer", "Check"]
