@@ -44,7 +44,7 @@ def selftest():
         write(root / "docs/IDEAS.md", "idea\n")
         write(root / "CHANGELOG.md", "old\n")
         write(root / "docs/notes.md", "See docs/IDEAS.md.\n")
-        untrusted = migrate.preview(root, [("4.5.0", b"raise SystemExit\n" + script, TABLE.encode() + ROW.encode())], False)
+        untrusted = migrate.preview(root, [("4.5.0", b"raise RuntimeError\n" + script, TABLE.encode() + ROW.encode())], False)
         before = migrate.open_changes(root, "4.5.0", script)
         migrate.apply(root, "4.5.0", script)
         state = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
@@ -62,6 +62,7 @@ def selftest():
         "the data of a script": migrate.declared("4.5.0", script) == ({"docs/IDEAS.md": "docs/design/IDEAS.md"}, ("CHANGELOG.md",)),
         "a computed path fails": "literal" in refused(migrate.declared, "1.0.0", script.replace(b'["CHANGELOG.md"]', b"[str(1)]")),
         "an import of the tools fails": "standard library" in refused(migrate.declared, "1.0.0", b"from tools import _lib\n" + script),
+        "an import of a package fails": "standard library" in refused(migrate.declared, "1.0.0", b"import yaml\n" + script),
         "a script without apply fails": "expected MOVED" in refused(migrate.declared, "1.0.0", script.replace(b"def apply(root)", b"def other(root)")),
         "a path outside the repository fails": "unsafe" in refused(migrate.declared, "1.0.0", script.replace(b"CHANGELOG.md", b"../CHANGELOG.md")),
         "a path with two changes fails": "one change" in refused(migrate.declared, "1.0.0", script.replace(b"CHANGELOG.md", b"docs/IDEAS.md")),

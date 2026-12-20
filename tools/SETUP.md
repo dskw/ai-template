@@ -83,13 +83,13 @@ python -m tools.setup_update apply --target PROJECT --zip ZIP
 The updater compares the installed release, the local files and the new release.
 It preserves local skills, project bindings, MCP servers, rules, plans and memories. It regenerates provider files from the merged sources.
 A migration moves or removes project files and mixed files. The merge follows a move, so local edits survive it.
-A failed update returns the checkout to its starting commit. The updater refuses the next release while a migration is pending.
+A failed update returns the checkout to its starting commit. A failed `resolve` keeps the pending field. The updater refuses the next release while a migration is pending.
 For a conflict, compare all three copies. Preserve the project behavior in a separate reviewed change and repeat the preview.
 Use `project-update` for binding decisions. Restart the provider after an update and inspect changed hooks.
 
 ## Restore an installation
 
-To undo a completed upgrade, check the working tree and the update commit. Revert that commit with `git revert COMMIT` on the same branch.
+To undo a completed upgrade, check the working tree and the update commits. Revert each `Setup` commit of the upgrade with `git revert COMMIT` on the same branch, newest first.
 This restores the matching lock and provider files. Resolve any intervening changes explicitly. Run `python -m tools.provider check` and `python -m tools.check`.
 
 ## Report a problem

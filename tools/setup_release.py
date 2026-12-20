@@ -22,6 +22,9 @@ RETIRED_BENCHMARKS = (
 )
 
 
+MOVE = b'MOVED = {"docs/IDEAS.md": "docs/design/IDEAS.md"}\nREMOVED = []\ndef check(root):\n    return []\ndef apply(root):\n    pass\n'
+
+
 def command(*args, cwd=ROOT, stdin=None):
     result = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True)
     if result.returncode:
@@ -188,6 +191,10 @@ def migration_errors(files, published, number, reason):
     if old:
         errors += [f"{name}: a new migration names the release {number}" for name in found.keys() - old.keys()
                    if not name.startswith(f"{migrate.FOLDER}{number}.")]
+    if not errors:
+        rules = manifest((ROOT / MANIFEST).read_bytes())
+        gone = migrate.paths(migrate.chain(found, migrate.OLDEST, number), rules, rules)[1]
+        errors += [f"{name}: a migration takes this path away, so the release ships no file there" for name in sorted(gone & files.keys())]
     own = any(name.startswith(f"{migrate.FOLDER}{number}.") for name in found)
     if number.endswith(".0.0") and not own and not reason:
         errors.append(f"the major version {number} needs a migration, or --no-migration REASON for the release notes")
@@ -238,6 +245,7 @@ def install(files, path, previous):
                 command("git", "config", "--local", key, value, cwd=root)
             command("git", "add", ".", cwd=root)
             command("git", "commit", "-m", "Install previous setup", cwd=root)
+            tool(root, "setup", "hooks")
             update = ("setup_update", "apply", "--target", root, "--base", previous, "--zip", path)
             retired = [name for name in RETIRED_BENCHMARKS if name in base]
             if retired:
@@ -393,6 +401,8 @@ def selftest():
                 "the first migrations name earlier versions": not migration_errors({migrate.FOLDER + "4.3.0.md": b"old"}, {}, "4.5.0", None),
                 "a major version needs a migration or a reason": any("major version 5.0.0" in line for line in migration_errors({}, {}, "5.0.0", None))
                 and not migration_errors({}, {}, "5.0.0", "no file moves") and not migration_errors({migrate.FOLDER + "5.0.0.py": b""}, {}, "5.0.0", None),
+                "a file at a path that a migration takes away": any("ships no file there" in line for line in migration_errors(
+                    {"docs/IDEAS.md": b"", migrate.FOLDER + "4.5.0.py": MOVE}, {}, "4.5.0", None)),
                 "a reason beside a migration": bool(migration_errors({migrate.FOLDER + "5.0.0.py": b""}, {}, "5.0.0", "none")),
                 "the reason in the notes": "No migration: no file moves" in notes("v5.0.0", "abc", [], "no file moves"),
             }

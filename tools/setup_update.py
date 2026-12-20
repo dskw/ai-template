@@ -191,10 +191,7 @@ def replace(root, name, data):
     path = root / name
     if data is None:
         path.unlink()
-        parent = path.parent
-        while parent != root and not any(parent.iterdir()):
-            parent.rmdir()
-            parent = parent.parent
+        migrate.prune(root, path.parent)
     else:
         temp = path.with_name(path.name + ".tmp")
         if temp.exists() or temp.is_symlink():
@@ -214,15 +211,23 @@ def migrated(root, number, script, rules):
         fail(f"migration {number} changed files outside the project:\n" + "\n".join(outside))
     if names:
         git(root, "add", "-A", paths=names)
-        git(root, "commit", "--only", "-m", f"Setup migration: {number}", paths=names)
+        # the installed hooks belong to the base release and cannot judge a migrated tree; the target check judges it
+        git(root, "commit", "--no-verify", "--only", "-m", f"Setup migration: {number}", paths=names)
         print(f"migration {number}: {len(names)} files")
 
 
-def rollback(root, revision):
-    """Returns a clean checkout to `revision` after a failed update and removes each file that the update created."""
-    git(root, "reset", "--hard", revision)
-    for name in dirty_files(root):
-        replace(root, name, None)
+def rollback(root, revision, error, scripts):
+    """Returns the checkout to `revision` after a failed update. `scripts` tells that a migration script failed:
+    then each change of the work tree comes from the script and leaves. Else only the migration commits leave."""
+    try:
+        if scripts:
+            git(root, "reset", "--hard", revision)
+            for name in dirty_files(root):
+                replace(root, name, None)
+        elif git(root, "rev-parse", "HEAD") != revision:
+            git(root, "reset", "--keep", revision)
+    except Fail as failure:
+        fail(f"{error}\nthe return to the starting commit {revision} failed: {failure}")
 
 
 def notice(number):
@@ -233,6 +238,8 @@ def resolve(root, current, installed, allow_milestone):
     """Runs the verification of each instruction step of the pending version and commits the work with the lock."""
     number = current["pending"]
     revision = preflight(root, allow_milestone, clean=False)
+    if subprocess.run(["git", "show", f"HEAD:{LOCK}"], cwd=root, capture_output=True).stdout != installed:
+        fail(f"{LOCK} differs from its commit: an update stopped early, restore the checkout first")
     files = migrate.installed(root)
     text = files.get(f"{migrate.FOLDER}{number}.md")
     if text is None:
@@ -248,6 +255,7 @@ def resolve(root, current, installed, allow_milestone):
         if not later:
             verify(root, "check")
         names = dirty_files(root)
+        print("commit " + ", ".join(names))
         git(root, "add", "-A", paths=names)
         git(root, "commit", "--only", "-m", f"Setup migration resolved: {number}", paths=names)
     except BaseException:
@@ -349,17 +357,18 @@ def update(args):
         for line in migrate.preview(root, found, args.trust_preview):
             print(line)
         return finish(root, revision, args, base, new, installed, tracked, edits, old_outputs, found)
+    scripts = True
     try:
         for item, script, _ in found:
             if script:
                 migrated(root, item, script, (old_rules, rules))
+        scripts = False
         if git(root, "rev-parse", "HEAD") != revision:
             tracked = set(git(root, "ls-files", "-z").split("\0"))
             edits = changes(root, tracked, base, new, current is None, origin, gone)
         finish(root, git(root, "rev-parse", "HEAD"), args, base, new, installed, tracked, edits, old_outputs, found)
-    except BaseException:
-        if git(root, "rev-parse", "HEAD") != revision or dirty_files(root):
-            rollback(root, revision)
+    except BaseException as error:
+        rollback(root, revision, error, scripts)
         raise
 
 

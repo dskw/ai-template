@@ -59,7 +59,7 @@ def declared(number, data):
             functions[node.name] = len(node.args.args)
     for node in ast.walk(tree):
         modules = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or "."] if isinstance(node, ast.ImportFrom) else []
-        if any(module.split(".")[0] in ("tools", "") for module in modules):
+        if any(module.split(".")[0] not in sys.stdlib_module_names for module in modules):
             fail(f"{name}: a migration imports the standard library only")
     moved, removed = values.get("MOVED"), values.get("REMOVED")
     if not isinstance(moved, dict) or not isinstance(removed, (list, tuple)) or any(functions.get(key) != 1 for key in FUNCTIONS):
@@ -183,7 +183,7 @@ def lint_errors(root=ROOT):
             try:
                 if kind in item:
                     parse(number, item[kind])
-            except (Fail, ValueError, IndexError) as error:
+            except (Fail, ValueError) as error:
                 errors.append(str(error) if isinstance(error, Fail) else f"{FOLDER}{number}.{kind}: {error}")
     return errors
 

@@ -82,12 +82,13 @@ Keep this test separate from project checks.
 7. After approval, use `publish` with the same arguments and `--approve DIGEST`. The tool checks again, pushes the branch and tag, publishes the assets and closes the listed issues.
 8. Verify the release on GitHub. If publication stops, check the remote branch, tag, assets and issues before retrying the same release. Never force a push.
 
-A change of a project file or a mixed file needs a migration in `tools/migrations/`. Setup files come from the release.
+A move, a removal or a rewrite of a project file or a mixed file needs a migration in `tools/migrations/`. Setup files come from the release.
+The installed runner executes the scripts of a newer release. A change of the script contract in `tools/migrate.py` raises the lock schema.
 
 | ID | Rule |
 |---|---|
 | MIG01 | A mechanical change ships `X.Y.Z.py` for its release. A release without such a change ships no script. |
-| MIG02 | The script declares `MOVED = {source: target}` and `REMOVED = [path]` as literals. The updater moves the files and merges along each move. |
+| MIG02 | The script declares `MOVED = {source: target}` and `REMOVED = [path]` as literals. The updater moves the files and merges along each move. A release ships no file at a path that a migration takes away. |
 | MIG03 | The script defines `check(root)` and `apply(root)`. `check` returns each open change. `apply` is safe to repeat and writes inside `root` only. It imports the standard library only. |
 | MIG04 | A change that needs judgment ships `X.Y.Z.md`: the title `# Migration X.Y.Z` and one table Step, Condition, Action, Verification. Max 4096 bytes. |
 | MIG05 | Each verification is one `python -m tools.<name>` command. It passes when the condition does not hold. |

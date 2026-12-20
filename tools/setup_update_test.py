@@ -184,7 +184,8 @@ def migrations():
         write_bytes(root / LOCK, zipfile.ZipFile(old).read(LOCK))
         write_bytes(root / MANIFEST, owners)
         # the full check needs a whole project, so the fixture records each call and the release check runs the real one
-        write(root / "tools/check.py", "import sys\nfrom pathlib import Path\n\nwith Path('.git/checks').open('a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n")
+        write(root / "tools/check.py", "import sys\nfrom pathlib import Path\n\nwith Path('.git/checks').open('a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n"
+              "if Path('.git/fail').exists():\n    Path('foreign.txt').write_text('work')\n    sys.exit(1)\n")
         command(sys.executable, "-B", "-m", "tools.provider")
         command("git", "init", "-b", "main")
         for key, value in (("user.name", "Setup"), ("user.email", "setup@example.invalid"), ("commit.gpgSign", "false")):
@@ -203,6 +204,13 @@ def migrations():
         update("apply", "migration 4.6.0 left open changes")
         if dirty_files(root) or command("git", "rev-parse", "HEAD") != start:
             fail("setup_update selftest: a failed migration changed the project")
+        package(new, "4.6.0", {name: data for name, data in files.items() if not name.endswith(".md") or name == "AGENTS.md"}, 2, owners)
+        write(root / ".git/fail", "")
+        update("apply", "tools.check failed")
+        if dirty_files(root) != ["foreign.txt"] or command("git", "rev-parse", "HEAD") != start or not (root / rules).is_file():
+            fail("setup_update selftest: a failed check keeps a migration commit or removes foreign work")
+        for name in ("foreign.txt", ".git/fail", ".git/checks"):
+            (root / name).unlink()
         package(new, "4.6.0", files, 2, owners)
         update("apply")
         subjects = command("git", "log", "--format=%s", f"{start.strip()}..HEAD").splitlines()
@@ -217,6 +225,13 @@ def migrations():
             fail("setup_update selftest: an update with a pending migration defers the full check")
         for action in ("check", "diff", "apply"):
             update(action, "pending migration 4.5.0")
+        write(root / "docs/notes.md", "See docs/IDEAS.md.\n")
+        update("resolve", "migration 4.5.0 step 1")
+        if lock((root / LOCK).read_bytes()).get("pending") != "4.5.0":
+            fail("setup_update selftest: a failed verification keeps the pending field")
+        write(root / LOCK, read(root / LOCK) + "\n")
+        update("resolve", "differs from its commit")
+        command("git", "checkout", "--", LOCK)
         write(root / "docs/notes.md", "See docs/design/IDEAS.md after the repair.\n")
         update("resolve")
         if (root / LOCK).read_bytes() != zipfile.ZipFile(new).read(LOCK) or dirty_files(root):
