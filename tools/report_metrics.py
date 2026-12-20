@@ -5,6 +5,10 @@ from tools import _lib, agent_report, benchmark, delivery, measurements, review_
 from tools.provider import PROVIDERS
 
 
+# a group of the agent table: a model that differs between its request and its transcript shows in the last two fields
+GROUP = ("provider", "role", "tier", "asked_model", "observed_model")
+
+
 def _runs(owners, unfinished):
     groups = defaultdict(list)
     if not owners:
@@ -22,10 +26,19 @@ def _runs(owners, unfinished):
                 tokens = row.get("tokens")
                 if tokens is None and provider == "claude":
                     tokens = agent_report.claude_total(row)
+                # a Codex run has the time of its tasks in milliseconds and no seconds
+                seconds = row.get("seconds")
+                if seconds is None and benchmark.valid(row.get("duration_ms")):
+                    seconds = row["duration_ms"] / 1000
+                gap = row.get("usage_gap")
                 groups[owners[plan]].append({
                     "provider": provider if provider in PROVIDERS else "unknown",
                     "role": role if role in roles else "unknown",
-                    "tokens": tokens, "seconds": row.get("seconds"),
+                    "tier": row.get("tier") if row.get("tier") in _lib.MODEL_TIERS else None,
+                    "asked_model": benchmark.label(row.get("asked_model")),
+                    "observed_model": benchmark.label(row.get("observed_model") or row.get("model")),
+                    "usage_gap": gap if gap in agent_report.USAGE_GAPS else None,
+                    "tokens": tokens, "seconds": seconds,
                 })
     except FileNotFoundError:
         pass
@@ -89,8 +102,12 @@ def _summary(milestone, plans, runs, events):
         records.append((plan, problems))
     groups = defaultdict(list)
     for run in runs:
-        groups[run["provider"], run["role"]].append(run)
-    agents = [{"provider": provider, "role": role, **_usage(group)} for (provider, role), group in sorted(groups.items())]
+        groups[tuple(run[key] or "" for key in GROUP)].append(run)
+    agents = []
+    for key, group in sorted(groups.items()):
+        gaps = Counter(run["usage_gap"] for run in group if run["usage_gap"] and run["tokens"] is None)
+        agents.append({**{name: value or None for name, value in zip(GROUP, key)}, **_usage(group),
+                       "usage_gap": gaps.most_common(1)[0][0] if gaps else None})
     return {
         "schema": 1,
         "id": milestone["id"],

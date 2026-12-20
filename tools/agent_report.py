@@ -271,7 +271,9 @@ def run_usage(lines, provider="claude", thread=None):
     seconds = before = duration = None
     limits = limits_source = app_total = None
     threads = set()
+    read_entries = 0
     for entry in entries(lines):
+        read_entries += 1
         if provider == "codex":
             params = entry.get("params")
             if isinstance(params, dict) and entry.get("method") == "thread/tokenUsage/updated":
@@ -301,10 +303,13 @@ def run_usage(lines, provider="claude", thread=None):
                         limits = rate_limits(message["rate_limits"], False)
                         limits_source = "transcript" if limits else None
                 elif message.get("type") == "task_complete":
-                    duration = count(message.get("duration_ms"))
-            if entry.get("type") != "response_item" or message.get("role") != "assistant":
+                    # a run holds one task per turn, and its time is their sum
+                    spent = count(message.get("duration_ms"))
+                    duration = spent if duration is None or spent is None else duration + spent
+            # the turn context of the rollout file names the model and the effort of the turn
+            if entry.get("type") != "turn_context" and (entry.get("type") != "response_item" or message.get("role") != "assistant"):
                 continue
-        elif provider == "claude":
+        elif provider in ("claude", "pi"):
             try:
                 stamp = datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
             except (KeyError, AttributeError, ValueError, TypeError, OSError, OverflowError):
@@ -317,7 +322,11 @@ def run_usage(lines, provider="claude", thread=None):
             if not own:
                 continue
             if isinstance(message.get("usage"), dict):
-                usage[message.get("id") or len(usage)] = message["usage"]
+                spent = message["usage"]
+                if provider == "pi":
+                    spent = {"input_tokens": spent.get("input"), "output_tokens": spent.get("output"), "total_tokens": spent.get("totalTokens"),
+                             "cache_read_input_tokens": spent.get("cacheRead"), "cache_creation_input_tokens": spent.get("cacheWrite")}
+                usage[message.get("id") or len(usage)] = spent
         else:
             continue
         for field, values in (("model", models), ("effort", efforts)):
@@ -372,9 +381,33 @@ def run_usage(lines, provider="claude", thread=None):
         "seconds": int(seconds) if seconds is not None else None,
         "duration_ms": duration,
     }
-    if provider == "claude":
+    if provider == "claude" or (provider == "pi" and combined is None):
         result["tokens"] = claude_total(result)
+    if result["tokens"] is None:
+        result["usage_gap"] = usage_gap(bool(read_entries), len(threads) > 1 and thread is None)
     return result
+
+
+# why a run has no tokens; the report names the gap of each group
+USAGE_GAPS = ("no transcript", "several threads", "no usage record")
+
+
+def usage_gap(transcript, threads):
+    if not transcript:
+        return USAGE_GAPS[0]
+    return USAGE_GAPS[1] if threads else USAGE_GAPS[2]
+
+
+def inferred_tier(provider, agent, model, project=None):
+    """The tier of a run without a request, when exactly one tier of the binding names the observed model."""
+    if not model:
+        return None
+    try:
+        table = profile_in_use(load_project() if project is None else project, provider)[1]
+    except Exception:
+        return None
+    tiers = [tier for tier, value in bound_tiers(table, agent).items() if model_and_effort(value)[0] == model]
+    return tiers[0] if len(tiers) == 1 else None
 
 
 def run_effort(tier, project, environment, agent=None):
@@ -460,7 +493,10 @@ def save_run(logs, invocation, provider, agent, status, root, usage, tracked=Tru
             "status": status,
             "profile": selected.get("profile"),
             "binding_profile": selected.get("binding_profile") or None,
-            "tier": selected.get("tier"),
+            "tier": selected.get("tier") or inferred_tier(provider, agent, usage["model"]),
+            "tier_source": "request" if selected.get("tier") else "model" if inferred_tier(provider, agent, usage["model"]) else None,
+            "promoted_from": selected.get("promoted_from"),
+            "reason": selected.get("reason"),
             "asked_model": selected.get("model") if selected.get("model") != "inherit" else None,
             "asked_effort": selected.get("effort") or None,
             "observed_model": usage["model"] or None,
@@ -768,6 +804,21 @@ def selftest():
             errors.append("inheritance does not identify a requested model")
         elif rows[2]["tier"] or rows[2]["input"] is not None or rows[3]["status"] != "failed" or rows[3]["observed_model"]:
             errors.append("missing metrics and old tier files must not supply a measurement")
+        done = {"type": "event_msg", "payload": {"type": "task_complete", "duration_ms": 600}}
+        rollout = [{"type": "turn_context", "payload": {"model": "actual", "effort": "high"}}, done, done]
+        turns = run_usage(rollout, "codex")
+        if [turns[key] for key in ("model", "effort", "duration_ms", "usage_gap")] != ["actual", "high", 1200, "no usage record"]:
+            errors.append(f"a Codex run takes model and effort from its turn context and sums the time of its tasks: {turns}")
+        spent = {"input": 5, "output": 3, "cacheRead": 2, "cacheWrite": 1, "totalTokens": 11}
+        session = [{"message": {"role": "assistant", "model": "local", "usage": spent}}, {"message": {"role": "assistant", "model": "local", "usage": spent}}]
+        local = run_usage(session, "pi")
+        if [local[key] for key in ("model", "input", "output", "cache_read", "tokens")] != ["local", 10, 6, 4, 22] or "usage_gap" in local:
+            errors.append(f"a Pi run counts the usage of each assistant message: {local}")
+        if run_usage([], "pi").get("usage_gap") != "no transcript" or run_usage([{"message": {"role": "assistant"}}], "pi").get("usage_gap") != "no usage record":
+            errors.append("a run without tokens names the gap")
+        binding = {"models": {"codex": {"light": "small", "standard": "base", "deep": "base"}}}
+        if inferred_tier("codex", "reviewer", "small", binding) != "light" or inferred_tier("codex", "reviewer", "base", binding) or inferred_tier("codex", "reviewer", None, binding):
+            errors.append("a run without a request takes its tier from the one tier that binds the observed model")
         if not temporary_only({"tools": ["read", "grep"], "edit_allow": []}) or temporary_only({"tools": ["read", "write"], "edit_allow": []}):
             errors.append("a read-only worker can finish on a dirty worktree, a writer cannot")
         from concurrent.futures import ThreadPoolExecutor
