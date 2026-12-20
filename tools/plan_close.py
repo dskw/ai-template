@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from tools import licenses, memory_lint, progress, review, security, test
 from tools.review import BOUNDARIES
 from tools._lib import (
-    MAX_ROUNDS,
+    max_rounds,
     PARK_BRANCH,
     PLANS,
     RECORD_WORDS,
@@ -353,12 +353,12 @@ def plan_rounds(problems):
 
 def plan_problem_errors(problems):
     errors = problem_errors(plan_rows(problems), PLAN_HINT, plan_rounds(problems))
-    return errors + problem_errors(step_problem_rows(problems), PLAN_HINT, MAX_ROUNDS)
+    return errors + problem_errors(step_problem_rows(problems), PLAN_HINT, max_rounds())
 
 
 def open_plan_important(problems):
     held = plan_rounds(problems)
-    return open_important(plan_rows(problems), held) + open_important(step_problem_rows(problems), MAX_ROUNDS)
+    return open_important(plan_rows(problems), held) + open_important(step_problem_rows(problems), max_rounds())
 
 
 def sync():
@@ -417,8 +417,8 @@ def reviewed():
     if open_steps(plan, milestone, problems):
         fail("steps are not complete: " + " ".join(open_steps(plan, milestone, problems)))
     count, restart = review.prepare(plan, problems, "plan")
-    if not restart and count >= MAX_ROUNDS:
-        fail(f"the round cap is {MAX_ROUNDS}: record the pass, or {PLAN_HINT}")
+    if not restart and count >= max_rounds():
+        fail(f"the round cap is {max_rounds()}: record the pass, or {PLAN_HINT}")
     if not restart and count and not further_round(plan_rows(problems), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then record the pass")
     base, last = review_bases(plan, subjects())

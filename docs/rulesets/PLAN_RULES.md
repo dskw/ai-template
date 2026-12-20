@@ -204,7 +204,7 @@ sequenceDiagram
         I->>T: step_close review
         T-->>I: record revision and reason for plan review
     else full step review
-    loop max 3 rounds, a further round only after an Important or a re-raised problem
+    loop max_review_rounds rounds, a further round only after an Important or a re-raised problem
         I->>T: step_close review
         I->>R: diff, plan diff, evidence, notes
         R-->>I: problems or zero problems
@@ -225,11 +225,11 @@ sequenceDiagram
 | ID | Rule |
 |---|---|
 | D1000 | Prove a step with output. `python -m tools.test` writes the evidence, not the agent. |
-| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` can defer its review to the plan review. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
+| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` or the binding `review_mode = "plan"` can defer its review to the plan review. A security scope, an approval path or a setup path in the step changes keeps its step review. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
 | D1002 | Give the reviewer notes of max 10 lines on why the change has this form. |
-| D1003 | Answer each problem. A step has max 3 review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. A fix of documents only gets the check of the main session, not a round. |
+| D1003 | Answer each problem. A step has max `max_review_rounds` review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. A fix of documents only gets the check of the main session, not a round. |
 | D1004 | A later round reviews the new diff and the answers of the round before. A `Nit` of the last round needs no check. |
-| D1005 | An `Important` problem that round 3 posts gets one short check of its fix. An `Important` problem that round 3 or the short check re-raises is open. Revert the step and use a different approach. |
+| D1005 | An `Important` problem that the last round posts gets one short check of its fix. An `Important` problem that the last round or the short check re-raises is open. Revert the step and use a different approach. |
 | D1006 | A step has one new attempt. After the second attempt fails, block the step and ask the user. The user can also accept the open problem of a step in progress: `step_close unblock` writes the decision of `--answer`, and the step goes on. |
 | D1007 | No other step starts while a step has the state `blocked`. |
 | D1008 | The agent commits during a step as often as necessary, with a message of its own. A tool commits each of its own state writes at once. |
@@ -279,7 +279,7 @@ flowchart TD
 | D1106 | The writes of the close after the merge change no source file and no test file. The plan gate refuses such a change. |
 | D1107 | Round 1 of the plan review starts with a run of the whole suite and of each `COMMAND` check of the `Verification` section in the worktree. A test that fails there or at the plan merge goes into the task of the plan review. The review posts it as an `Important` problem, and a fix step carries the fix. |
 | D1108 | A failing acceptance check does not block the plan close. An acceptance command without a binding is a failing check. The feature stays `in progress`. |
-| D1109 | The plan review has max 3 rounds, a further round only after an `Important` or a re-raised problem, and the short check of D1005. An `Important` problem open after that gets a fix step. |
+| D1109 | The plan review has max `max_review_rounds` rounds, a further round only after an `Important` or a re-raised problem, and the short check of D1005. An `Important` problem open after that gets a fix step. |
 | D1110 | A fix step runs under the step rules. The plan review runs again after it. |
 | D1111 | Each rule id gets max one fix step per plan close. After that, block the plan and ask the user. |
 | D1112 | The user chooses `accept`, `drop` or `stop` for a blocked plan. `accept`: the tool closes the problem with the reason of the user. Run `bug-report` for it. `drop`: the tool drops the feature or the bug. The plan closes without that id in `done`. `stop`: `python -m tools.plan_close stop` closes the plan with its complete steps. Each id with an open step stays open in the milestone, and the next plan reads the open problems. A block is only for an open `Important` problem. |

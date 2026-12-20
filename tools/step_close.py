@@ -47,7 +47,7 @@ from tools._lib import (
     main,
     manual_answer,
     next_id,
-    MAX_ROUNDS,
+    max_rounds,
     open_important,
     further_round,
     open_milestone,
@@ -138,6 +138,9 @@ DEFER_REFUSED = ("no deferral, the usual round follows: a deferral needs a featu
                  "and up to eight short replacements of plain prose")
 
 
+MODE_REFUSED = "review_mode plan: no deferral, the usual round follows: a security scope, an approval path or a setup path needs a step review"
+
+
 def isolated_text(plan, milestone, problems, step_id, base, scope):
     project = load_project()
     files = reviews.text_files(project)
@@ -181,13 +184,24 @@ def isolated_text(plan, milestone, problems, step_id, base, scope):
     return path if reviews.text_change(path, patch) else None
 
 
+def plan_mode_deferral(problems, step_id, base, scope):
+    """Whether `review_mode = "plan"` defers the review of the step: no round started, no security scope, no approval path
+    and no setup path among the changes."""
+    if load_project().get("review_mode", "step") != "plan" or step_rows(problems, step_id) or last_record(problems, step_id) != "step started":
+        return False
+    if not scope.startswith("security review: no,"):
+        return False
+    names = git("diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
+    return not setup_changes(names) and not any(any_match(name, approval_patterns()) for name in names)
+
+
 def review(step_id, full=False):
     plan, milestone, problems, row = context(step_id)
     if row["State"] != "in progress":
         fail(f"step {step_id} has state {row['State']}")
     count, restart = reviews.prepare(plan, problems, step_id)
-    if not restart and count >= MAX_ROUNDS:
-        fail(f"the round cap is {MAX_ROUNDS}: answer the problems, then close the step, or {STEP_HINT}")
+    if not restart and count >= max_rounds():
+        fail(f"the round cap is {max_rounds()}: answer the problems, then close the step, or {STEP_HINT}")
     if not restart and count and not further_round(step_rows(problems, step_id), count):
         fail(f"round {count} posted no Important problem and re-raised no problem: answer the problems, then close the step")
     base = step_base(problems, step_id)
@@ -203,10 +217,15 @@ def review(step_id, full=False):
         if reviews.deferral(problems, step_id) and not reviews.gate(plan, problems, step_id):
             print(reviews.deferred_lines(problems)[-1])
             return
-        if path := isolated_text(plan, milestone, problems, step_id, base, scope):
-            reviews.defer(plan, problems, step_id, path, paths)
+        if plan_mode_deferral(problems, step_id, base, scope):
+            reviews.defer(plan, problems, step_id, paths)
             return
-        if reviews.text_files(load_project()):
+        if path := isolated_text(plan, milestone, problems, step_id, base, scope):
+            reviews.defer(plan, problems, step_id, paths, path)
+            return
+        if load_project().get("review_mode", "step") == "plan":
+            print(MODE_REFUSED)
+        elif reviews.text_files(load_project()):
             print(DEFER_REFUSED)
     reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths)
     print(f"review round {count + 1} of step {step_id}")
@@ -1334,7 +1353,21 @@ def text_review_cases():
     errors = [name for name, path, lines, wanted in cases if reviews.text_change(path, header + lines) != wanted]
     invalid = ("docs/guide/routes.md", ["../route.md"], ["*.md"], ["main.py"], [1])
     errors += [f"invalid path list {files}" for files in invalid if reviews.text_files({"defer_text_reviews": files}) is not None]
-    return errors, len(cases) + len(invalid)
+    bindings = (
+        ({}, 0), ({"review_mode": "plan", "max_review_rounds": 1}, 0), ({"max_review_rounds": 4}, 0), ({"review_mode": "both"}, 1),
+        ({"review_mode": 1}, 1), ({"max_review_rounds": 0}, 1), ({"max_review_rounds": "3"}, 1), ({"max_review_rounds": True}, 1),
+    )
+    errors += [f"binding {binding}: {len(reviews.binding_errors(binding))} errors, expected {wanted}" for binding, wanted in bindings if len(reviews.binding_errors(binding)) != wanted]
+    caps = (({}, 3), ({"max_review_rounds": 1}, 1), ({"max_review_rounds": 4}, 4), ({"max_review_rounds": 0}, 3))
+    errors += [f"max_rounds({binding}) is not {wanted}" for binding, wanted in caps if max_rounds(binding) != wanted]
+    row = {"Step": "S01", "Rule": "C001", "Topic": "t", "Location": "l", "Trigger": "t", "Class": "c", "Fix": "f", "ID": "N01",
+           "Severity": "Important", "Answer": "fixed abc1234", "Check": ""}
+    gate = (("round 1 of 1 is the last", 1, 1, True), ("round 3 of 4 is not the last", 3, 4, False), ("round 4 of 4 is the last", 4, 4, True))
+    for title, held, limit, last in gate:
+        rows = [{**row, "Round": str(held)}]
+        if bool(open_important(rows, held, limit)) != last or ("Important problem posted in round" in " ".join(problem_errors(rows, "x", held, limit))) != last:
+            errors.append(f"gate: {title}")
+    return errors, len(cases) + len(invalid) + len(bindings) + len(caps) + len(gate)
 
 
 def input_cases():

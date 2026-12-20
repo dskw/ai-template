@@ -1122,8 +1122,8 @@ def row_errors(row, header=PROBLEM_HEADER):
         errors.append("D900: the id must have the form N[NN]")
     if row["Step"] != "plan" and not STEP_ID.match(row["Step"]):
         errors.append("D900: Step must be a step id or 'plan'")
-    if row["Round"] not in ROUNDS:
-        errors.append("D1003: Round must be 1, 2 or 3")
+    if row["Round"] not in map(str, range(1, max_rounds() + 1)):
+        errors.append(f"D1003: Round must be a number from 1 to {max_rounds()}")
     if row["Severity"] not in SEVERITIES:
         errors.append("docs/rulesets/REVIEW_RULES.md, Problem format: Severity must be Important, Nit or Pre-existing")
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):
@@ -1147,10 +1147,20 @@ def settled(row):
     return row["Severity"] == "Pre-existing" or row["Answer"].startswith(TOOL_ANSWERS)
 
 
-# a review has max 3 rounds; a further round runs only when the round before posted an Important problem or a check
-# re-raised a problem
-ROUNDS = ("1", "2", "3")
-MAX_ROUNDS = len(ROUNDS)
+# a review has max `max_review_rounds` rounds, default 3; a further round runs only when the round before posted an
+# Important problem or a check re-raised a problem
+DEFAULT_ROUNDS = 3
+
+
+def max_rounds(project=None):
+    """The `max_review_rounds` binding, the default without a valid value. `project.py` reports an invalid value."""
+    if project is None:
+        try:
+            project = tomllib.loads(read(PROJECT_FILE)) if PROJECT_FILE.exists() else {}
+        except tomllib.TOMLDecodeError:
+            project = {}
+    value = project.get("max_review_rounds", DEFAULT_ROUNDS)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else DEFAULT_ROUNDS
 
 
 def posted_important(rows, round_number):
@@ -1163,10 +1173,10 @@ def further_round(rows, round_number):
     return posted_important(rows, round_number) or any(row["Check"].startswith("re-raised") and not settled(row) for row in rows)
 
 
-def problem_errors(rows, hint, held):
+def problem_errors(rows, hint, held, limit=None):
     """The gate errors of the problem rows of one subject after `held` review rounds."""
     errors = []
-    last = held >= MAX_ROUNDS
+    last = held >= (limit or max_rounds())
     by_id = {row["ID"]: row for row in rows}
     for row in rows:
         if settled(row):
@@ -1194,10 +1204,10 @@ def problem_errors(rows, hint, held):
     return errors
 
 
-def open_important(rows, held):
+def open_important(rows, held, limit=None):
     """The Important problems that stay open after `held` rounds: unanswered, re-raised in the last round, or
     posted in the last round without the short check of their fix."""
-    last = held >= MAX_ROUNDS
+    last = held >= (limit or max_rounds())
     return [
         row["ID"]
         for row in rows
