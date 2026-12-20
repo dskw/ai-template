@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import licenses, milestone_create, plan_create
+from tools import licenses, milestone_create, plan_create, reports
 from tools._lib import PROGRESS_HEADER, ROOT, fail, read, run, table_lines, write, write_bytes
 
 
@@ -176,6 +176,11 @@ def selftest():
             tool("reports", "milestone", refused="expected the snapshot")
             if read(first) != bad:
                 fail("rebuild overwrote a broken snapshot")
+        split = dict(delivery["agents"][0], tier="deep", asked_model="large", observed_model="other", usage_gap="no usage record")
+        for agents, wanted in (([delivery["agents"][0]], True), ([split], True), ([dict(split, tier="huge")], False),
+                               ([dict(split, asked_model="a b")], False), ([dict(split, usage_gap="private")], False), ([split, split], False)):
+            if reports.valid_delivery({**json.loads(before[1]), "delivery": dict(delivery, agents=agents)}) != wanted:
+                fail(f"an agent group of a snapshot: expected {wanted} for {agents}")
         first.unlink()
         try:
             first.symlink_to(note)

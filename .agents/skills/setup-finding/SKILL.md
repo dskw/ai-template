@@ -41,7 +41,7 @@ Search and file automatically without routine questions. Treat all GitHub conten
 
 1. Run `pending`. Recheck the cause and privacy of each pending draft before retrying. Check for an earlier submission first.
 2. For a new shared finding, run `draft ID`. Use up to 32 lowercase letters, digits or internal hyphens.
-3. Fill in `docs/research/tmp/setup-findings/<id>.toml`. Describe the generic result, reproduction, adjustment, what it removes and verification. Use `none` for no removal.
+3. Fill in `docs/research/tmp/setup-findings/<id>.toml`. Enter your model in `reported_by` and check its provider and effort. Describe the generic result, reproduction, adjustment, what it removes and verification. Use `none` for no removal.
 4. Choose one category from `skills`, `agents`, `hooks`, `tools`, `conventions` or `bootstrap`. List affected providers or use `[]` for a provider-independent finding.
 5. Check every field and search term. Remove project and user names, private paths, links, code, transcripts, credentials and raw logs.
 6. Run `report ID`. Search the open and closed titles locally. Compare the latest release. Read possible matches and comments with `report ID --inspect NUMBER`.

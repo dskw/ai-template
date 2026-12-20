@@ -8,6 +8,7 @@ from tools._lib import (
     AGENT_ANSWER,
     CLOSED_ANSWER,
     asked,
+    asked_review,
     changed_since,
     plan_changes,
     plan_diff,
@@ -213,6 +214,8 @@ def review(step_id, full=False):
     if not restart and count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
         fail(DOCUMENT_FIXES)
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
+    if restart:
+        tier = reviews.restart_tier(problems, step_id, tier)
     if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
         fail(error)
     scope = security.scope(base) if count == 0 or restart else None
@@ -231,9 +234,9 @@ def review(step_id, full=False):
             print(MODE_REFUSED)
         elif reviews.text_files(load_project()):
             print(DEFER_REFUSED)
-    reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths)
+    reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths, tier)
     print(f"review round {count + 1} of step {step_id}")
-    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
+    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked_review(step_id, tier, scope=scope)))
 
 
 def missing_evidence_error(plan, step_id, verification):
@@ -292,18 +295,26 @@ def review_lines(tier, start_commit, evidence, sources, scope=None):
     return lines + ([scope] if scope else [])
 
 
-def short_check(subject_id):
-    """Prints the tier of the short check after the last review round of a step or of the plan review."""
+def short_check_tier(subject_id):
+    """The tier of the short check after the last review round of a step or of the plan review, or None when the fixes
+    change only documents."""
     plan, problems = problem_context()
     active = reviews.current(plan, problems, subject_id)
     if error := active.error():
         fail(error)
     since = active.revision
     if documents_only(plan_changes(since), code_folders()):
+        return None
+    return review_tier(changed_since(since), code_folders(), False)
+
+
+def short_check(subject_id):
+    """Prints the tier of the short check after the last review round of a step or of the plan review."""
+    tier = short_check_tier(subject_id)
+    if tier is None:
         print(f"tier: none, {DOCUMENT_FIXES}")
         return
-    tier = review_tier(changed_since(since), code_folders(), False)
-    print("\n".join([f"tier: {tier}", *asked(plan["dir"], "reviewer", tier)]))
+    print("\n".join([f"tier: {tier}", *asked_review(subject_id, tier, True)]))
 
 
 def own_diff(subject_id):

@@ -404,6 +404,11 @@ def milestone_branch(milestone):
     return f"milestone/{milestone['id']}-{milestone['name']}"
 
 
+# the model of a provenance line: no link and no mention can form in a public text
+ACTOR_MODEL = r"(?!.*//)[a-zA-Z0-9](?:[a-zA-Z0-9._:/+-]|(?<=[a-zA-Z0-9])@){0,127}"
+ACTOR = rf"(?:claude|codex|antigravity|pi), {ACTOR_MODEL}, effort [a-z]{{1,16}}"
+
+
 PARKED_SUBJECT = "Milestone parked: "
 
 
@@ -555,6 +560,18 @@ def asked(plan_dir, agent, tier):
     bound = asked_lines(agent, tier, profile_project(), provider) if provider else []
     option = "" if provider else " --provider <session-provider>"
     return [*bound, f"python -m tools.routing request{option} --agent {agent} --tier {tier}"]
+
+
+def asked_review(target, tier, short=False, scope=None):
+    """The lines that a review start or a short check prints: the bound model and the routing command of the target."""
+    provider = os.environ.get("SETUP_PROVIDER")
+    bound = asked_lines("reviewer", tier, profile_project(), provider) if provider else []
+    option = "" if provider else " --provider <session-provider>"
+    command = f"python -m tools.routing review {target}{option}"
+    lines = [*bound, command + (" --short-check" if short else "")]
+    if scope and scope.startswith("security review: yes"):
+        lines.append(command + " --scope security")
+    return lines
 
 
 def require_main():

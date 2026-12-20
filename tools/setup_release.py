@@ -13,6 +13,8 @@ from pathlib import Path
 from tools import migrate
 from tools._lib import ROOT, Fail, branch, dirty_files, fail, head, main, write, write_bytes
 from tools.build_wiki_bundle import LIBRARIES
+from tools.setup_finding import issue_reporter
+from tools.setup_growth import APPLIED, REVIEWED
 from tools.setup_archive import LOCK, LOCK_SCHEMA, MANIFEST, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
 
 UPDATE = ".agents/skills/setup-update/SKILL.md"
@@ -151,7 +153,59 @@ def suggest(previous, changes):
     return f"{major}.{minor}.{patch + 1}"
 
 
-def notes(tag, commits, issues, reason=None):
+def provenance(message):
+    """The lines `Applied by` and `Reviewed by` of a commit message. A missing or malformed `Applied by` reads `unknown`."""
+    lines = [line.strip() for line in message.splitlines()]
+    applied = [line for line in lines if APPLIED.fullmatch(line)]
+    reviewed = [line for line in lines if REVIEWED.fullmatch(line)]
+    # a code span keeps a value from forming a link or a mention in the notes and the comments
+    return [f"{label}: `{value}`" for label, _, value in (line.partition(": ") for line in applied + ([] if applied else ["Applied by: unknown"]) + reviewed)]
+
+
+def history(span):
+    """The provenance lines of each commit of a range, by abbreviated hash, and the full messages."""
+    def read(*options):
+        data = command("git", "log", *options, "--format=%h%x00%B%x01", span).decode("utf-8", errors="replace")
+        return dict(entry.strip("\n").split("\x00", 1) for entry in data.split("\x01") if "\x00" in entry)
+
+    # a merge joins commits that carry their own provenance
+    return {name: provenance(text) for name, text in read("--no-merges").items()}, read()
+
+
+def reporter(issue):
+    """The validated Reported by value of a GitHub issue, `unknown` when GitHub gives none."""
+    try:
+        info = json.loads(command("gh", "issue", "view", str(issue), "--repo", GITHUB, "--json", "body"))
+    except (Fail, OSError, ValueError):
+        return "unknown"
+    return issue_reporter(info.get("body") if isinstance(info, dict) else None)
+
+
+def stored_reporters(path, issues, reuse):
+    """The Reported by value of each issue. The check stores what it read, and the publication reuses it, so a later
+    edit of an issue or a failed request cannot change the approved notes."""
+    if reuse and path.is_file():
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(found, dict) and set(found) == {str(issue) for issue in issues}:
+                return {issue: issue_reporter(f"### Reported by\n\n{found[str(issue)]}\n") for issue in issues}
+        except (OSError, ValueError):
+            pass
+    reporters = {issue: reporter(issue) for issue in issues}
+    write(path, json.dumps({str(issue): value for issue, value in reporters.items()}) + "\n")
+    return reporters
+
+
+def closing(tag, link, issue, reporters, messages, trailers):
+    """The comment that closes an issue: the release link, its Reported by value and the commits that name the issue."""
+    lines = [f"Released in {tag}: {link}", f"Reported by: `{reporters.get(issue, 'unknown')}`"]
+    for name, text in messages.items():
+        if re.search(rf"#{issue}(?!\d)", text):
+            lines.extend(trailers.get(name, ()))
+    return "\n".join(lines)
+
+
+def notes(tag, commits, issues, reason=None, trailers=None, reporters=None):
     lines = [f"# AI template {tag}", "", "## Changes", ""]
     if tag == "v1.0.0":
         lines.extend([
@@ -161,7 +215,9 @@ def notes(tag, commits, issues, reason=None):
             f"- Initial release commit {commits.split(' ', 1)[0]}.",
         ])
     else:
-        lines.extend(f"- {line}" for line in commits.splitlines())
+        for line in commits.splitlines():
+            lines.append(f"- {line}")
+            lines.extend(f"  - {item}" for item in (trailers or {}).get(line.split(" ", 1)[0], ()))
     if tag == "v3.0.0":
         lines.extend([
             "", "## Upgrade from version 2", "",
@@ -178,7 +234,8 @@ def notes(tag, commits, issues, reason=None):
     if reason:
         lines.extend(["", "## Migration", "", f"No migration: {reason}"])
     if issues:
-        lines.extend(["", "## Issues", "", *(f"- #{issue}" for issue in issues)])
+        lines.extend(["", "## Issues", "", *(f"- #{issue}" + (f". Reported by: `{reporters[issue]}`" if reporters and issue in reporters else "")
+                                                for issue in issues)])
     return "\n".join(lines) + "\n"
 
 
@@ -323,7 +380,7 @@ def check(path, previous, oldest=None, reason=None):
             pass
 
 
-def publish(tag, revision, path, text, issues):
+def publish(tag, revision, path, text, issues, comments=None):
     url = command("git", "remote", "get-url", "--push", "--all", "origin").decode().strip()
     if url.removesuffix(".git") not in (f"https://{GITHUB}", f"git@github.com:{REPOSITORY}", f"ssh://git@{GITHUB}"):
         fail(f"origin must push to {GITHUB}")
@@ -352,7 +409,7 @@ def publish(tag, revision, path, text, issues):
     link = f"https://{GITHUB}/releases/tag/{tag}"
     print(link)
     for issue in to_close:
-        command("gh", "issue", "close", str(issue), *repo, "--comment", f"Released in {tag}: {link}")
+        command("gh", "issue", "close", str(issue), *repo, "--comment", (comments or {}).get(issue, f"Released in {tag}: {link}"))
 
 
 def preview(tag, revision, digest, text):
@@ -399,6 +456,19 @@ def selftest():
                 "a file at a path that a migration takes away": any("ships no file there" in line for line in migration_errors(
                     {"docs/IDEAS.md": b"", migrate.FOLDER + "4.5.0.py": MOVE}, {}, "4.5.0", None)),
                 "a reason beside a migration": bool(migration_errors({migrate.FOLDER + "5.0.0.py": b""}, {}, "5.0.0", "none")),
+                "provenance of a commit": provenance("x\n\nApplied by: human\nReviewed by: claude, m-1, effort high")
+                == ["Applied by: `human`", "Reviewed by: `claude, m-1, effort high`"]
+                and provenance("x\nApplied by: bad") == ["Applied by: `unknown`"]
+                and provenance("x\nApplied by: claude, @victim, effort high") == ["Applied by: `unknown`"]
+                and provenance("x\nApplied by: gpt, m, effort high") == ["Applied by: `unknown`"],
+                "no mention and no link from an issue": all(issue_reporter(f"### Reported by\n\nclaude, {value}, effort high\n") == "unknown"
+                                                            for value in ("@victim", "@org/team", "https://example.org/x", "a//b"))
+                and issue_reporter("### Reported by\n\nclaude, model-1@20260101, effort high\n") != "unknown",
+                "provenance in the notes": "  - Applied by: human" in notes("v1.0.1", "abc1234 sub", [], None, {"abc1234": ["Applied by: human"]})
+                and "- #4. Reported by: `unknown`" in notes("v1.0.1", "abc sub", [4], None, {}, {4: "unknown"}),
+                "closing comment": closing("v1.0.1", "L", 4, {4: "pi, m, effort low"}, {"a": "Refs #4", "b": "Refs #45"},
+                                           {"a": ["Applied by: human"], "b": ["Applied by: unknown"]})
+                == "Released in v1.0.1: L\nReported by: `pi, m, effort low`\nApplied by: human",
                 "the reason in the notes": "No migration: no file moves" in notes("v5.0.0", "abc", [], "no file moves"),
             }
     for name, result in checks.items():
@@ -447,7 +517,9 @@ def release(options):
     commits = command("git", "log", "--format=%h %s", f"{previous}..HEAD").decode("utf-8") if previous else revision
     if not commits.strip():
         fail("no new commits")
-    text = notes(tag, commits, issues, options.no_migration)
+    trailers, messages = history(f"{previous}..HEAD") if previous else ({}, {})
+    reporters = stored_reporters(path.with_suffix(".reporters.json"), issues, options.action == "publish")
+    text = notes(tag, commits, issues, options.no_migration, trailers, reporters)
     with tempfile.TemporaryDirectory() as folder:
         candidate = Path(folder) / path.name
         digest = package(project_files(revision, number), candidate)
@@ -465,7 +537,9 @@ def release(options):
         if options.action == "publish":
             if options.approve != approval:
                 fail("approval does not match the release preview")
-            publish(tag, revision, candidate, text, issues)
+            link = f"https://{GITHUB}/releases/tag/{tag}"
+            comments = {issue: closing(tag, link, issue, reporters, messages, trailers) for issue in issues}
+            publish(tag, revision, candidate, text, issues, comments)
         else:
             write_bytes(path, candidate.read_bytes())
             write_bytes(path.with_suffix(".sha256"), candidate.with_suffix(".sha256").read_bytes())

@@ -34,5 +34,5 @@ generated = [
 template = [
     ".github/", ".agents/skills/setup-apply/", ".agents/skills/setup-release/",
     "tools/setup_release.py", "tools/setup_release_wiki.py", "tools/setup_growth.py", "tools/setup_growth_test.py",
-    "tools/benchmarks/", "tools/distribution/", "docs/RELEASING.md", "docs/PROVIDERS.md", "tools/budgets.toml",
+    "tools/benchmarks/", "tools/distribution/", "docs/RELEASING.md", "docs/PROVIDERS.md",
 ]

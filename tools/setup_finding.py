@@ -1,6 +1,7 @@
 import argparse
 import json
 import re
+import os
 import subprocess
 import tomllib
 
@@ -21,6 +22,10 @@ FIELDS = {
     "verification": "Verification",
 }
 REVISION = re.compile(r"[0-9a-f]{40}")
+MODEL = re.compile(_lib.ACTOR_MODEL)
+EFFORT = re.compile(r"[a-z]{1,16}")
+EFFORT_VARIABLES = ("CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+REPORTED = re.compile(_lib.ACTOR)
 PRIVATE = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Z0-9_-]{12,}\b|\bAKIA[A-Z0-9]{16}\b"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -83,6 +88,12 @@ def scaffold(path):
         lines.append(f'installed_revision = "{revision}"')
     if release:
         lines.append(f'installed_version = "{release}"')
+    provider = os.environ.get("SETUP_PROVIDER", "")
+    # the effort variables belong to Claude Code, so another provider leaves the effort to the agent
+    names = EFFORT_VARIABLES if provider == "claude" else ()
+    effort = next((value for value in map(os.environ.get, names) if value and EFFORT.fullmatch(value.lower())), "")
+    # an inline table, so a key that the agent appends stays at the top level
+    lines.append(f'reported_by = {{ provider = "{provider if provider in PROVIDERS else ""}", model = "", effort = "{effort.lower()}" }}')
     try:
         write(path, "\n".join(lines) + "\n")
     except OSError:
@@ -100,12 +111,30 @@ def public_text(value, field, limit):
     return value.strip()
 
 
+def reported_by(value):
+    """The validated reporter of a draft table, or None."""
+    if not isinstance(value, dict) or value.keys() != {"provider", "model", "effort"}:
+        return None
+    provider, model, effort = (value[key] for key in ("provider", "model", "effort"))
+    if (provider not in PROVIDERS or not isinstance(model, str) or not MODEL.fullmatch(model)
+            or not isinstance(effort, str) or not EFFORT.fullmatch(effort)):
+        return None
+    return f"{provider}, {model}, effort {effort}"
+
+
+def issue_reporter(text):
+    """The Reported by value of an issue body, or `unknown` when it is absent or invalid."""
+    _, heading, section = ("\n" + (text or "").replace("\r\n", "\n")).partition("\n### Reported by\n\n")
+    line = section.partition("\n")[0].strip() if heading else ""
+    return line if REPORTED.fullmatch(line) and line.split(", ")[0] in PROVIDERS else "unknown"
+
+
 def load_draft(data):
     try:
         draft = tomllib.loads(data.decode("utf-8"))
     except (UnicodeError, ValueError, RecursionError):
         fail("The draft must use UTF-8 TOML.")
-    if draft.keys() - {"title", "category", "providers", "installed_revision", "installed_version", *FIELDS}:
+    if draft.keys() - {"title", "category", "providers", "installed_revision", "installed_version", "reported_by", *FIELDS}:
         fail("The draft contains an unknown field.")
     draft["title"] = public_text(draft.get("title"), "title", 120)
     if any(char in draft["title"] for char in "\n\t"):
@@ -113,13 +142,21 @@ def load_draft(data):
     for field in FIELDS:
         draft[field] = public_text(draft.get(field), field, 4000)
     if _lib.PROJECT_FILE.exists():
-        content = "\n".join(draft[key] for key in ("title", *FIELDS))
+        named = draft["reported_by"].get("model") if isinstance(draft.get("reported_by"), dict) else ""
+        content = "\n".join([*(draft[key] for key in ("title", *FIELDS)), named if isinstance(named, str) else ""])
         terms = _lib.load_project().get("product_terms")
         if not isinstance(terms, list) or not terms or not all(isinstance(term, str) and term.strip() for term in terms):
             fail("Check product_terms in tools/project.toml before reporting.")
         for term in terms:
             if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", content, re.I):
                 fail("Remove project terms from the title and public text.")
+    model = draft["reported_by"].get("model") if isinstance(draft.get("reported_by"), dict) else None
+    if isinstance(model, str) and model.strip():
+        public_text(model, "reported_by.model", 128)
+    draft["reported_by"] = reported_by(draft.get("reported_by"))
+    if draft["reported_by"] is None:
+        fail("Fill [reported_by] with provider from " + ", ".join(PROVIDERS)
+             + ", a model of 1 to 128 characters from a-z, A-Z, 0-9 and . _ : / @ + - that starts with a letter or a digit and an effort of 1 to 16 lowercase letters (unknown is allowed).")
     if draft.get("category") not in CATEGORIES:
         fail(f"Choose one category from {', '.join(CATEGORIES)}.")
     providers = draft.get("providers")
@@ -147,6 +184,7 @@ def body(draft):
     sections = {heading: draft[field] for field, heading in FIELDS.items()}
     sections["Providers"] = ", ".join(draft["providers"]) or "Provider-independent"
     sections["Category"] = draft["category"]
+    sections["Reported by"] = draft["reported_by"]
     sections["Installed template revision"] = draft["installed_revision"]
     if draft["installed_version"]:
         sections["Installed template version"] = draft["installed_version"]

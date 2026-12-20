@@ -358,10 +358,25 @@ def review_cases(mode):
                     errors.append(f"a kept step review in plan mode does not name its conditions, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 if mode == "default":
+                    if "python -m tools.routing review S01" not in output or "routing request" in output:
+                        errors.append(f"the review start does not print the routing command, got {output}")
+                    tool("routing", "request", "--agent", "reviewer", "--tier", "deep", refused="tools.routing review S01")
+                    tool("routing", "show", "--task", "security", refused="tools.routing review S01")
+                    tool("routing", "review", "S01", "--scope", "security", refused="not required")
+                    tool("routing", "review", "S01", "--short-check", refused="missing review verdict")
+                    tool("routing", "review", "S01", "--promote", "deep", refused="belong together")
+                    tool("routing", "review", "S01", "--promote", "standard", "--reason", "Reviewing the lock order again", refused="above standard")
+                    routed = json.loads(tool("routing", "review", "S01"))
+                    promoted = json.loads(tool("routing", "review", "S01", "--promote", "deep", "--reason", "Reviewing the lock order again"))
+                    if (routed["tier"], routed["agent"], "task" in routed) != ("standard", "reviewer", False):
+                        errors.append(f"the routed review ignored the recorded tier: {routed}")
+                    if (promoted["tier"], promoted["promoted_from"], promoted["reason"]) != ("deep", "standard", "Reviewing the lock order again"):
+                        errors.append(f"the promotion lacks its fields: {promoted}")
                     revision = command("git", "rev-parse", "HEAD")
                     tool("step_close", "add-problem", "S01", "1", "Nit", "C001", "timing", guide,
                          "The frame ends one tick late", "Transitions", "Change the scheduler")
                     verdict("S01", "1", revision, "review", "1")
+                    tool("routing", "review", "S01", refused="verdict already")
                     tool("step_close", "answer-problem", "N01", "closed immaterial", refused="D902")
                     tool("step_close", "answer-problem", "N01", "closed immaterial Same output and input delivery with no deadline")
                     tool("step_close", "review", "S01", refused="no Important problem")

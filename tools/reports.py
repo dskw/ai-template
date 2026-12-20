@@ -7,8 +7,8 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import agent_report, report_metrics
-from tools._lib import DOCS, ROOT, fail, git_ok, main, max_rounds, read, rel
+from tools import agent_report, benchmark, report_metrics
+from tools._lib import DOCS, MODEL_TIERS, ROOT, fail, git_ok, main, max_rounds, read, rel
 from tools.provider import PROVIDERS
 from tools.routing import unique
 
@@ -135,11 +135,17 @@ def valid_delivery(stored):
     for row in data["agents"]:
         if not isinstance(row, dict) or row.get("provider") not in (*PROVIDERS, "unknown"):
             return False
-        if not isinstance(row.get("role"), str) or row["role"] not in roles or (row["provider"], row["role"]) in agents:
+        # a snapshot from before the model split has the provider and the role alone
+        group = tuple(row.get(key) for key in report_metrics.GROUP)
+        if not isinstance(row.get("role"), str) or row["role"] not in roles or group in agents:
             return False
-        if not valid_usage({key: value for key, value in row.items() if key not in ("provider", "role")}) or not row["runs"]:
+        if row.get("tier") not in (None, *MODEL_TIERS) or row.get("usage_gap") not in (None, *agent_report.USAGE_GAPS):
             return False
-        agents.add((row["provider"], row["role"]))
+        if any(row.get(key) is not None and benchmark.label(row[key]) is None for key in ("asked_model", "observed_model")):
+            return False
+        if not valid_usage({key: value for key, value in row.items() if key not in (*report_metrics.GROUP, "usage_gap")}) or not row["runs"]:
+            return False
+        agents.add(group)
     return True
 
 

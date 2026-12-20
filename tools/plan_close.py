@@ -22,6 +22,7 @@ from tools._lib import (
     approval_errors,
     close_setup_errors,
     ask,
+    asked_review,
     branch,
     changed_since,
     plan_changes,
@@ -443,9 +444,13 @@ def reviewed():
             print("name each failing test in the task of the plan review")
     scope = security.scope(base) if not count or restart else None
     inputs = review_inputs(plan, count, base, last, changed_since, scope, source_path())
-    review.begin(plan, problems, "plan", count + 1, scope, restart)
+    tier = inputs[0].removeprefix("tier: ")
+    if restart:
+        tier = review.restart_tier(problems, "plan", tier)
+        inputs[0] = f"tier: {tier}"
+    review.begin(plan, problems, "plan", count + 1, scope, restart, tier=tier)
     print(f"plan review round {count + 1}")
-    print("\n".join([*inputs, *review.deferred_lines(problems)]))
+    print("\n".join([*inputs, *asked_review("plan", tier, scope=scope), *review.deferred_lines(problems)]))
 
 
 def review_inputs(plan, count, base, last, changed, scope, sources, folders=None):

@@ -2,7 +2,7 @@ import re
 from copy import copy
 from dataclasses import dataclass
 
-from tools._lib import Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
+from tools._lib import MODEL_TIERS, Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
 
 REVIEW_MODES = ("step", "plan")
 
@@ -100,9 +100,9 @@ def save(problems, title, paths=None, verify=False):
         raise
 
 
-def begin(plan, problems, target, number, scope, restart, paths=None):
+def begin(plan, problems, target, number, scope, restart, paths=None, tier=None):
     scopes = ["review", "security"] if scope and scope.startswith("security review: yes") else ["review"]
-    fields = [str(len(problems.rows)), *scopes]
+    fields = [str(len(problems.rows)), *scopes, *([f"tier={tier}"] if tier else [])]
     if restart:
         problems.record("review restarted", target, str(number), *fields)
     elif target == "plan":
@@ -122,6 +122,7 @@ class Round:
     scopes: list
     verdicts: dict
     unclaimed: list
+    tier: str = None
 
     def missing(self):
         return [scope for scope in self.scopes if scope not in self.verdicts]
@@ -180,6 +181,11 @@ def current(plan, problems, target, history=None):
         fail(f"missing review commit for {target} round {number}")
     if not fields:
         return Round(target, number, revision, [], {}, [])
+    tier = None
+    if len(fields) > 1 and fields[-1].startswith("tier="):
+        tier = fields.pop().removeprefix("tier=")
+        if tier not in MODEL_TIERS:
+            fail(f"invalid review start for {target} round {number}")
     if not fields[0].isdigit() or int(fields[0]) > len(problems.rows) or fields[1:] not in (["review"], ["review", "security"]):
         fail(f"invalid review start for {target} round {number}")
     rows = problems.rows[int(fields[0]):]
@@ -198,7 +204,30 @@ def current(plan, problems, target, history=None):
             fail(f"invalid review problem count for {scope}")
         verdicts[scope] = count
         del pending[:len(posted)]
-    return Round(target, number, revision, fields[1:], verdicts, pending)
+    return Round(target, number, revision, fields[1:], verdicts, pending, tier)
+
+
+def recorded_tier(problems, target):
+    """The tier of the last review start record of a target, or None."""
+    for record in reversed(problems.records):
+        ids = record["ids"]
+        if (record["type"] == "plan reviewed" and target == "plan") or (record["type"] in ("step reviewed", "review restarted") and ids[:1] == [target]):
+            tier = ids[-1].removeprefix("tier=") if ids and ids[-1].startswith("tier=") else None
+            return tier if tier in MODEL_TIERS else None
+    return None
+
+
+def restart_tier(problems, target, tier):
+    """The tier of a restarted round: never below the tier of the round that it replaces. The restart measures only the
+    change that made the round stale."""
+    stale = recorded_tier(problems, target)
+    return max(tier, stale, key=MODEL_TIERS.index) if stale else tier
+
+
+def routed_tier(active):
+    """The tier of a review round for the routing: the tier of its start record. A record without it gives deep in round 1
+    and standard in a later round."""
+    return active.tier or ("deep" if active.number == 1 else "standard")
 
 
 def passed(plan, problems, history):

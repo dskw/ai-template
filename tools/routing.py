@@ -212,19 +212,145 @@ def request_store(logs):
             yield database
 
 
-def request(selected, logs=None):
+def request(selected, logs=None, extra=None):
     if selected.get("blocked"):
         fail(selected["blocked"])
     invocation = secrets.token_hex(16)
-    result = {**selected, "invocation": invocation, "marker": "setup-request=" + invocation}
+    result = {**selected, **(extra or {}), "invocation": invocation, "marker": "setup-request=" + invocation}
     try:
         with request_store(logs or milestone_logs()) as database:
             metadata = {key: selected[key] for key in ("provider", "profile", "binding_profile", "agent", "tier", "model", "effort")}
             metadata["worktree"] = str(ROOT.resolve())
+            metadata.update(extra or {})
             database.execute("INSERT INTO requests VALUES (?, ?)", (invocation, json.dumps(metadata)))
     except (OSError, sqlite3.Error):
         result["telemetry"] = "unavailable"
     return result
+
+
+def review_open():
+    """The target of the active step or plan review round of this worktree that lacks a verdict, or None."""
+    from tools import review as reviews
+    from tools._lib import Problems, active_plan, in_worktree
+
+    try:
+        plan = active_plan() if in_worktree() else None
+        if not plan:
+            return None
+        problems = Problems(plan)
+        targets = dict.fromkeys(record["ids"][0] if record["type"] == "step reviewed" else "plan"
+                                for record in problems.records if record["type"] in ("step reviewed", "plan reviewed"))
+    except Fail:
+        return None
+    for target in targets:
+        # a target without a round since its last boundary, such as the plan after a fix step, hides no later target
+        try:
+            if reviews.rounds(problems, target) and reviews.current(plan, problems, target).missing():
+                return target
+        except Fail:
+            continue
+    return None
+
+
+def _restart_case():
+    """A restarted round never drops below the tier of the round that it replaces."""
+    from types import SimpleNamespace
+
+    from tools import review as reviews
+
+    problems = SimpleNamespace(records=[{"type": "step reviewed", "ids": ["S01", "0", "review", "tier=standard"]},
+                                        {"type": "plan reviewed", "ids": ["0", "review"]}])
+    return (reviews.restart_tier(problems, "S01", "light") == "standard" and reviews.restart_tier(problems, "S01", "deep") == "deep"
+            and reviews.restart_tier(problems, "S02", "light") == "light" and reviews.restart_tier(problems, "plan", "light") == "light")
+
+
+def promotion(derived, tier, reason):
+    """The tier and the metadata of an intentional promotion above the derived tier."""
+    if tier is None and reason is None:
+        return derived, {}
+    if tier is None or reason is None:
+        fail("--promote and --reason belong together")
+    words = reason.split()
+    if not 3 <= len(words) <= 30 or "|" in reason:
+        fail("--reason takes 3 to 30 words without |")
+    if MODEL_TIERS.index(tier) <= MODEL_TIERS.index(derived):
+        fail(f"--promote must name a tier above {derived}")
+    return tier, {"promoted_from": derived, "reason": " ".join(words)}
+
+
+def review_tier(target, scope="review", short=False):
+    """The target round and its derived tier: the tier of the record, deep for the security scope, the tier of the short check."""
+    from tools import review as reviews, step_close
+    from tools._lib import in_worktree
+
+    if not in_worktree():
+        fail("run this command in the worktree of the plan")
+    plan, problems = step_close.problem_context()
+    active = reviews.current(plan, problems, target)
+    name = f"{target} round {active.number}"
+    if short:
+        if scope != "review":
+            fail("--short-check takes the scope review")
+        if error := active.error():
+            fail(error)
+        tier = step_close.short_check_tier(target)
+        if tier is None:
+            fail(f"{name}: the short check has tier none: " + step_close.DOCUMENT_FIXES)
+        return tier
+    if scope not in active.scopes:
+        fail(f"the scope {scope} is not required for {name}")
+    if scope in active.verdicts:
+        fail(f"{name} has its {scope} verdict already")
+    if active.stale(plan, problems):
+        fail(f"{name} is stale: restart the review with python -m tools.progress status")
+    if scope == "security":
+        return "deep"
+    return reviews.routed_tier(active)
+
+
+def review_request(options):
+    """The request of the reviewer for the active round of one target, with an optional promotion."""
+    tier, extra = promotion(review_tier(options.target, options.scope, options.short_check), options.promote, options.reason)
+    selected = route(options.provider, options.profile, "reviewer", tier, task="security" if options.scope == "security" else None,
+                     free_slots=options.free_slots, no_native=options.no_native)
+    return request(selected, extra=extra)
+
+
+def review_cases():
+    """The tier of a review round from its start record, with and without the field `tier`, and the promotion rules."""
+    from types import SimpleNamespace
+
+    from tools import review as reviews
+
+    def rounds(*starts):
+        records = [{"type": "step reviewed", "ids": ["S01", *fields]} for fields in starts]
+        problems = SimpleNamespace(records=records, rows=[])
+        history = [("abc", "Step reviewed: P S01")]
+        return reviews.current({"id": "P", "rel": "p"}, problems, "S01", history)
+
+    def rejected(*args):
+        try:
+            promotion(*args)
+        except Fail:
+            return True
+        return False
+
+    first = rounds(["0", "review", "tier=deep"])
+    later = rounds(["0", "review", "tier=deep"], ["0", "review", "security", "tier=standard"])
+    old = rounds(["0", "review"])
+    older = rounds(["0", "review"], ["0", "review", "security"])
+    higher = promotion("standard", "deep", "The diff touches the lock order")
+    return {
+        "first round tier": (first.tier, first.scopes, reviews.routed_tier(first)) == ("deep", ["review"], "deep"),
+        "routine later round": (later.tier, later.scopes, reviews.routed_tier(later)) == ("standard", ["review", "security"], "standard"),
+        "old record": (old.tier, reviews.routed_tier(old), reviews.routed_tier(older)) == (None, "deep", "standard"),
+        "restart keeps the tier": _restart_case(),
+        "promotion": higher == ("deep", {"promoted_from": "standard", "reason": "The diff touches the lock order"}),
+        "no promotion": promotion("light", None, None) == ("light", {}),
+        "promotion pair": rejected("standard", "deep", None) and rejected("standard", None, "The diff touches the lock order"),
+        "promotion bounds": rejected("standard", "standard", "The diff touches the lock order") and rejected("standard", "deep", "Too short")
+                            and rejected("standard", "deep", "A reason | with a bar here") and rejected("standard", "deep", "word " * 31),
+    }
 
 
 def sample_pi(folder, **overrides):
@@ -346,6 +472,7 @@ def selftest():
         cases["Pi mixed providers"] = rejected(environment=portable)
         write(path, '{"providers": {}, "providers": {}}')
         cases["Pi malformed"] = rejected(environment=portable)
+    cases.update(review_cases())
     errors = [name for name, result in cases.items() if not result]
     if errors:
         fail(f"routing selftest failed: {', '.join(errors)}")
@@ -355,6 +482,19 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    if args[:1] == ["review"]:
+        parser = argparse.ArgumentParser(prog="python -m tools.routing review")
+        parser.add_argument("target", help="a step id or plan")
+        parser.add_argument("--scope", choices=["review", "security"], default="review")
+        parser.add_argument("--short-check", action="store_true")
+        parser.add_argument("--promote", choices=MODEL_TIERS)
+        parser.add_argument("--reason")
+        parser.add_argument("--provider", choices=PROVIDERS)
+        parser.add_argument("--profile", choices=PROFILES)
+        parser.add_argument("--free-slots", type=int)
+        parser.add_argument("--no-native", action="store_true")
+        print(json.dumps(review_request(parser.parse_args(args[1:]))))
+        return
     parser = argparse.ArgumentParser(prog="python -m tools.routing")
     parser.add_argument("command", choices=["show", "request", "capabilities"])
     parser.add_argument("--provider", choices=PROVIDERS)
@@ -366,6 +506,8 @@ def run(args):
     parser.add_argument("--free-slots", type=int, help="available native slots after reservations")
     parser.add_argument("--no-native", action="store_true", help="disable native delegation for this command")
     options = parser.parse_args(args)
+    if options.command != "capabilities" and (target := review_open()) and (options.agent == "reviewer" or options.task in ("review", "security")):
+        fail(f"{target} has a review round without a verdict: use python -m tools.routing review {target}")
     selected = route(options.provider, options.profile, options.agent, options.tier, task=options.task,
                      escalate=options.escalate, free_slots=options.free_slots, no_native=options.no_native)
     if options.command == "capabilities":

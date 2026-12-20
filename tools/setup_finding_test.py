@@ -1,12 +1,14 @@
 import io
 import json
 import subprocess
+import tomllib
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools._lib import Fail, fail
+from tools.setup_finding import issue_reporter
 
 
 def check_permissions(root):
@@ -32,6 +34,7 @@ def selftest(run):
         "category": "hooks",
         "installed_revision": revision,
         "installed_version": "1.0.0",
+        "reported_by": {"provider": "claude", "model": "claude-sonnet-5-5", "effort": "medium"},
     }
     url = f"https://{repo}/issues/"
     api = "repos/dskw/ai-template"
@@ -110,10 +113,11 @@ def selftest(run):
         fail("Setup finding selftest failed. The command should refuse this input.")
 
     def save(**fields):
-        path.write_text(
-            "\n".join(f"{key} = {json.dumps(value)}" for key, value in {**data, **fields}.items()) + "\n",
-            encoding="utf-8",
-        )
+        values = {**data, **fields}
+        table = values.pop("reported_by")
+        text = "\n".join(f"{key} = {json.dumps(value)}" for key, value in values.items())
+        text += "\n[reported_by]\n" + "\n".join(f"{key} = {json.dumps(value)}" for key, value in table.items()) + "\n"
+        path.write_text(text, encoding="utf-8")
 
     with TemporaryDirectory() as temp, patch("subprocess.run", side_effect=external):
         folder = Path(temp).resolve()
@@ -121,11 +125,35 @@ def selftest(run):
         report = ("report", "hooks")
         invoke("draft", "hooks")
         check(path.is_file() and not calls, "The draft must work offline.")
+        scaffold = path.read_text(encoding="utf-8")
+        check("reported_by = {" in scaffold and tomllib.loads(scaffold + 'installed_revision = "x"\n')["installed_revision"] == "x" and all(f"{key} = " in scaffold for key in ("provider", "model", "effort")),
+              "The draft lacks the reporter table.")
+        path.unlink()
+        with patch.dict("os.environ", {"SETUP_PROVIDER": "claude", "CLAUDE_EFFORT": "High"}):
+            invoke("draft", "hooks")
+        check('provider = "claude"' in path.read_text(encoding="utf-8") and 'effort = "high"' in path.read_text(encoding="utf-8"),
+              "The draft ignores the session variables.")
+        path.unlink()
+        with patch.dict("os.environ", {"SETUP_PROVIDER": "pi", "CLAUDE_EFFORT": "High"}):
+            invoke("draft", "hooks")
+        check('provider = "pi"' in path.read_text(encoding="utf-8") and 'effort = ""' in path.read_text(encoding="utf-8"),
+              "Another provider must not take the effort of Claude Code.")
         refused("already exists", "draft", "hooks")
         refused("draft id", "report", "../other")
         refused("positive", *report, "--comment", "0")
         project = folder / "bindings"
         project.write_text('product_terms = ["PrivateProduct"]\n', encoding="utf-8")
+        for bad in ({"provider": "gpt", "model": "m", "effort": "low"}, {"provider": "pi", "model": "a b", "effort": "low"},
+                    {"provider": "pi", "model": "m", "effort": "Low"}, {"provider": "pi", "model": "m", "effort": "x" * 17},
+                    {"provider": "pi", "model": "", "effort": "low"}, {"provider": "pi", "model": "m"}):
+            save(reported_by=bad)
+            refused("reported_by", *report, "--create")
+        save(reported_by={"provider": "pi", "model": "m:1/x@2+3", "effort": "unknown"})
+        check(not calls, "A bad reporter reached GitHub.")
+        save()
+        check(issue_reporter("### Reported by\n\nclaude, claude-sonnet-5-5, effort medium\n") == "claude, claude-sonnet-5-5, effort medium"
+              and issue_reporter("### Reported by\n\nfoo, m, effort low\n") == "unknown" and issue_reporter(None) == "unknown"
+              and issue_reporter("### Reported by\n\nclaude, m, effort Low x\n") == "unknown", "The reporter parser is wrong.")
         with patch("tools._lib.PROJECT_FILE", project):
             for field, private in (("title", "PrivateProduct budget"), ("finding", "privateproduct style"),
                                    ("evidence", "C:\\Users\\Test\\logs\\private.log"), ("verification", "https://internal/path")):
@@ -157,6 +185,7 @@ def selftest(run):
             check(f"finding #10 {url}10" in result and not invoke("pending"), "The retry did not confirm the existing issue.")
             writes = [payload for _, payload in calls if payload]
             check(len(writes) == 1 and set(writes[0]["labels"]) == {"hooks", "codex", "pi"}, "Duplicate write or missing labels.")
+            check("### Reported by\n\nclaude, claude-sonnet-5-5, effort medium\n" in writes[0]["body"], "Missing reporter.")
             check(revision in writes[0]["body"] and data["evidence"] in writes[0]["body"], "Missing public evidence.")
             save()
             mode = "timeout"

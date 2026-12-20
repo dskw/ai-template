@@ -61,7 +61,11 @@ def selftest():
         (hooks / "pre-commit").unlink()
         git("config", "core.hooksPath", ".git/hooks")
         command("git", "-c", "core.editor=:", "commit", "--allow-empty", expected=1)
-        git("commit", "--allow-empty", "-qm", "#12 Keep the subject")
+        for bad in ("#12 No provenance", "#12 Bad\n\nApplied by: claude, claude-sonnet-5-5", "#12 Bad\n\nApplied by: human\nReviewed by: nobody"):
+            result = subprocess.run(["git", "commit", "--allow-empty", "-qm", bad], cwd=root, capture_output=True)
+            if result.returncode != 1 or b"Applied by: <provider>, <model>, effort <effort>" not in result.stderr and b"Reviewed by:" not in result.stderr:
+                fail(f"growth selftest: accepted {bad!r}")
+        git("commit", "--allow-empty", "-qm", "#12 Keep the subject\n\nApplied by: claude, claude-sonnet-5-5, effort medium")
         check("#12 Keep the subject")
         write(a, link + header + "| X10 | New |\n| X5 | Add |\n")
         write(b, (header + "| X4 |Same|\n| X3 | Move |\n| X2 | New |\n").replace("\n", "\r\n"))
@@ -74,7 +78,7 @@ def selftest():
         write(root / agent, "Agent")
         git("add", ".")
         write(a, header + "| X100 | Unstaged |\n")
-        message = "Add rules\n\nExplanation. Refs #12\n\nReviewed-by: Tester"
+        message = "Add rules\n\nExplanation. Refs #12\n\nReviewed-by: Tester\nReviewed by: human\nApplied by: human"
         git("commit", "-qm", message)
         wanted = ("Rules: 6 -> 6 (+0 net, 1 added, 3 edited, 1 removed)", "Added: X5", "Edited: X2, X8, X10", "Removed: X1")
         check(*wanted, "Skills: 0 -> 1", "Agent definitions: 0 -> 1", "Explanation. Refs #12", "Reviewed-by: Tester")
@@ -84,8 +88,8 @@ def selftest():
         git("commit", "-q", "--amend", "--no-edit")
         check("Added: X5, X6", "Explanation. Refs #12", "Reviewed-by: Tester")
         git("rm", "-q", skill, agent)
-        git("commit", "-qm", "Remove sources")
-        git("commit", "-q", "--amend", "-m", "Remove sources. Refs #12")
+        git("commit", "-qm", "Remove sources\n\nApplied by: human")
+        git("commit", "-q", "--amend", "-m", "Remove sources. Refs #12\n\nApplied by: pi, local-model:7b, effort unknown")
         check("Skills: 1 -> 0", "Agent definitions: 1 -> 0", "Remove sources. Refs #12")
         git("checkout", "-q", "main")
         git("merge", "--squash", "setup/sample")

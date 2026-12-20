@@ -24,7 +24,7 @@ FIXTURES = [
     ([".agents/**", "AGENTS.md"], ["provider", "context", "project"]),
     (["docs/wiki/**", "docs/WIKI_PLAN.md"], ["wiki_check", "build_wiki_bundle"]),
     (["tools/migrations/**"], ["migrate", "setup_update"]),
-    (["tools/setup_manifest.toml", "tools/budgets.toml", ".vale.ini", "tools/vale/**"], ["setup_update", "setup_release", "project_takeover", "check", "docs_lint"]),
+    (["tools/setup_manifest.toml", ".vale.ini", "tools/vale/**"], ["setup_update", "setup_release", "project_takeover", "check", "docs_lint"]),
 ]
 # a selftest that copies the whole tools folder into its project runs for each change of a tool
 COPIES = ("check", "context", "measurements", "progress", "project", "project_takeover", "reports", "setup", "setup_update")

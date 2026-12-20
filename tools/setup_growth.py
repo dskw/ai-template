@@ -4,7 +4,7 @@ from pathlib import Path
 import psutil
 
 from tools import rule_ids
-from tools._lib import ROOT, fail, git, git_dir, glob_match, read, run as shell, write
+from tools._lib import ACTOR, ROOT, fail, git, git_dir, glob_match, read, run as shell, write
 
 
 PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
@@ -76,6 +76,22 @@ SECTION = re.compile(
 )
 
 
+APPLIED = re.compile(rf"Applied by: (?:{ACTOR}|human)")
+REVIEWED = re.compile(rf"Reviewed by: (?:{ACTOR}|human)")
+FORMAT = "Applied by: <provider>, <model>, effort <effort> or Applied by: human"
+
+
+def provenance(message):
+    """The error of a commit message without the line `Applied by`, or of a malformed `Reviewed by` line."""
+    lines = [line.strip() for line in message.splitlines() if not line.startswith("#")]
+    applied = [line for line in lines if line.startswith("Applied by:")]
+    if not applied or not all(APPLIED.fullmatch(line) for line in applied):
+        return f"the commit message needs a line in the form {FORMAT}"
+    if any(line.startswith("Reviewed by:") and not REVIEWED.fullmatch(line) for line in lines):
+        return "a line Reviewed by: needs the form Reviewed by: <provider>, <model>, effort <effort> or Reviewed by: human"
+    return ""
+
+
 def record(args, size_report):
     folder = git_dir().resolve()
     if len(args) != 1 or Path(args[0]).resolve() not in (folder / "COMMIT_EDITMSG", folder / "MERGE_MSG"):
@@ -84,6 +100,10 @@ def record(args, size_report):
     message = SECTION.sub("", read(path)).strip("\n")
     if not re.match(r"#\d+\b", message) and not any(line.strip() and not line.startswith("#") for line in message.splitlines()):
         return
+    # a merge joins commits that carry their own provenance, also when a conflict ends it with a commit
+    error = provenance(message) if path.name == "COMMIT_EDITMSG" and not (folder / "MERGE_HEAD").exists() else ""
+    if error:
+        fail(error)
     base = "HEAD^" if amending() else "HEAD"
     parent = git("rev-parse", "--verify", "--quiet", base, check=False)
     report = size_report(git("write-tree"), parent)

@@ -220,12 +220,12 @@ tbody th:first-child { padding-left: 10px }
         </div>
         <p class="note" id="coverage"></p>
         <details id="breakdown">
-          <summary>Provider and role</summary>
-          <div class="scroll" tabindex="0" role="region" aria-label="Provider and role">
+          <summary>Provider, model, tier and role</summary>
+          <div class="scroll" tabindex="0" role="region" aria-label="Provider, model, tier and role">
             <table aria-label="Agent groups">
               <thead><tr>
-                <th>Milestone</th><th>Provider</th><th>Role</th><th>Logged runs</th>
-                <th>Tokens</th><th>Runs with tokens</th><th>Agent time</th><th>Timed runs</th>
+                <th>Milestone</th><th>Provider</th><th>Requested model</th><th>Observed model</th><th>Tier</th><th>Role</th>
+                <th>Logged runs</th><th>Tokens</th><th>Runs with tokens</th><th>Token gap</th><th>Agent time</th><th>Timed runs</th>
               </tr></thead>
               <tbody id="agents"></tbody>
             </table>
@@ -260,7 +260,10 @@ tbody th:first-child { padding-left: 10px }
               <tr><th scope="row">Important fixes</th><td>Important problems with a fix across step and plan reviews.</td></tr>
               <tr><th scope="row">Bugs fixed</th><td>Distinct bugs in the completed work of fix plans.</td></tr>
               <tr><th scope="row">Tokens</th><td>Sum of reported token counts across measured agent runs. A subscription can leave token counts unknown.</td></tr>
-              <tr><th scope="row">Agent time</th><td>Sum of reported run durations. Parallel runs can overlap.</td></tr>
+              <tr><th scope="row">Agent time</th><td>Sum of reported run durations. Parallel runs can overlap. A Codex run from before release 5.3.0 holds the time of its last task only.</td></tr>
+              <tr><th scope="row">Requested and observed model</th><td>The model of the routing request and the model that the transcript names. A dash means no request or no transcript value.</td></tr>
+              <tr><th scope="row">Tier</th><td>The tier of the routing request. A run without a request takes the one tier whose binding names its observed model.</td></tr>
+              <tr><th scope="row">Token gap</th><td>The most frequent reason for a run without tokens in the group: no transcript, several threads or no usage record.</td></tr>
               <tr><th scope="row">Step time</th><td>Mean elapsed time from the first recorded start to closure, including pauses, retries and time away from the project.</td></tr>
               <tr><th scope="row">Feature time</th><td>Mean elapsed time from the earliest step start to the last step closure of a completed feature. All its completed steps need timing data. Overlapping features can share time.</td></tr>
               <tr><th scope="row">First pass</th><td>Completed steps with a recorded start and no revert divided by completed steps with a recorded start. A review fix can still count as a first pass.</td></tr>
@@ -434,10 +437,12 @@ function delivery(selection) {
     for (const round of d?.rounds ?? []) {
       tableRow("rounds", row, [round.scope, number(round.round), number(round.important), number(round.nit)]);
     }
-    if (!d?.agents.length) tableRow("agents", row, Array(7).fill(missing));
+    if (!d?.agents.length) tableRow("agents", row, Array(11).fill(missing));
     for (const agent of d?.agents ?? []) {
-      tableRow("agents", row, [agent.provider, agent.role, number(agent.runs), number(agent.tokens),
-        ratio(agent.token_runs, agent.runs), duration(agent.seconds), ratio(agent.timed_runs, agent.runs)]);
+      tableRow("agents", row, [agent.provider, agent.asked_model ?? missing, agent.observed_model ?? missing,
+        agent.tier ?? missing, agent.role, number(agent.runs), number(agent.tokens),
+        ratio(agent.token_runs, agent.runs), agent.usage_gap ?? missing, duration(agent.seconds),
+        ratio(agent.timed_runs, agent.runs)]);
     }
   }
   const changes = [];

@@ -42,7 +42,7 @@
 |---|---|
 | D2527 | Identify the current provider from the session as `claude`, `codex`, `antigravity` or `pi`. Never infer it from installed programs. |
 | D2528 | Run `python -m tools.routing capabilities --provider NAME --free-slots N` and check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` when the client lacks native agents. |
-| D2529 | Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum and keep it for routine work. Select a higher minimum with the task options of the table below. |
+| D2529 | Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum and keep it for routine work. Select a higher minimum with the task options of the table below. For a review round, run `python -m tools.routing review <step|plan>` instead. |
 | D2530 | Before each full agent launch, run `routing request` in the assigned worktree with the options of `show`, and resolve each `blocked` condition first. The stop hook uses that worktree for the matching provider, role and invocation. The batch tool handles excerpt requests. |
 | D2531 | Put the returned `marker` alone on a line of the task. Without a transcript, ask the full agent to repeat it on its own final line. Keep it out of repository records. |
 | D2532 | Apply the route through the current provider only. Never send a task to a different provider and never delegate between local and cloud models. When a binding cannot run, report it and keep the current session. |
@@ -53,8 +53,9 @@
 | A deterministic check suffices | Run the tool directly. |
 | Independent evidence questions | Use `worker-batch` on light. For a lookup use `--task lookup`. |
 | Bounded implementation | Use `--task implementation` for a standard minimum. |
-| Structural decision or a high-risk review | Use `--task architecture` or `--task review` for a deep minimum. |
-| Required security review | Use `--task security` with a separate full reviewer. |
+| Structural decision | Use `--task architecture` for a deep minimum. |
+| Step review, plan review or short check | Run `python -m tools.routing review <step|plan>`, with `--short-check` for the short check. It takes the tier of the round record. Never pass `--tier` or `--task review`. |
+| Required security review | Run `python -m tools.routing review <step|plan> --scope security` with a separate full reviewer. It selects deep. |
 | Failed verification, conflicting evidence or scope growth | Investigate the cause. Repeat `--escalate` with each applicable value from `failed-verification`, `conflicting-evidence` and `expanded-scope`. |
 | Missing prerequisite | Use `--escalate missing-evidence`. Obtain the input before a new request. |
 | Unresolved result at the highest tier | Narrow the question or ask the user. Keep all mandatory gates. |
@@ -64,6 +65,7 @@
 | D2534 | Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default. Keep both out of shared configuration. Execution profiles control dispatch, model profiles control model bindings. |
 | D2535 | Stay within the smaller of the free slots and the worker limit across concurrent batches. The limits are four workers for Claude Code, three for Codex or Antigravity and one for Pi. Reduce concurrency for rate limits, shared builds or a busy host. Workers never start workers. |
 | D2536 | Select the model per client as the table below states. Never equate the Antigravity classes `inherit`, `flash` and `pro` with a current model. Use the native planner of Antigravity and never repeat its planning in another agent. |
+| D2550 | Promote a review above its derived tier only with `--promote TIER --reason "TEXT"` of `routing review`. The reason has 3 to 30 words. Add the recorded `promoted_from` and `reason` to the run log row. |
 
 | Client | Model selection |
 |---|---|
@@ -99,7 +101,8 @@
 | D2605 | A fact about the project lives in `docs/design/`, `tools/project.toml`, a memory or a ruleset file. The skill names that place. A skill names no mode, tool or argument of the project. |
 | D2606 | An agent prompt states the role, the input, the procedure and the output. It does not prescribe a decision that the agent can make. |
 | D2607 | `AGENTS.md` holds the sections Project, Conventions, Status, Skills, Agents, Memory and Language. A rule longer than one line moves to a ruleset file. |
-| D2608 | In the template each instruction file has a byte budget in `tools/budgets.toml`. `python -m tools.check` fails above it and for an instruction file that the list does not name. `python -m tools.check sizes` prints bytes per ruleset file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
+| D2608 | No size limit applies to an instruction file. The template monitors its growth. `python -m tools.check sizes` prints bytes per ruleset file, skill and agent definition, and totals per group. Use `--since <commit>` for changes and `--ref <commit>` for a revision. Only the template adds `Template growth` to each commit. It compares the staged tree with its parent and lists rule changes by id, source counts and size changes. |
+| D2609 | Each commit message in the template holds the line `Applied by: <provider>, <model>, effort <effort>` or `Applied by: human`. The `commit-msg` hook refuses a commit without it. A merge needs none. An optional line `Reviewed by:` has the same form. A finding draft holds `reported_by` with provider, model and effort, and the issue shows it in `### Reported by`. Use `unknown` for an effort that the session does not show. Release notes and the closing comment of an issue repeat these values. |
 
 ## Tools
 | ID | Rule |
