@@ -212,7 +212,7 @@ def rule_selection(options, task, changed):
     rows = {name: rule_ids.rule_rows(text) for name, text in sources.items()}
     if requested:
         task["named_rules"] = {key: f"{name}:{i}" for name, matches in rows.items() for key, i in matches if key in requested}
-        if any(re.fullmatch(r"(?:AR|C|T|D)\d+[a-z]?", key) for key in requested - task["named_rules"].keys()):
+        if any(re.fullmatch(r"(?:AR|RV|C|T|D)\d+[a-z]?", key) for key in requested - task["named_rules"].keys()):
             selected = {"full"}
     refs = []
     size = 0

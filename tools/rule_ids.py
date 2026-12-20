@@ -138,7 +138,7 @@ def rule_files():
 
 def check_errors():
     texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in rule_files()}
-    return errors(texts)
+    return errors(texts) + prose_errors(texts)
 
 
 SAMPLE_CONVENTIONS = """# Sample conventions
