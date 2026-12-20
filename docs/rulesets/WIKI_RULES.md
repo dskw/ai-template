@@ -18,5 +18,5 @@
 | D2412 | Link wiki pages and assets relative to the article. Teach essential outside material locally. Cite a repository path and section or a verified source URL. Name relevant symbols, tests and contracts. Distinguish observations and limits. The design and code remain authoritative. |
 | D2413 | The project owns its brief, articles, images, viewer and exports. Preserve local checks through command bindings. Never overwrite authored files during generation or upgrades. For current behavior use approved captures of the actual build. Label mockups, reference art, staged states and separate sessions. Exclude sensitive data and unrelated files. |
 | D2414 | `python -m tools.build_wiki_bundle` refreshes offline page data. Its `check` verifies navigation, viewer destinations, images, declared capture metadata, references, diagrams and generated data. Use `links` for migration. List external names in `wiki_names` of `tools/project.toml`. |
-
-Run `python -m tools.build_wiki_bundle open`, or run `python -m http.server 8000 --directory docs/wiki`.
+| D2415 | Preview the wiki with `python -m tools.build_wiki_bundle open`, or with `python -m http.server 8000 --directory docs/wiki`. |
+| D2416 | The caption of an approved capture names its conditions and the decisive cue. The optional `docs/wiki/figures.json` declares captures and image folders, and `python -m tools.build_wiki_bundle check` prints its format errors. |

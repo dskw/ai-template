@@ -1,6 +1,6 @@
 # Maintain the developer wiki
 
-Use D2400 to D2414 of `docs/rulesets/WIKI_RULES.md` and [worked examples](../../../tools/WIKI_EXAMPLES.md).
+Use D2400 to D2416 of `docs/rulesets/WIKI_RULES.md`.
 
 ## Reader brief
 At initialization or adoption, infer readers and first questions from the design, usage and existing guides.
@@ -27,4 +27,4 @@ Use `project-update` to add or refresh the brief on request after installation.
 Apply D2411 and D2413. Give informative images useful alternative text. Explain the decision and cue nearby, including timing.
 Include build revision, display conditions and prerequisites with captures. Check narrow and wide views and the text without images.
 Never depend on color, motion or tiny labels alone.
-Use the optional `docs/wiki/figures.json` format in [worked examples](../../../tools/WIKI_EXAMPLES.md) for automatic checks.
+Declare captures in the optional `docs/wiki/figures.json` under D2416 for automatic checks.
