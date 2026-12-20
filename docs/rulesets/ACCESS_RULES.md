@@ -28,6 +28,7 @@
 |---|---|
 | `Project initialized`, `Project updated` | `project init`, `project update` |
 | `Milestone drafted: M004`, `Milestone draft removed: M004` | `milestone_create commit`, `milestone_create remove` |
+| `Milestone parked: M003`, `Milestone order set: M003 M001` | `milestone_create park`, `milestone_create order` |
 | `Milestone created: M003` | `milestone_create open`, `milestone_close migrate` |
 | `Plan created: M003-P002` | `plan_create commit` |
 | `Step started: M003-P002 S01`, `Step reviewed:`, `Step blocked:`, `Step unblocked:`, `Fix step added:` | `step_close start`, `review`, `block`, `unblock`, `add-fix` |

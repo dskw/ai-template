@@ -23,7 +23,7 @@ When the tool prints `deferred to plan review`, return to step 9 of `step-run`. 
 9. Follow Record a verdict below for each report before any fixes, with the same review revision for both scopes.
 10. In a later round, write the result for each problem of the round before. Use `python -m tools.step_close check-problem <problem> [<problem> ...] confirmed` for all confirmed problems and one command per problem for `"re-raised <trigger>"`.
 11. When the reviewer posts the trigger of a re-raised problem again as a new row, write `carried <id of the new row>` instead of `re-raised`.
-12. When round 3 posted an `Important` problem, run `python -m tools.step_close short-check <step>` after its fix. For `tier: none`, check the fixes yourself as in step 1. Otherwise follow Review agents for the fixed problems only and write the results as in step 10.
+12. When the last round posted an `Important` problem, run `python -m tools.step_close short-check <step>` after its fix. For `tier: none`, check the fixes yourself as in step 1. Otherwise follow Review agents for the fixed problems only and write the results as in step 10.
 13. Leave the answer of a `Pre-existing` problem empty, as D906 assigns it to the main session. Report the count of problems to the caller.
 
 ## Review agents

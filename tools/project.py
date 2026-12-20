@@ -2,6 +2,7 @@ import hashlib
 import re
 import tomllib
 
+from tools import review as reviews
 from tools import agent_guard, audit, check_package, environment, licenses, provider, security
 from tools.review import text_files
 from tools.setup_archive import LOCK, lock
@@ -103,6 +104,7 @@ def errors():
         found.append("tools/project.toml: defer_text_reviews must list exact document or UI paths under D1001")
     if project.get("confirm_step_close", "prompt") not in agent_guard.CONFIRM_STEP_CLOSE:
         found.append("tools/project.toml: confirm_step_close must be 'prompt' or 'agent'")
+    found += reviews.binding_errors(project)
     if project.get("wiki", "on") not in WIKI:
         found.append("tools/project.toml: wiki must be 'on' or 'off'")
     if not is_text_list(project.get("on_demand", [])):

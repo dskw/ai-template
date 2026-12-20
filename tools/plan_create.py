@@ -1,3 +1,4 @@
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -30,6 +31,7 @@ from tools._lib import (
     open_milestone,
     parse_check,
     plans,
+    read_table,
     rel,
     require_branch,
     require_main,
@@ -57,8 +59,8 @@ closed:
 # {id} {title}
 
 ## Steps
-| Step | Feature | Text | Verification | Dependencies | Tier |
-|---|---|---|---|---|---|
+| Step | Feature | Text | Verification | Dependencies | Tier | Implements |
+|---|---|---|---|---|---|---|
 
 ## Fix steps
 | Step | Feature | Problem | Text | Verification |
@@ -68,7 +70,83 @@ closed:
 """
 
 
+IMPLEMENTATION = "implementation.md"
+# the tables of the implementation file: heading, header, id prefix, whether a plan with source needs it
+IMPLEMENTATION_TABLES = [
+    ("Changes", ["ID", "Module or file", "Change"], "I", False),
+    ("Boundaries", ["ID", "Module", "Owns", "May call"], "B", True),
+    ("Messages", ["ID", "From", "To", "Message or event", "When"], "M", True),
+    ("Later changes", ["ID", "A developer must be able to change", "Where"], "L", True),
+]
+
+
+def implementation_text(rows):
+    """The text of an implementation file; `rows` holds the rows of a table by its heading."""
+    return "# Implementation\n\n" + "\n".join(
+        f"## {heading}\n" + "\n".join(table_lines(header, rows.get(heading, []))) + "\n" for heading, header, _, _ in IMPLEMENTATION_TABLES
+    )
+
+
+IMPLEMENTATION_TEXT = implementation_text({})
+
+
+def load_implementation(folder):
+    """The tables of the implementation file by heading, or None when the plan has no such file."""
+    path = folder / IMPLEMENTATION
+    if not path.exists():
+        return None
+    text, tables = read(path), {}
+    for heading, header, _, required in IMPLEMENTATION_TABLES:
+        try:
+            tables[heading] = read_table(text, heading, header, rel(path))
+        except Fail:
+            if not required or heading == "Changes":
+                raise
+            tables[heading] = None
+    return tables
+
+
+def implementation_errors(plan, name, running):
+    """The errors of the implementation file and of the ids that the steps name. A plan from before the file keeps
+    working: only a plan that is not running yet needs the file."""
+    path = f"{plan['rel']}/{IMPLEMENTATION}"
+    try:
+        tables = load_implementation(plan["dir"])
+    except Fail as error:
+        return [str(error)]
+    if tables is None:
+        return [] if running else [f"{path}: the file is missing, run python -m tools.plan_create reviewed to write its skeleton"]
+    errors, known = [], set()
+    # a fix plan or a plan of documents alone needs the Changes table only
+    source = plan["meta"]["type"] != "fix" and any(step["Verification"] != DOCS_CHECK for step in plan["steps"])
+    for heading, _, prefix, required in IMPLEMENTATION_TABLES:
+        rows = tables[heading]
+        if rows is None:
+            if source:
+                errors.append(f"{path}: the table '{heading}' is missing")
+            continue
+        if not rows and (heading == "Changes" or source and heading != "Messages"):
+            errors.append(f"{path}: the table '{heading}' is empty")
+        for row in rows:
+            if not re.fullmatch(prefix + r"\d{2,}", row["ID"]) or row["ID"] in known:
+                errors.append(f"{path}: '{row['ID']}' must be a new id of the form {prefix}01")
+            known.add(row["ID"])
+            if not all(row.values()):
+                errors.append(f"{path}: the row {row['ID']} has an empty cell")
+    used = set()
+    for step in plan["steps"]:
+        named = step["Implements"].split()
+        if not named and not running and step["Verification"] != RESEARCH_CHECK:
+            errors.append(f"{name}: {step['Step']}: the Implements cell must name ids of {IMPLEMENTATION}")
+        errors += [f"{name}: {step['Step']}: {item} is no id of {IMPLEMENTATION}" for item in named if item not in known]
+        used.update(named)
+    errors += [f"{path}: {row['ID']} is named by no step" for row in tables["Changes"] if row["ID"] not in used]
+    return errors
+
+
 def skeleton(folder):
+    if not (folder / IMPLEMENTATION).exists():
+        write(folder / IMPLEMENTATION, IMPLEMENTATION_TEXT)
     if not (folder / "extensions.md").exists():
         write(folder / "extensions.md", "\n".join(table_lines(EXTENSION_HEADER, [])) + "\n")
     if not (folder / "problems.md").exists():
@@ -171,6 +249,7 @@ def validate(plan, milestone, running=False):
         if step["Tier"] not in ("", *TIERS):
             errors.append(f"{name}: {step['Step']}: the tier must be empty or one of {', '.join(TIERS)}")
     errors += model_errors(plan, name)
+    errors += implementation_errors(plan, name, running)
     if plan["field"] == "features":
         refactors = {row["ID"] for row in milestone["features"] if row["Type"] == "refactor"}
         other = next((step["Step"] for step in plan["steps"] if step["Feature"] not in refactors), None)
@@ -239,7 +318,7 @@ def create():
     if errors:
         fail("\n".join(errors))
     before = read(plan["path"])
-    added = [plan["dir"] / name for name in ("extensions.md", "problems.md", "progress.md") if not (plan["dir"] / name).exists()]
+    added = [plan["dir"] / name for name in (IMPLEMENTATION, "extensions.md", "problems.md", "progress.md") if not (plan["dir"] / name).exists()]
     skeleton(plan["dir"])
     for step in plan["steps"]:
         step["Tier"] = step["Tier"] or default_tier(step, milestone)
@@ -272,6 +351,14 @@ def worktree(plan_id):
     print(f"worktree: {path}")
 
 
+SAMPLE = PLANS / "selftest-impl"
+SAMPLE_ROWS = {
+    "Changes": [{"ID": "I01", "Module or file": "tools/outputs.py", "Change": "Add the output"}],
+    "Boundaries": [{"ID": "B01", "Module": "outputs", "Owns": "the rows", "May call": "none"}],
+    "Later changes": [{"ID": "L01", "A developer must be able to change": "the output list", "Where": "outputs.py"}],
+}
+
+
 def sample(texts, outputs, tier=""):
     milestone = {
         "id": "M999",
@@ -282,16 +369,60 @@ def sample(texts, outputs, tier=""):
         "bugs": [],
     }
     steps = [
-        {"Step": f"S{number:02d}", "Feature": "F97", "Text": text, "Verification": "TEST tool_outputs passes", "Dependencies": "none", "Tier": tier}
+        {"Step": f"S{number:02d}", "Feature": "F97", "Text": text, "Verification": "TEST tool_outputs passes", "Dependencies": "none", "Tier": tier, "Implements": "I01"}
         for number, text in enumerate(texts, 1)
     ]
     meta = {"milestone": "M999", "type": "feature", "outputs": outputs}
-    plan = {"id": "M999-P001", "rel": "sample", "meta": meta, "field": "features", "ids": ["F97"], "steps": steps, "fixes": []}
+    plan = {"id": "M999-P001", "rel": rel(SAMPLE), "dir": SAMPLE, "meta": meta, "field": "features", "ids": ["F97"], "steps": steps, "fixes": []}
     plan["text"] = "## Verification\n- TEST tool_outputs passes\n"
     return plan, milestone
 
 
 def selftest():
+    SAMPLE.mkdir(exist_ok=True)
+    try:
+        write(SAMPLE / IMPLEMENTATION, implementation_text(SAMPLE_ROWS))
+        errors = implementation_cases() + base_cases()
+    finally:
+        shutil.rmtree(SAMPLE, ignore_errors=True)
+    if errors:
+        fail("plan_create selftest failed:\n" + "\n".join(errors))
+    print("plan_create selftest passed: 23 checks")
+
+
+def implementation_cases():
+    errors = []
+    text = lambda rows: implementation_text({**SAMPLE_ROWS, **rows})
+    changes = SAMPLE_ROWS["Changes"] + [{"ID": "I02", "Module or file": "tools/more.py", "Change": "Add more"}]
+    for title, content, implements, running, kind, wanted in (
+        ("a valid file", None, "I01", False, "feature", None),
+        ("an unknown id in a step", None, "I01 I09", False, "feature", "I09 is no id"),
+        ("an id that no step names", text({"Changes": changes}), "I01", False, "feature", "I02 is named by no step"),
+        ("a step without an id", None, "", False, "feature", "must name ids"),
+        ("a missing file on a new plan", False, "I01", False, "feature", "file is missing"),
+        ("a plan from before the file", False, "", True, "feature", None),
+        ("a fix plan with the Changes table only", "# Implementation\n\n## Changes\n" + "\n".join(table_lines(IMPLEMENTATION_TABLES[0][1], SAMPLE_ROWS["Changes"])) + "\n", "I01", False, "fix", None),
+        ("a feature plan with an empty Boundaries table", text({"Boundaries": []}), "I01", False, "feature", "'Boundaries' is empty"),
+        ("a feature plan with an empty Messages table", text({"Messages": []}), "I01", False, "feature", None),
+        ("a fix plan with an empty Later changes table", text({"Later changes": []}), "I01", False, "fix", None),
+        ("a feature plan without the Boundaries table", "# Implementation\n\n## Changes\n" + "\n".join(table_lines(IMPLEMENTATION_TABLES[0][1], SAMPLE_ROWS["Changes"])) + "\n", "I01", False, "feature", "'Boundaries' is missing"),
+    ):
+        plan, _ = sample(("Add the first output",), [])
+        plan["meta"]["type"] = kind
+        plan["steps"][0]["Implements"] = implements
+        target = SAMPLE / IMPLEMENTATION
+        if content is False:
+            target.unlink()
+        elif content:
+            write(target, content)
+        found = implementation_errors(plan, "sample/plan.md", running)
+        write(target, implementation_text(SAMPLE_ROWS))
+        if (wanted is None and found) or (wanted and not any(wanted in error for error in found)):
+            errors.append(f"the implementation check of {title}: {found}")
+    return errors
+
+
+def base_cases():
     errors = []
     model = f"{MODEL_STEP} of the three outputs in the project bindings"
     rows = ("Add the rows of the second output", "Add the rows of the third output")
@@ -343,9 +474,7 @@ def selftest():
             errors.append("a plan file with a sentence over the limit fails the lint")
     finally:
         case.unlink(missing_ok=True)
-    if errors:
-        fail("plan_create selftest failed:\n" + "\n".join(errors))
-    print("plan_create selftest passed: 15 checks")
+    return errors
 
 
 def run(args):

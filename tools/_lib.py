@@ -32,9 +32,13 @@ FEATURE_HEADER = ["ID", "Feature", "Type", "Acceptance", "Plans", "State"]
 BUG_HEADER = ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause", "Evidence"]
 # a milestone file from before the Cause or the Evidence column is read too; its next write adds the columns
 OLD_BUG_HEADERS = [["ID", "Bug", "Feature", "Source", "Acceptance"], ["ID", "Bug", "Feature", "Source", "Acceptance", "Cause"]]
-STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"]
-# a plan from before the Dependencies or the Tier column keeps its table
-OLD_STEP_HEADER = [["Step", "Feature", "Text", "Verification"], ["Step", "Feature", "Text", "Verification", "Dependencies"]]
+STEP_HEADER = ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier", "Implements"]
+# a plan from before the Dependencies, the Tier or the Implements column keeps its table
+OLD_STEP_HEADER = [
+    ["Step", "Feature", "Text", "Verification"],
+    ["Step", "Feature", "Text", "Verification", "Dependencies"],
+    ["Step", "Feature", "Text", "Verification", "Dependencies", "Tier"],
+]
 FIX_HEADER = ["Step", "Feature", "Problem", "Text", "Verification"]
 PROGRESS_HEADER = ["Step", "Feature", "State", "Evidence", "Round"]
 PROBLEM_HEADER = ["ID", "Step", "Round", "Severity", "Rule", "Topic", "Location", "Trigger", "Class", "Fix", "Evidence", "Cause", "Answer", "Check"]
@@ -108,7 +112,7 @@ WRITERS = [
     ("docs/wiki/assets/pages.js", "python -m tools.build_wiki_bundle"),
 ]
 # a milestone file and a plan file are editable while their status is draft, then only a tool writes them
-DRAFT_ONLY = ["docs/milestones/M*.md", "docs/plans/*/plan.md"]
+DRAFT_ONLY = ["docs/milestones/M*.md", "docs/plans/*/plan.md", "docs/plans/*/implementation.md"]
 # the files of the whole milestone: a session writes them in the main repository, never in the worktree of a plan
 SHARED = [
     "docs/milestones/**",
@@ -400,6 +404,14 @@ def milestone_branch(milestone):
     return f"milestone/{milestone['id']}-{milestone['name']}"
 
 
+PARKED_SUBJECT = "Milestone parked: "
+
+
+def parked_subject(subject):
+    """Whether the subject of the last commit of a milestone branch marks a parked milestone."""
+    return subject.startswith(PARKED_SUBJECT)
+
+
 def milestone_branches():
     return git("branch", "--list", "milestone/*", "--format=%(refname:short)").splitlines()
 
@@ -562,7 +574,8 @@ def expected_branch():
     milestone = open_milestone()
     if milestone:
         return milestone_branch(milestone)
-    branches = milestone_branches()
+    # the branch of a parked milestone waits for its reopening and is no working branch
+    branches = [b for b in milestone_branches() if not parked_subject(git("log", "-1", "--format=%s", b, "--", check=False))]
     return branches[0] if branches else load_project()["main_branch"]
 
 
@@ -916,12 +929,15 @@ def edit_target(subject):
 
 
 def edit_files(target):
-    """The files that an approved edit of `target` opens: the plan file with its progress file, or the milestone file
-    with `PROGRESS.md`."""
+    """The files that an approved edit of `target` opens: the plan file with its progress file and its implementation
+    file, or the milestone file with `PROGRESS.md`."""
     if re.fullmatch(r"M\d{3}", target):
         return [find_milestone(target)["rel"], rel(MILESTONES / "PROGRESS.md")]
     plan = next((plan for plan in plans() if plan["id"] == target and not plan["archived"]), None)
-    return [f"{plan['rel']}/plan.md", f"{plan['rel']}/progress.md"] if plan else []
+    if not plan:
+        return []
+    extra = [f"{plan['rel']}/implementation.md"] if (plan["dir"] / "implementation.md").exists() else []
+    return [f"{plan['rel']}/plan.md", f"{plan['rel']}/progress.md", *extra]
 
 
 def lifted_files():
@@ -1122,8 +1138,9 @@ def row_errors(row, header=PROBLEM_HEADER):
         errors.append("D900: the id must have the form N[NN]")
     if row["Step"] != "plan" and not STEP_ID.match(row["Step"]):
         errors.append("D900: Step must be a step id or 'plan'")
-    if row["Round"] not in ROUNDS:
-        errors.append("D1003: Round must be 1, 2 or 3")
+    # a stored row keeps its round when the binding of the round cap gets lower: the cap holds where a round starts
+    if not re.fullmatch(r"[1-9]\d*", row["Round"]):
+        errors.append("D1003: Round must be a number from 1 on")
     if row["Severity"] not in SEVERITIES:
         errors.append("docs/rulesets/REVIEW_RULES.md, Problem format: Severity must be Important, Nit or Pre-existing")
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):
@@ -1147,10 +1164,20 @@ def settled(row):
     return row["Severity"] == "Pre-existing" or row["Answer"].startswith(TOOL_ANSWERS)
 
 
-# a review has max 3 rounds; a further round runs only when the round before posted an Important problem or a check
-# re-raised a problem
-ROUNDS = ("1", "2", "3")
-MAX_ROUNDS = len(ROUNDS)
+# a review has max `max_review_rounds` rounds, default 3; a further round runs only when the round before posted an
+# Important problem or a check re-raised a problem
+DEFAULT_ROUNDS = 3
+
+
+def max_rounds(project=None):
+    """The `max_review_rounds` binding, the default without a valid value. `project.py` reports an invalid value."""
+    if project is None:
+        try:
+            project = tomllib.loads(read(PROJECT_FILE)) if PROJECT_FILE.exists() else {}
+        except tomllib.TOMLDecodeError:
+            project = {}
+    value = project.get("max_review_rounds", DEFAULT_ROUNDS)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else DEFAULT_ROUNDS
 
 
 def posted_important(rows, round_number):
@@ -1163,10 +1190,10 @@ def further_round(rows, round_number):
     return posted_important(rows, round_number) or any(row["Check"].startswith("re-raised") and not settled(row) for row in rows)
 
 
-def problem_errors(rows, hint, held):
+def problem_errors(rows, hint, held, limit=None):
     """The gate errors of the problem rows of one subject after `held` review rounds."""
     errors = []
-    last = held >= MAX_ROUNDS
+    last = held >= (limit or max_rounds())
     by_id = {row["ID"]: row for row in rows}
     for row in rows:
         if settled(row):
@@ -1194,10 +1221,10 @@ def problem_errors(rows, hint, held):
     return errors
 
 
-def open_important(rows, held):
+def open_important(rows, held, limit=None):
     """The Important problems that stay open after `held` rounds: unanswered, re-raised in the last round, or
     posted in the last round without the short check of their fix."""
-    last = held >= MAX_ROUNDS
+    last = held >= (limit or max_rounds())
     return [
         row["ID"]
         for row in rows

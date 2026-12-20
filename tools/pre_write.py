@@ -56,8 +56,9 @@ def block_reason(name, kind, lifted=(), reviewer=False):
         return TOOL_MESSAGE
     if any_match(name, DRAFT_ONLY):
         if kind != "write":
-            return "Write protected. A milestone file or a plan file is not deleted and not renamed."
-        path = ROOT / name
+            return "Write protected. A milestone file, a plan file or an implementation file is not deleted and not renamed."
+        # the implementation file has no status of its own: the plan file beside it holds it
+        path = (ROOT / name).with_name("plan.md") if name.endswith("/implementation.md") else ROOT / name
         if path.exists():
             try:
                 status = read_meta(read(path), name).get("status")

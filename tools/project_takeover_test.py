@@ -3,6 +3,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import plan_create
 from tools._lib import ROOT, fail, read, write, write_bytes
 from tools.progress import progress_text
 from tools.recovery_test import BINDINGS
@@ -193,8 +194,9 @@ def selftest():
         command(*tool, "tools.milestone_create", "open", "M001")
         command(*tool, "tools.plan_create", "start", "feature", "route")
         plan = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(plan).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard |\n\n## Fix")
+        text = read(plan).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard | I01 |\n\n## Fix")
         write(plan, text + "- COMMAND domain passes\n")
+        write(plan.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
         command(*tool, "tools.plan_create", "commit", error="[check_package]")
         bindings = root / "tools/project.toml"
         write(bindings, read(bindings) + """

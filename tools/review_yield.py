@@ -4,10 +4,14 @@ became of them, next to the bugs that the milestones fixed later."""
 import json
 from collections import Counter
 
-from tools._lib import CAUSES, CHANGELOG, EVIDENCE_PROBLEM_HEADER, OLD_PROBLEM_HEADER, PLANS, PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, Problems, main, milestone_logs, plans, read, read_table, worktree_path
+from tools._lib import CAUSES, CHANGELOG, EVIDENCE_PROBLEM_HEADER, OLD_PROBLEM_HEADER, PLANS, PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, Problems, main, max_rounds, milestone_logs, plans, read, read_table, worktree_path
 
 KINDS = ("step review", "plan review")
-ROUNDS = ("1", "2", "3")
+
+
+def shown_rounds():
+    """The rounds of the report: archived plans may have run more rounds than the current binding allows."""
+    return max(max_rounds(), 3)
 
 
 def outcome(row):
@@ -31,10 +35,10 @@ def reviews(problems):
         if record["type"] == "step reviewed":
             subject = record["ids"][0]
             rounds[subject] += 1
-            found.append(("step review", subject, str(min(rounds[subject], 3))))
+            found.append(("step review", subject, str(min(rounds[subject], shown_rounds()))))
         elif record["type"] == "plan reviewed":
             rounds["plan"] += 1
-            found.append(("plan review", "plan", str(min(rounds["plan"], 3))))
+            found.append(("plan review", "plan", str(min(rounds["plan"], shown_rounds()))))
     return found
 
 
@@ -75,7 +79,7 @@ def report():
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for kind in KINDS:
-        for round_number in ROUNDS:
+        for round_number in map(str, range(1, shown_rounds() + 1)):
             def total(severity=None, result=None):
                 return sum(
                     count

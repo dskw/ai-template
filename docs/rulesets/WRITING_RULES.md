@@ -68,6 +68,7 @@
 /docs/milestones/evidence/                     (log or reproduction per bug, written by tools.progress add-bug)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/plan.md       (one plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/progress.md   (one row per step)
+/docs/plans/M[NNN]-P[NNN]-[NAME]/implementation.md (changes, boundaries, messages and later changes of the plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/extensions.md (work found during the plan that is not in the plan)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/problems.md   (review problems, answers and records)
 /docs/plans/M[NNN]-P[NNN]-[NAME]/evidence/     (raw output per step, written by tools.test, and per problem with a bug record)

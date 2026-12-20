@@ -86,7 +86,9 @@ def preflight(root, allow_milestone, clean=True):
             fail("close the open milestone or use --allow-milestone on its branch")
         expected = f"milestone/{opened[0].stem}"
     else:
-        if git(root, "branch", "--list", "milestone/*", "--format=%(refname:short)"):
+        # the branch of a parked milestone waits for its reopening and blocks no update
+        names = git(root, "branch", "--list", "milestone/*", "--format=%(refname:short)").splitlines()
+        if any(not git(root, "log", "-1", "--format=%s", name, "--").startswith("Milestone parked: ") for name in names):
             fail("check out the open milestone branch before an update")
         for path in (root / "docs/plans").glob("M*/plan.md"):
             if read_meta(read(path), path).get("status") not in ("closed", "draft"):
