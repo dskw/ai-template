@@ -5,7 +5,7 @@ import tempfile
 from functools import cache
 from pathlib import Path
 
-from tools import build_wiki_bundle, rule_ids
+from tools import build_wiki_bundle
 from tools.inherited import History
 from tools._lib import (
     DOCS,
@@ -22,6 +22,7 @@ from tools._lib import (
     take_option,
     text_errors,
     tree_files,
+    wiki_off,
     write,
 )
 
@@ -37,11 +38,6 @@ CONTENT = [
 STATE_PATH = re.compile(r"docs/(?:milestones|plans|design)/([^\s`'\")/]+)")
 FIXED_NAMES = ("archive", "PROGRESS.md", "PROJECT.md")
 WIKI_PAGES = ["docs/wiki/**/*.md"]
-UNITS = (
-    r"m/s|km/h|m|cm|mm|km|s|ms|us|ns|Hz|kHz|fps|px|pixels?|degrees?|deg|rad|%|percent|HP|ticks?"
-    r"|meters?|seconds?|milliseconds?|minutes?|frames?|bytes?|KB|MB|GB|KiB|MiB|GiB"
-)
-WIKI_VALUE = re.compile(rf"(?<![\w.])\d+(?:\.\d+)? ?(?:{UNITS})(?![\w/])")
 FENCE = re.compile(r"^\s*```")
 CODE_SPAN = re.compile(r"`[^`]*`")
 
@@ -136,39 +132,15 @@ def content_errors(name, text=None):
     return errors
 
 
-def design_rules():
-    names = [name for name in rule_ids.rule_files() if name.startswith("docs/design/")]
-    return {item for name in names for item, _ in rule_ids.rule_rows(read(ROOT / name))}
-
-
-def value_warnings(texts, rules):
-    warnings = []
-    for name, text in texts.items():
-        fence = False
-        for number, line in enumerate(text.split("\n"), 1):
-            if FENCE.match(line):
-                fence = not fence
-                continue
-            if fence or "design/" in line or set(re.findall(rf"\b{rule_ids.RULE_ID}\b", line)) & rules:
-                continue
-            values = WIKI_VALUE.findall(CODE_SPAN.sub("", line))
-            if values:
-                listed = ", ".join(values)
-                warnings.append(f"{name}:{number}: review {listed}. Link mutable defaults or cite the contract or measurement (D2409)")
-    return warnings
-
-
 def lint(files=None, history=None):
     excluded = exclusions()
     names = [name for name in (files if files is not None else tree_files()) if (ROOT / name).is_file()]
-    prose = [name for name in names if any_match(name, SCOPE) and not any_match(name, excluded)
+    off = wiki_off()
+    prose = [name for name in names if any_match(name, SCOPE) and not any_match(name, excluded) and not (off and any_match(name, WIKI_PAGES))
              and (not name.startswith("docs/wiki/") or build_wiki_bundle.article(name.removeprefix("docs/wiki/")))]
     errors, warnings = vale(prose, excluded, history) if prose else ([], [])
     diagrams = {name: read(ROOT / name) for name in prose if not name.startswith("docs/wiki/")}
     errors += build_wiki_bundle.mermaid_errors(diagrams)
-    pages = {name: read(ROOT / name) for name in prose if any_match(name, WIKI_PAGES)}
-    if pages:
-        warnings += value_warnings(pages, design_rules())
     for name in names:
         if any_match(name, AGNOSTIC):
             errors += content_errors(name)
@@ -185,19 +157,6 @@ RECORD_CASES = [
 ]
 # a records file takes no limit per sentence, so its long sentence passes
 RECORDS_FILES = ["problems.md", "extensions.md"]
-VALUE_CASES = [
-    ("a speed in meters per second", "The walk speed is 6.2 m/s.", 1),
-    ("a speed in words", "The walk speed is 6.2 meters per second.", 1),
-    ("a time and an angle in a table", "| Turn | 0.2 s | 90 degrees |", 1),
-    ("a constant and its file", "`SPEED` in `movement.rs` sets the walk speed.", 0),
-    ("a count without a unit", "The gun fires 6 pellets per shot.", 0),
-    ("a value in a code span", "Run `tool --wait 5s` once.", 0),
-    ("a value in a code block", "```\nspeed = 6.2 m/s\n```", 0),
-    ("a design rule with its id", "Rule X101 sets a reach of 3 m.", 0),
-    ("a design rule with its file", "The [concept](../../design/CONCEPT.md) sets a reach of 3 m.", 0),
-    ("a protocol limit", "The [protocol](../../design/WIRE.md) limits each frame to 32 bytes.", 0),
-    ("a copied default", "The default timeout is 10 ms.", 1),
-]
 CONTENT_CASES = [
     ("the milestone temporary folder", "Use `docs/milestones/tmp/`.", 0),
     ("a custom milestone folder", "Use `docs/milestones/custom-tmp/`.", 1),
@@ -272,13 +231,9 @@ def selftest():
         found = content_errors(".agents/skills/case/SKILL.md", f"# Case\n\n{text}\n")
         if len(found) != wanted:
             errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
-    for title, text, wanted in VALUE_CASES:
-        found = value_warnings({"docs/wiki/case.md": f"# Case\n\n{text}\n"}, {"X101"})
-        if len(found) != wanted:
-            errors.append(f"{title}: {len(found)} warnings, expected {wanted}: {found}")
     if errors:
         fail("docs_lint selftest failed:\n" + "\n".join(errors))
-    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES) + len(RECORDS_FILES)} record checks, {len(CONTENT_CASES)} content checks, {len(VALUE_CASES)} wiki value checks")
+    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES) + len(RECORDS_FILES)} record checks, {len(CONTENT_CASES)} content checks")
 
 
 def run(args):

@@ -21,7 +21,6 @@
 ".agents/skills/milestone-create/SKILL.md" = 5200
 ".agents/skills/milestone-propose/SKILL.md" = 3100
 ".agents/skills/plan-close/SKILL.md" = 7300
-".agents/skills/plan-close/WIKI.md" = 3000
 ".agents/skills/plan-create/FIX.md" = 1100
 ".agents/skills/plan-create/SKILL.md" = 6600
 ".agents/skills/plan-replan/SKILL.md" = 1500
@@ -41,6 +40,7 @@
 ".agents/skills/step-manual/SKILL.md" = 2800
 ".agents/skills/step-retry/SKILL.md" = 1900
 ".agents/skills/step-run/SKILL.md" = 6100
+".agents/skills/wiki-write/SKILL.md" = 3200
 ".agents/skills/worker-batch/SKILL.md" = 2500
 ".agents/source/agents/implementor.md" = 6200
 ".agents/source/agents/researcher.md" = 3600
@@ -59,9 +59,10 @@
 "docs/rulesets/REVIEW_RULES.md" = 16700
 "docs/rulesets/SETUP_RULES.md" = 19300
 "docs/rulesets/TEST_RULES.md" = 7700
-"docs/rulesets/WIKI_RULES.md" = 4800
+"docs/rulesets/WIKI_RULES.md" = 6600
 "docs/rulesets/WRITING_RULES.md" = 7800
 "tools/PROVIDER.md" = 5600
+"tools/wiki/example-system-page.md" = 9600
 "tools/REPORTS.md" = 3500
 "tools/SETUP.md" = 6600
 "tools/benchmarks/BENCHMARK.md" = 28500

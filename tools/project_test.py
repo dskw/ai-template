@@ -65,8 +65,10 @@ sys.setprofile(profile)
         write(root / "docs/MEMORY.md", "")
         write(root / "docs/milestones/PROGRESS.md", progress_text([]))
         write(root / "docs/design/PROJECT.md", "# Hilltop Atlas\n")
-        write(root / "docs/wiki/README.md", "# Hilltop Atlas\n")
-        write(root / "docs/wiki/_sidebar.md", "- [Overview](/README.md)\n")
+        write(root / "docs/wiki/README.md", "# Hilltop Atlas\n\nSee the [glossary](start/glossary.md).\n")
+        write(root / "docs/wiki/start/glossary.md", "# Glossary\n\n| Term | Meaning |\n|---|---|\n")
+        write(root / "docs/wiki/_sidebar.md", "- [Overview](/README.md)\n- [Glossary](/start/glossary.md)\n")
+        write(root / "docs/WIKI_PLAN.md", "# Wiki page plan\n\n## Pages\n| Page | Kind | Questions |\n|---|---|---|\n| README.md | overview | |\n| start/glossary.md | glossary | |\n")
         viewer = root / "docs/wiki/index.html"
         custom = read(viewer) + "<!-- Project viewer -->\n"
         write(viewer, custom)

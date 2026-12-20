@@ -69,7 +69,24 @@ def selftest():
         project = (root / "docs/rulesets/PROJECT_RULES.md").read_bytes()
         archive = (root / "docs/plans/M001-P001-x/plan.md").read_bytes()
         page, ideas = (root / "docs/wiki/page.md").read_bytes(), (root / "docs/IDEAS.md").read_bytes()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        release = (ROOT / migrate.FOLDER / "5.1.0.py").read_bytes()
+        write(root / "tools/project.toml", 'name = "Atlas"\n\n[commands]\nwiki = "make wiki"\n')
+        write(root / "docs/rulesets/PROJECT_RULES.md", "# Project rules\n\n## Review patterns\n| Pattern |\n|---|\n")
+        migrate.apply(root, "5.1.0", release)
+        migrate.apply(root, "5.1.0", release)
+        bindings, wiki_rules = (root / "tools/project.toml").read_bytes(), (root / "docs/rulesets/PROJECT_RULES.md").read_bytes()
+        write(root / "tools/project.toml", 'wiki = "on"\n')
+        migrate.apply(root, "5.1.0", release)
+        kept = (root / "tools/project.toml").read_bytes()
+    wiki = {
+        "version 5.1 binds the wiki off before the first table, once": bindings == b'name = "Atlas"\n\nwiki = "off"\n[commands]\nwiki = "make wiki"\n',
+        "version 5.1 adds the section Wiki, once": wiki_rules.count(b"## Wiki") == 1 and wiki_rules.endswith(b"| Page budget | 20 |\n"),
+        "version 5.1 keeps a wiki that is on": kept == b'wiki = "on"\n',
+    }
     cases = {
+        **wiki,
         "version 5 rewrites the paths of a memory": memory == b"Read `docs/rulesets/`, `CODE_RULES.md` and docs/rulesets/REVIEW_RULES.md.\r\n",
         "version 5 moves the project rules and rewrites them": project == b"See docs/rulesets/TEST_RULES.md.\n",
         "version 5 keeps a plan file": archive == b"docs/REVIEW.md\n",

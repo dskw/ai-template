@@ -27,7 +27,7 @@ Run it in the close, and at any time on user request.
 1. Start the `reviewer` agent with the scope milestone review. Give it the design sections of the milestone, its research files and the problems files of all its plans.
 2. Give it the list of changed files of `git diff --name-only <main branch>...HEAD`, not the diff itself.
 3. Show the user each `Important` problem. Run `bug-report` for it, or add a refactor feature with `python -m tools.progress add-feature`, as the user decides.
-4. Recheck corrected wiki passages under Milestone review in `docs/rulesets/REVIEW_RULES.md` before sign-off. Run `python -m tools.milestone_close reviewed`. The milestone gate needs this record.
+4. Run `python -m tools.milestone_close reviewed`. The milestone gate needs this record.
 5. When the review added a bug or a feature, stop the close and create a plan with `plan-create`.
 
 ## Next draft

@@ -1,5 +1,5 @@
 {
-  "source_hash": "02cd6d74fa79c766634932a259e61d98f5b356f0b6e0ec3cc5b44de0f017d4ff",
+  "source_hash": "83cdae6a6098ac74ea4ccf3cccb4bfde93b5f11d1a0d82bfbffed66b5f51a0a5",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/researcher.md",
@@ -32,7 +32,6 @@
     ".claude/skills/milestone-create/SKILL.md",
     ".claude/skills/milestone-propose/SKILL.md",
     ".claude/skills/plan-close/SKILL.md",
-    ".claude/skills/plan-close/WIKI.md",
     ".claude/skills/plan-create/FIX.md",
     ".claude/skills/plan-create/SKILL.md",
     ".claude/skills/plan-replan/SKILL.md",
@@ -52,6 +51,7 @@
     ".claude/skills/step-manual/SKILL.md",
     ".claude/skills/step-retry/SKILL.md",
     ".claude/skills/step-run/SKILL.md",
+    ".claude/skills/wiki-write/SKILL.md",
     ".claude/skills/worker-batch/SKILL.md",
     ".codex/agents/implementor.toml",
     ".codex/agents/researcher.toml",

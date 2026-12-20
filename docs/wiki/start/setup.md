@@ -1,5 +1,8 @@
 # Setup
 
-<!-- List the prerequisites and their sources. Give the shortest verified path from checkout to a visible result. -->
-<!-- Show the working directory, local configuration without secrets and the first command. Explain how to recognize success. -->
-<!-- Link to the build procedure for later runs. Diagnose a likely first failure. -->
+## Install the prerequisites
+<!-- List the prerequisites and their sources. Show the working directory and the local configuration without secrets. -->
+
+## Run it the first time
+<!-- Give the shortest verified path from checkout to a visible result. Say how to recognize success. -->
+<!-- Diagnose a likely first failure. Link to the build page for later runs. -->

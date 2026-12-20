@@ -19,3 +19,15 @@ The failure patterns of the project. The reviewer checks them like the failure p
 
 | Pattern |
 |---|
+
+## Wiki
+The settings of the developer wiki under D2402, D2411 and D2418. `none` means no entry.
+
+| Setting | Value |
+|---|---|
+| Reader | A junior developer who knows the language but not the project. |
+| Extra groups | none |
+| Long pages | none |
+| Screenshot surfaces | none |
+| Capture command | none |
+| Page budget | 12 |

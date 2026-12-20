@@ -206,6 +206,13 @@ INSTRUCTIONS = ["AGENTS.md", "docs/rulesets/*.md", ".agents/skills/**/*.md", ".a
 PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
 
 
+def wiki_bundle(references):
+    def run():
+        warnings = []
+        return build_wiki_bundle.check_errors(references, warnings), warnings
+    return run
+
+
 def budget_errors(sizes, budgets, template):
     """Each instruction file above its byte budget. In the template also each instruction file that the list does
     not name and each entry without a file. A key of `budgets` is a path or a glob."""
@@ -393,7 +400,7 @@ def run(args):
         checks.append(("provider", lambda: (provider.check_errors(), [])))
     if touches(files, ["docs/wiki/**"]) or (documents_only and not git_ok("diff", "--cached", "--quiet", "--", "docs/wiki")):
         references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"]) or bool(build_wiki_bundle.staged_removals())
-        checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(references), [])))
+        checks.append(("wiki bundle", wiki_bundle(references)))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
     if touches(files, ["tools/migrations/**"]):
