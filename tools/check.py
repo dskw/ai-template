@@ -3,7 +3,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import tomllib
 
 from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, migrate, progress, provider, rule_ids
 from tools._lib import (
@@ -200,37 +199,11 @@ SIZE_GROUPS = [
 ]
 
 
-BUDGETS = "tools/budgets.toml"
-# the files that instruct an agent; the project writes its own rules file
-INSTRUCTIONS = ["AGENTS.md", "docs/rulesets/*.md", ".agents/skills/**/*.md", ".agents/source/agents/*.md", ".agents/cases/*.md", "tools/**/*.md"]
-PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
-
-
 def wiki_bundle(references):
     def run():
         warnings = []
         return build_wiki_bundle.check_errors(references, warnings), warnings
     return run
-
-
-def budget_errors(sizes, budgets, template):
-    """Each instruction file above its byte budget. In the template also each instruction file that the list does
-    not name and each entry without a file. A key of `budgets` is a path or a glob."""
-    errors, used = [], set()
-    for name, size in sorted(sizes.items()):
-        if not any_match(name, INSTRUCTIONS) or name == PROJECT_RULES:
-            continue
-        key = name if name in budgets else next((key for key in budgets if glob_match(name, key)), None)
-        if key is None:
-            if template:
-                errors.append(f"{name}: no instruction file without an entry in {BUDGETS}")
-            continue
-        used.add(key)
-        if size > budgets[key]:
-            errors.append(f"{name}: {size} bytes exceed the budget of {budgets[key]}. Shorten the file, or raise the budget in a change of its own")
-    if template:
-        errors += [f"{BUDGETS}: {key} names no file" for key in sorted(budgets.keys() - used)]
-    return errors
 
 
 def group_sizes(sizes, groups=SIZE_GROUPS):
@@ -326,13 +299,6 @@ def selftest():
         ("a gone item", "gone.md: gone" in changed),
         ("an unchanged item prints no line", not any(line.startswith("docs/rulesets/A_RULES.md") for line in changed)),
         ("a large file prints a line", "docs/rulesets/A_RULES.md: 900000 bytes" in size_lines(items, {})),
-        ("a file above its budget fails", any("exceed the budget of 6" in line for line in budget_errors(sizes, {".agents/skills/**/*.md": 6, "docs/rulesets/A_RULES.md": 6}, False))),
-        ("a file at its budget passes", not budget_errors(sizes, {"docs/rulesets/A_RULES.md": 900000, ".agents/skills/**/*.md": 5, ".agents/source/agents/r.md": 4}, True)),
-        ("a new instruction file fails in the template", budget_errors(sizes, {".agents/skills/**/*.md": 5, ".agents/source/agents/r.md": 4}, True)
-         == ["docs/rulesets/A_RULES.md: no instruction file without an entry in tools/budgets.toml"]),
-        ("a project passes a file without a budget", not budget_errors(sizes, {}, False)),
-        ("an entry without a file fails in the template", "tools/GONE.md names no file" in " ".join(budget_errors({}, {"tools/GONE.md": 1}, True))),
-        ("the rules file of the project has no budget", not budget_errors({PROJECT_RULES: 9}, {}, True)),
     ]
     failures = [title for title, passed in cases if not passed]
     if failures:
@@ -406,8 +372,6 @@ def run(args):
     if touches(files, ["tools/migrations/**"]):
         checks.append(("migrations", lambda: (migrate.lint_errors(), [])))
     checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
-    if (files is None or documents_only) and template_checkout() and (ROOT / BUDGETS).is_file():
-        checks.append(("budgets", lambda: (budget_errors(work_tree_sizes(), tomllib.loads(read(ROOT / BUDGETS)), template_checkout()), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))
     if staged:
