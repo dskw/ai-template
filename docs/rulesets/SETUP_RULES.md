@@ -120,6 +120,7 @@
 | `setup` | Installs hooks, packages, the wiki bundle and provider files. Previews and restores approved project tools on request. |
 | `provider` | Generates and checks the provider files of `.agents/` and `AGENTS.md`. |
 | `agent_report` | Hooks of an agent task: refuses a background build and holds a stop, as D2507 names it. |
+| `selftests` | Runs the selftests side by side. `--changed [BASE]` runs only the selftests that the changes reach. The release check runs each of them once. |
 | `check` | Runs the lint, format, encoding, document, rule id, memory, provider, wiki and progress checks, and prints the setup sizes. |
 | `pre_write`, `post_write` | Hook entries that block a protected write and check a changed file. |
 | `timing` | Hook entries that log the duration of each tool call, and their report. |

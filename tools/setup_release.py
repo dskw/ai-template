@@ -1,4 +1,5 @@
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -293,7 +294,6 @@ def install(files, path, previous):
             fail("the project needs the offline wiki assets")
         tool(root, "build_wiki_bundle", "check")
         tool(root, "check")
-        tool(root, "benchmark", "selftest")
         tool(root, "benchmark", "report")
         tool(root, "review_yield", "models")
         tool(root, "reports", "milestone")
@@ -312,20 +312,15 @@ def check(path, previous, oldest=None, reason=None):
                 or "/skills/setup-apply/" in name or "/skills/setup-release/" in name):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
-    for name in (
-        "provider", "project", "project_takeover", "setup", "setup_update", "migrate", "setup_finding", "setup_release",
-        "check", "build_wiki_bundle", "wiki_check", "docs_lint", "experiment",
-        "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "review_yield", "local_status", "workers",
-        "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
-    ):
-        tool(ROOT, name, "selftest")
-    install(files, path, None)
+    # one pass over each selftest, side by side
+    tool(ROOT, "selftests")
     if not previous:
         print("No previous release. Check the first upgrade with a local fixture.")
         previous = fixture(files, path)
-    install(files, path, previous)
-    if oldest:
-        install(files, path, oldest)
+    # each installation works in its own folder, so the three run side by side
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for _ in pool.map(lambda base: install(files, path, base), [None, previous] + ([oldest] if oldest else [])):
+            pass
 
 
 def publish(tag, revision, path, text, issues):
