@@ -16,7 +16,7 @@ Before each round and whenever the scope changes, check whether any condition ap
 If none applies, verify the existing behavior with the manual check.
 Otherwise, pause the manual check before building another variant. Run `python -m tools.experiment list`.
 Use `experiment-run` for a related active or paused trial. If none exists, use `experiment-create`.
-Record the inputs, procedure, results and adoption decision in that experiment's `PROJECT.md`. Follow `tools/EXPERIMENTS.md`.
+Record the inputs, procedure, results and adoption decision in that experiment's `PROJECT.md`. Follow the skill `experiment-close` and the isolation rules D2016 to D2020.
 Return to the manual check to verify the product. A trial cannot supply a manual pass.
 
 ## Package

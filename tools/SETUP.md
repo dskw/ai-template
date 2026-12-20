@@ -8,24 +8,19 @@ The source archives contain the template maintenance tools.
 1. Download `ai-template-X.Y.Z.zip` and `ai-template-X.Y.Z.sha256` into one folder. Replace X.Y.Z with the release number.
 2. Compare `Get-FileHash ai-template-X.Y.Z.zip -Algorithm SHA256` with the checksum. On Linux use `sha256sum -c ai-template-X.Y.Z.sha256`.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
-4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md) under the account that runs the agent.
+4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md#provider-verification) under the account that runs the agent.
 
 ## Restore project tools
 
-On another machine, review the trusted checkout and run `python -m tools.setup` for template prerequisites.
-This regenerates approved provider configuration. Follow [provider verification](PROVIDER.md#provider-verification) for MCP access.
-Use the existing project choices without a new selection interview.
+On another machine, review the trusted checkout and run `python -m tools.setup`. Existing project choices stay; no new interview runs.
 
-1. Run `python -m tools.setup restore` for a preview. Append requirement names to limit the scope.
-2. Review those tables in `tools/project.toml` and their scripts. Confirm local permissions and the effects on this machine before execution.
-3. Use the same command with `--verify DIGEST` for checks alone or `--apply DIGEST` for approved installations and checks.
-4. If inputs change, review a new preview. For interruption or missing permissions, resolve the cause and repeat the approved command.
-5. For an incompatible version, select the correct installation locally. Use `project-update` to change any project choice.
+1. Run `python -m tools.setup restore [NAME ...]` for a preview. Names limit the scope.
+2. Review the tables in `tools/project.toml` and their scripts. Confirm local permissions and effects on this machine.
+3. Run the same command with `--verify DIGEST` for checks alone or `--apply DIGEST` for approved installations and checks. The digest covers the selected definitions, input files and local overrides.
+4. When inputs change, review a new preview. After an interruption, resolve the cause and repeat the approved command.
+5. For an incompatible version, select the correct installation locally. Use `project-update` to change a project choice.
 
-Use the digest from the preview. It covers the selected definitions, explicit input files and local overrides.
-The tool runs argument lists in table order in temporary folders. It stops on the first failure and never prints child output.
-Use a trusted PATH. Set `SETUP_TOOL_NAME` to an absolute executable to override the probe program, with NAME in upper case.
-Set the provider's PATH separately for bare MCP commands.
+Use a trusted PATH. Set `SETUP_TOOL_NAME` (NAME in upper case) to an absolute executable to override the probe program. Set the provider's PATH separately for bare MCP commands.
 
 | Binding | Contract |
 |---|---|
@@ -36,22 +31,18 @@ Set the provider's PATH separately for bare MCP commands.
 
 ## Existing repository
 
-Start `project-takeover` in a separate template checkout or an empty folder with the verified release.
-Keep the ZIP and its checksum outside the target repository. Never extract the ZIP over a project.
-Read [the procedure](../.agents/skills/project-takeover/SKILL.md) before the preview.
+Start `project-takeover` in a separate template checkout or an empty folder with the verified release. Keep the ZIP and its checksum outside the target repository.
 
 ```text
 python -m tools.project_takeover preview --target PROJECT --zip RELEASE.zip
 ```
 
 For an installed setup use Update. For an installation without a lock, use the [template release guide](https://github.com/dskw/ai-template/blob/main/docs/RELEASING.md).
-The project owner shares the baseline tag. Collaborators use `git fetch origin tag template-takeover` before checks.
-Compare its commit with the agreed starting revision. Never recreate the tag from a later checkout.
+The project owner shares the baseline tag. Collaborators run `git fetch origin tag template-takeover` and compare its commit with the agreed starting revision.
 
 ## Update
 
-Use `setup-update` in the main project checkout. A normal session makes no update request.
-The updater reads public releases without a GitHub login. The project keeps working offline.
+Use `setup-update` in the main project checkout. The updater reads public releases without a GitHub login.
 
 | Command after `python -m tools.setup_update` | Result |
 |---|---|
@@ -60,50 +51,34 @@ The updater reads public releases without a GitHub login. The project keeps work
 | `apply` | Run each migration of `tools/migrations/` in version order. Commit once per version. Verify and commit the upgrade with the new lock |
 | `resolve` | Verify each step of the pending `tools/migrations/X.Y.Z.md`, commit the work and clear `pending` in the lock |
 
-For a repeatable preview and installation, pass `--zip PATH` to both commands. Use the approved release ZIP and its adjacent checksum.
-For offline use add `--base PATH` with the installed release ZIP and its checksum.
-The default preview estimates provider changes from the releases. For exact results use `diff --zip PATH --trust-preview` only with a trusted ZIP.
-That option runs the incoming generator locally. Review changes to settings, permissions, hooks and MCP servers before applying.
-Use only files from a trusted release. A checksum detects damaged files. It cannot establish who published them.
+| Option | Effect |
+|---|---|
+| `--zip PATH` | Use the approved release ZIP and its adjacent checksum. Pass it to `diff` and `apply`. |
+| `--base PATH` | Offline use. Names the installed release ZIP and its checksum. |
+| `--trust-preview` | With `diff`: exact provider changes. It runs the incoming generator locally, so use it only with a trusted ZIP. |
+| `--allow-milestone` | Update on the open milestone branch. Needs explicit approval. |
 
-Work on the main branch when no milestone runs. Use `--allow-milestone` on the open milestone branch with explicit approval.
-Keep plan worktrees unchanged until their normal sync. The main checkout must be clean. Unrelated linked worktrees can keep local changes.
-If another checkout shares the target branch, switch that checkout to a different branch before the update.
+The updater compares the installed release, the local files and the new release, as `tools/setup_manifest.toml` defines.
+It preserves local skills, project bindings, MCP servers, rules, plans and memories, and regenerates provider files from the merged sources.
+A migration moves or removes project files and mixed files. The merge follows a move, so local edits survive it.
+A failed update returns the checkout to its starting commit. A failed `resolve` keeps the pending field. The updater refuses the next release while a migration is pending.
+A checksum detects damaged files. It cannot establish who published them.
 
-The installed updater can refuse the lock schema or ask you to close linked worktrees.
-Then extract the trusted, verified new release ZIP into an empty folder outside the project.
-From that folder, preview the update with the command below. Use absolute paths for the main checkout and the same ZIP.
-Review the preview before you run the second command.
+The installed updater can refuse the lock schema or ask to close linked worktrees. Then extract the verified new ZIP into an empty folder outside the project and run from there:
 
 ```text
 python -m tools.setup_update diff --target PROJECT --zip ZIP
 python -m tools.setup_update apply --target PROJECT --zip ZIP
 ```
 
-`tools/setup_manifest.toml` defines which files the release owns.
-The updater compares the installed release, the local files and the new release.
-It preserves local skills, project bindings, MCP servers, rules, plans and memories. It regenerates provider files from the merged sources.
-A migration moves or removes project files and mixed files. The merge follows a move, so local edits survive it.
-A failed update returns the checkout to its starting commit. A failed `resolve` keeps the pending field. The updater refuses the next release while a migration is pending.
-For a conflict, compare all three copies. Preserve the project behavior in a separate reviewed change and repeat the preview.
-Use `project-update` for binding decisions. Restart the provider after an update and inspect changed hooks.
-
 ## Restore an installation
 
-To undo a completed upgrade, check the working tree and the update commits. Revert each `Setup` commit of the upgrade with `git revert COMMIT` on the same branch, newest first.
-This restores the matching lock and provider files. Resolve any intervening changes explicitly. Run `python -m tools.provider check` and `python -m tools.check`.
+To undo a completed upgrade, revert each `Setup` commit of it with `git revert COMMIT`, newest first, on the same branch.
+Resolve intervening changes explicitly. Run `python -m tools.provider check` and `python -m tools.check`.
 
 ## Report a problem
 
-Run [setup-finding](../.agents/skills/setup-finding/SKILL.md) for a shared defect or improvement. Decide by cause before any public lookup.
-Keep policies in `docs/rulesets/PROJECT_RULES.md` with user approval. Use `project-update` for local tools and bindings. Keep product work in the project.
-For a mixed case, report only the generic failure. Remove names, private paths, code, transcripts, logs and credentials.
-
-Use an authenticated GitHub CLI for [template issues](https://github.com/dskw/ai-template/issues).
-The reporting command checks the latest release and searches open and closed issues locally. No search terms leave the project.
-It reuses an issue, adds new evidence or creates one issue with category and provider labels. It reports missing labels for a maintainer.
-Record the verified number and link. Reporting needs no routine confirmation. Host restrictions still apply.
-If blocked, report the cause and retry pending drafts at the next reporting opportunity. Check for an earlier submission first.
+Run [setup-finding](../.agents/skills/setup-finding/SKILL.md) for a shared defect or improvement. It classifies by cause and files one issue in [template issues](https://github.com/dskw/ai-template/issues).
 
 ```mermaid
 flowchart TD
