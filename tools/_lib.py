@@ -112,7 +112,7 @@ WRITERS = [
     ("docs/wiki/assets/pages.js", "python -m tools.build_wiki_bundle"),
 ]
 # a milestone file and a plan file are editable while their status is draft, then only a tool writes them
-DRAFT_ONLY = ["docs/milestones/M*.md", "docs/plans/*/plan.md"]
+DRAFT_ONLY = ["docs/milestones/M*.md", "docs/plans/*/plan.md", "docs/plans/*/implementation.md"]
 # the files of the whole milestone: a session writes them in the main repository, never in the worktree of a plan
 SHARED = [
     "docs/milestones/**",
@@ -404,6 +404,14 @@ def milestone_branch(milestone):
     return f"milestone/{milestone['id']}-{milestone['name']}"
 
 
+PARKED_SUBJECT = "Milestone parked: "
+
+
+def parked_subject(subject):
+    """Whether the subject of the last commit of a milestone branch marks a parked milestone."""
+    return subject.startswith(PARKED_SUBJECT)
+
+
 def milestone_branches():
     return git("branch", "--list", "milestone/*", "--format=%(refname:short)").splitlines()
 
@@ -567,7 +575,7 @@ def expected_branch():
     if milestone:
         return milestone_branch(milestone)
     # the branch of a parked milestone waits for its reopening and is no working branch
-    branches = [b for b in milestone_branches() if not git("log", "-1", "--format=%s", b, "--", check=False).startswith("Milestone parked: ")]
+    branches = [b for b in milestone_branches() if not parked_subject(git("log", "-1", "--format=%s", b, "--", check=False))]
     return branches[0] if branches else load_project()["main_branch"]
 
 
@@ -921,12 +929,15 @@ def edit_target(subject):
 
 
 def edit_files(target):
-    """The files that an approved edit of `target` opens: the plan file with its progress file, or the milestone file
-    with `PROGRESS.md`."""
+    """The files that an approved edit of `target` opens: the plan file with its progress file and its implementation
+    file, or the milestone file with `PROGRESS.md`."""
     if re.fullmatch(r"M\d{3}", target):
         return [find_milestone(target)["rel"], rel(MILESTONES / "PROGRESS.md")]
     plan = next((plan for plan in plans() if plan["id"] == target and not plan["archived"]), None)
-    return [f"{plan['rel']}/plan.md", f"{plan['rel']}/progress.md"] if plan else []
+    if not plan:
+        return []
+    extra = [f"{plan['rel']}/implementation.md"] if (plan["dir"] / "implementation.md").exists() else []
+    return [f"{plan['rel']}/plan.md", f"{plan['rel']}/progress.md", *extra]
 
 
 def lifted_files():
@@ -1127,8 +1138,9 @@ def row_errors(row, header=PROBLEM_HEADER):
         errors.append("D900: the id must have the form N[NN]")
     if row["Step"] != "plan" and not STEP_ID.match(row["Step"]):
         errors.append("D900: Step must be a step id or 'plan'")
-    if row["Round"] not in map(str, range(1, max_rounds() + 1)):
-        errors.append(f"D1003: Round must be a number from 1 to {max_rounds()}")
+    # a stored row keeps its round when the binding of the round cap gets lower: the cap holds where a round starts
+    if not re.fullmatch(r"[1-9]\d*", row["Round"]):
+        errors.append("D1003: Round must be a number from 1 on")
     if row["Severity"] not in SEVERITIES:
         errors.append("docs/rulesets/REVIEW_RULES.md, Problem format: Severity must be Important, Nit or Pre-existing")
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):

@@ -122,7 +122,7 @@ stateDiagram-v2
 | D3106 | The plan check refuses an id in `Implements` that the file does not hold, and an id of `Changes` that no step names. |
 | D3107 | The plan check refuses a missing file for a plan that is not running. A running or archived plan without the file passes. |
 | D3108 | The document review of the plan covers the file. The plan review checks the code against it. |
-| D3109 | The file is no research file. It stays in the plan folder and goes to the archive with it. |
+| D3109 | The file is no research file. It stays in the plan folder and goes to the archive with it. After the plan commit, only an approved edit of the plan changes it. |
 
 ## Plan progress file
 ```
@@ -264,7 +264,7 @@ sequenceDiagram
 | ID | Rule |
 |---|---|
 | D1000 | Prove a step with output. `python -m tools.test` writes the evidence, not the agent. |
-| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` or the binding `review_mode = "plan"` can defer its review to the plan review. A security scope, an approval path or a setup path in the step changes keeps its step review. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
+| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` or the binding `review_mode = "plan"` can defer its review to the plan review. A research step and a step with a mutation run keep their step review. A security scope, an approval path or a setup path in the step changes keeps it too. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
 | D1002 | Give the reviewer notes of max 10 lines on why the change has this form. |
 | D1003 | Answer each problem. A step has max `max_review_rounds` review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. A fix of documents only gets the check of the main session, not a round. |
 | D1004 | A later round reviews the new diff and the answers of the round before. A `Nit` of the last round needs no check. |

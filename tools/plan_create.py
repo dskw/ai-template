@@ -13,7 +13,6 @@ from tools._lib import (
     PLAN_TYPES,
     PLANS,
     PROBLEM_HEADER,
-    OLD_STEP_HEADER,
     RESEARCH_CHECK,
     STEP_HEADER,
     Fail,
@@ -116,7 +115,7 @@ def implementation_errors(plan, name, running):
     except Fail as error:
         return [str(error)]
     if tables is None:
-        return [] if running else [f"{path}: the file is missing, run python -m tools.plan_create start"]
+        return [] if running else [f"{path}: the file is missing, run python -m tools.plan_create reviewed to write its skeleton"]
     errors, known = [], set()
     # a fix plan or a plan of documents alone needs the Changes table only
     source = plan["meta"]["type"] != "fix" and any(step["Verification"] != DOCS_CHECK for step in plan["steps"])
@@ -126,8 +125,8 @@ def implementation_errors(plan, name, running):
             if source:
                 errors.append(f"{path}: the table '{heading}' is missing")
             continue
-        if heading == "Changes" and not rows:
-            errors.append(f"{path}: the table 'Changes' is empty")
+        if not rows and (heading == "Changes" or source and heading != "Messages"):
+            errors.append(f"{path}: the table '{heading}' is empty")
         for row in rows:
             if not re.fullmatch(prefix + r"\d{2,}", row["ID"]) or row["ID"] in known:
                 errors.append(f"{path}: '{row['ID']}' must be a new id of the form {prefix}01")
@@ -403,6 +402,9 @@ def implementation_cases():
         ("a missing file on a new plan", False, "I01", False, "feature", "file is missing"),
         ("a plan from before the file", False, "", True, "feature", None),
         ("a fix plan with the Changes table only", "# Implementation\n\n## Changes\n" + "\n".join(table_lines(IMPLEMENTATION_TABLES[0][1], SAMPLE_ROWS["Changes"])) + "\n", "I01", False, "fix", None),
+        ("a feature plan with an empty Boundaries table", text({"Boundaries": []}), "I01", False, "feature", "'Boundaries' is empty"),
+        ("a feature plan with an empty Messages table", text({"Messages": []}), "I01", False, "feature", None),
+        ("a fix plan with an empty Later changes table", text({"Later changes": []}), "I01", False, "fix", None),
         ("a feature plan without the Boundaries table", "# Implementation\n\n## Changes\n" + "\n".join(table_lines(IMPLEMENTATION_TABLES[0][1], SAMPLE_ROWS["Changes"])) + "\n", "I01", False, "feature", "'Boundaries' is missing"),
     ):
         plan, _ = sample(("Add the first output",), [])

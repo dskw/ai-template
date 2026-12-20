@@ -39,7 +39,7 @@ def recovery_cases():
     """The cases of each mode. A mode builds its own repository, so the modes run side by side."""
     from concurrent.futures import ThreadPoolExecutor
 
-    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "plan-mode", "plan-kept", "set-text", "shared", "extensions", "ideas")
+    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "plan-mode", "plan-kept", "plan-mutation", "set-text", "shared", "extensions", "ideas")
     errors, count = [], 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         for found, extra in pool.map(review_cases, modes):
@@ -337,21 +337,24 @@ def review_cases(mode):
         save("Step started: M001-P001 S01")
         if mode != "full":
             write(tree / guide, "# Routes\nOpen your map.\n")
-            if mode == "plan-mode":
+            if mode in ("plan-mode", "plan-mutation"):
                 write(tree / "src/other.sample", "route\n")
             save("Clarify route instructions")
             revision = command("git", "rev-parse", "HEAD")
             tool("step_close", "review", "S01", refused="evidence file")
             tool("test", "COMMAND docs_lint passes", "--step", "S01")
             tool("step_close", "close", "S01", refused="has no review")
+            if mode == "plan-mutation":
+                evidence = tree / plan / "evidence/S01-test.txt"
+                write(evidence, "=== run\nname: route\nexpect: fail\nmutation: route.patch\nexit: 1\noutput:\nfailed\n=== end\n" + read(evidence))
             output = tool("step_close", "review", "S01")
-            if mode in ("default", "boundary", "plan-kept"):
-                scopes = "review security" if mode != "default" else "review"
+            if mode in ("default", "boundary", "plan-kept", "plan-mutation"):
+                scopes = "review security" if mode in ("boundary", "plan-kept") else "review"
                 if f"required verdicts: {scopes}" not in output:
                     errors.append(f"{mode} needs a full review, got {output}")
                 if mode == "boundary" and "no deferral, the usual round follows" not in output:
                     errors.append(f"a refused deferral does not name its conditions, got {output}")
-                if mode == "plan-kept" and "review_mode plan: no deferral" not in output:
+                if mode in ("plan-kept", "plan-mutation") and "review_mode plan: no deferral" not in output:
                     errors.append(f"a kept step review in plan mode does not name its conditions, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 if mode == "default":

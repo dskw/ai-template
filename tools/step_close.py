@@ -138,7 +138,7 @@ DEFER_REFUSED = ("no deferral, the usual round follows: a deferral needs a featu
                  "and up to eight short replacements of plain prose")
 
 
-MODE_REFUSED = "review_mode plan: no deferral, the usual round follows: a security scope, an approval path or a setup path needs a step review"
+MODE_REFUSED = "review_mode plan: no deferral, the usual round follows: a research step, a mutation run, a security scope, an approval path or a setup path needs a step review"
 
 
 def isolated_text(plan, milestone, problems, step_id, base, scope):
@@ -184,12 +184,16 @@ def isolated_text(plan, milestone, problems, step_id, base, scope):
     return path if reviews.text_change(path, patch) else None
 
 
-def plan_mode_deferral(problems, step_id, base, scope):
-    """Whether `review_mode = "plan"` defers the review of the step: no round started, no security scope, no approval path
-    and no setup path among the changes."""
+def plan_mode_deferral(plan, problems, step_id, base, scope):
+    """Whether `review_mode = "plan"` defers the review of the step: no round started, no research step, no mutation
+    run, no security scope, no approval path and no setup path among the changes. Later steps build on a research
+    result, and no commit holds the patch of a mutation run, so the plan review can replace neither review."""
     if load_project().get("review_mode", "step") != "plan" or step_rows(problems, step_id) or last_record(problems, step_id) != "step started":
         return False
-    if not scope.startswith("security review: no,"):
+    if not scope.startswith("security review: no,") or find_step(plan, step_id)["Verification"] == RESEARCH_CHECK:
+        return False
+    evidence = test.evidence_path(plan, step_id)
+    if evidence.is_file() and any(line.startswith("mutation: ") for line in read(evidence).splitlines()):
         return False
     names = git("diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
     return not setup_changes(names) and not any(any_match(name, approval_patterns()) for name in names)
@@ -217,13 +221,13 @@ def review(step_id, full=False):
         if reviews.deferral(problems, step_id) and not reviews.gate(plan, problems, step_id):
             print(reviews.deferred_lines(problems)[-1])
             return
-        if plan_mode_deferral(problems, step_id, base, scope):
+        if plan_mode_deferral(plan, problems, step_id, base, scope):
             reviews.defer(plan, problems, step_id, paths)
             return
         if path := isolated_text(plan, milestone, problems, step_id, base, scope):
             reviews.defer(plan, problems, step_id, paths, path)
             return
-        if load_project().get("review_mode", "step") == "plan":
+        if load_project().get("review_mode", "step") == "plan" and last_record(problems, step_id) == "step started":
             print(MODE_REFUSED)
         elif reviews.text_files(load_project()):
             print(DEFER_REFUSED)

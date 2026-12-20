@@ -13,6 +13,7 @@ from tools._lib import (
     main,
     missing_command,
     milestone_branch,
+    parked_subject,
     milestones,
     next_id,
     open_milestone,
@@ -23,6 +24,7 @@ from tools._lib import (
     require_main,
     save_milestone,
     today,
+    tool_git,
     words,
     write,
 )
@@ -137,21 +139,11 @@ def save(milestone_id):
         print(f"no change in the draft {milestone_id}")
 
 
-def sync_milestones(source):
-    """Makes the milestone files of the checked out branch equal to the ones of another branch."""
-    for line in git("diff", "--name-status", "--no-renames", "HEAD", source, "--", rel(MILESTONES)).splitlines():
-        state, path = line.split("\t", 1)
-        if state == "D":
-            git("rm", "-q", "--", path)
-        else:
-            git("checkout", source, "--", path)
-
-
 def parked_branch(name):
     """Whether a branch of that name exists and its last commit parked a milestone."""
     if not git_ok("rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
         return False
-    if not git("log", "-1", "--format=%s", name, "--").startswith("Milestone parked: "):
+    if not parked_subject(git("log", "-1", "--format=%s", name, "--")):
         fail(f"the branch {name} exists and holds no parked milestone. Check it, then delete or rename it")
     return True
 
@@ -177,8 +169,11 @@ def open_draft(milestone_id=None):
     if errors:
         fail("\n".join(errors))
     if parked:
-        git("checkout", name)
-        sync_milestones(main_branch)
+        # park merged the branch into the main branch, so the branch takes all later work of the main branch
+        if not git_ok("merge-base", "--is-ancestor", name, main_branch):
+            fail(f"the branch {name} holds commits that {main_branch} lacks. Merge it into {main_branch} first, then open {milestone_id} again")
+        git("checkout", "-q", name)
+        git("merge", "-q", "--ff-only", main_branch)
         milestone = find_milestone(milestone_id)
     else:
         git("checkout", "-b", name)
@@ -190,8 +185,8 @@ def open_draft(milestone_id=None):
 
 
 def park(milestone_id):
-    """Returns the open milestone to `draft`. It needs no plan of the milestone, active or archived. The branch and
-    its commits stay, the main branch gets the milestone files, and the parked milestone becomes the first draft."""
+    """Returns the open milestone to `draft`. It needs no plan of the milestone, active or archived. The main branch
+    gets each commit of the branch by a merge, the branch stays, and the parked milestone becomes the first draft."""
     milestone = open_milestone()
     if not milestone or milestone["id"] != milestone_id:
         fail(f"{milestone_id} is not the open milestone")
@@ -202,16 +197,19 @@ def park(milestone_id):
     held = [plan["id"] for plan in plans() if plan["meta"]["milestone"] == milestone_id]
     if held:
         fail(f"the plans {' '.join(held)} belong to {milestone_id}. Only a milestone without any plan, active or archived, can park")
+    main_branch = load_project()["main_branch"]
+    # the branch takes the main branch first, so the merge into the main branch meets no conflict
+    if not git_ok("merge", "-q", "--no-edit", main_branch):
+        git("merge", "--abort", check=False)
+        fail(f"the merge of {main_branch} into {name} has a conflict. Merge it by hand, then park again")
+    milestone = find_milestone(milestone_id)
     order = [milestone_id] + [item for item in progress.stored_order() if item != milestone_id]
     milestone["meta"]["status"] = "draft"
     save_milestone(milestone)
     progress.regenerate(order)
     commit(f"Milestone parked: {milestone_id}")
-    main_branch = load_project()["main_branch"]
-    git("checkout", main_branch)
-    sync_milestones(name)
-    progress.regenerate(order)
-    commit(f"Milestone parked: {milestone_id}")
+    git("checkout", "-q", main_branch)
+    tool_git("merge", "-q", "--no-ff", "-m", f"Milestone parked: {milestone_id}", name)
     print(f"Milestone parked: {milestone_id}. It is the first draft and opens next. The branch {name} stays. Now on {main_branch}")
 
 
@@ -248,9 +246,17 @@ def remove(milestone_id):
     tracked = git_ok("cat-file", "-e", f"HEAD:{milestone['rel']}")
     if not tracked:
         git("rm", "-q", "--cached", "--ignore-unmatch", "--", milestone["rel"])
+    name = milestone_branch(milestone)
+    kept = parked_branch(name)
+    if kept and not git_ok("merge-base", "--is-ancestor", name, "HEAD"):
+        fail(f"the branch {name} holds commits that the current branch lacks. Merge or delete it first")
     milestone["path"].unlink()
     progress.regenerate()
     commit(f"Milestone draft removed: {milestone_id}", [progress.PROGRESS] + ([milestone["path"]] if tracked else []))
+    if kept:
+        # a later draft can get the same id and name, and it must not reopen this branch
+        git("branch", "-q", "-D", name)
+        print(f"deleted the branch {name} of the parked milestone, its commits are in the current branch")
     print(f"Milestone draft removed: {milestone_id}")
 
 

@@ -3,8 +3,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import milestone_create, plan_create, project
-from tools._lib import ROOT, fail, read, table_lines, write, write_bytes
+from tools import milestone_create, plan_create, project, setup_update
+from tools._lib import PROBLEM_HEADER, ROOT, fail, read, row_errors, table_lines, write, write_bytes
 from tools.recovery_test import BINDINGS
 
 
@@ -88,19 +88,31 @@ def selftest():
         save("Plan removed")
         branch_head = git("rev-parse", "HEAD")
         tool("milestone_create", "park", "M001", refused="M001 is not the open milestone")
+        write(root / "docs/IDEAS.md", "kept\n")
+        save("Idea removed")
+        branch_head = git("rev-parse", "HEAD")
         tool("milestone_create", "park", "M003")
         check("park leaves the branch with its commits", git("rev-parse", "milestone/M003-gamma~1") == branch_head)
+        check("park brings each commit of the branch to the main branch", read(root / "docs/IDEAS.md") == "kept\n")
+        check("a parked branch blocks no update", setup_update.preflight(root, False) == git("rev-parse", "HEAD"))
+        check("a row of a round above a lowered cap stays readable", not any("D1003" in e for e in row_errors(dict.fromkeys(PROBLEM_HEADER, "x") | {"ID": "N01", "Step": "S01", "Round": "7"})))
+        check("a round that is no number fails", any("D1003" in e for e in row_errors(dict.fromkeys(PROBLEM_HEADER, "x") | {"ID": "N01", "Step": "S01", "Round": "0"})))
         check("park returns to the main branch", git("branch", "--show-current") == "main")
         check("the parked milestone is a draft in the first place", drafts() == ["M003", "M001", "M002"])
         check("the parked milestone is a draft on the branch", "status: draft" in git("show", "milestone/M003-gamma:docs/milestones/M003-gamma.md"))
         draft("delta")
+        write(root / "src/later.txt", "later\n")
+        save("Later work of the main branch")
         tool("milestone_create", "open")
+        check("the reopened branch holds the later work of the main branch", (root / "src/later.txt").is_file())
         check("open reuses the kept branch", git("branch", "--show-current") == "milestone/M003-gamma")
         check("the reopened milestone is open", "status: open" in read(root / "docs/milestones/M003-gamma.md"))
         check("the reopened branch holds the draft of the parked time", (root / "docs/milestones/M004-delta.md").is_file() and drafts() == ["M001", "M002", "M004"])
         tool("milestone_create", "park", "M003")
         tool("milestone_create", "open", "M002")
         check("an explicit id opens that draft", git("branch", "--show-current") == "milestone/M002-beta")
+        tool("milestone_create", "remove", "M003")
+        check("the removal of a parked draft deletes its branch", "M003" not in git("branch", "--list", "milestone/*"))
     if errors:
         fail("milestone_create selftest failed:\n" + "\n".join(errors))
     print("milestone_create selftest passed")

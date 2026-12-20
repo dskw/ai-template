@@ -151,7 +151,7 @@ def edit_errors(target):
             return errors + validate(milestone, milestones(), draft=False)
         from tools.plan_create import validate
 
-        name, progress_name = files
+        name, progress_name = files[:2]
         old = plan_state(git("show", f"HEAD:{name}"), git("show", f"HEAD:{progress_name}"), name)
         plan = load_plan((ROOT / name).parent)
         errors = plan_change_errors(old, plan, name)
