@@ -297,8 +297,6 @@ flowchart TD
 | D1207 | The ruleset files hold no content of the project, such as its entities or its mechanics, outside the tables of `project-init`. `PROJECT_RULES.md` holds it. A tuning line for a project topic goes into that file, into a dependency, or nowhere. |
 
 ## Gates
-A gate runs its checks itself. A gate failure names the missing item.
-
 | Gate | Tool | Conditions |
 |---|---|---|
 | Step | `step_close close` | The milestone tables hold the id of the step. Each required scope has a completed verdict. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
@@ -311,3 +309,4 @@ A gate runs its checks itself. A gate failure names the missing item.
 | D1400 | A step of a dropped feature or a dropped bug is not necessary for a gate. |
 | D1401 | A premature close accepts open features. The tool sets them to `migrated`. |
 | D1402 | The reviewer result never replaces a user approval. |
+| D1403 | A gate failure names the missing item. |

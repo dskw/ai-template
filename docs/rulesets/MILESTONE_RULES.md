@@ -183,8 +183,6 @@ version: 1.12.0
 ```
 
 ## Ideas file
-`docs/IDEAS.md` holds the ideas for features of later milestones that no milestone plans yet.
-
 | ID | Rule |
 |---|---|
 | D1800 | The table has the columns `ID`, `Time`, `Source` and `Idea`. Only `python -m tools.ideas` writes it. |

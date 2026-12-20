@@ -1,7 +1,5 @@
 # Architecture rules
 
-Each rule has an id. A review problem names the id.
-
 ## Module rules
 | ID | Rule |
 |---|---|
@@ -14,8 +12,6 @@ Each rule has an id. A review problem names the id.
 | AR007 | The reviewer names a place by its unit: a function, a method, a data structure, a constant, or a file without such units. |
 
 ## Architecture file
-`docs/ARCHITECTURE.md` holds the layers and the structural dependencies of the project.
-
 ````
 ## Layers
 | Name | Type | Modules | Uses | Owns |
@@ -62,5 +58,4 @@ flowchart LR
 | AR023 | `Owns` names the responsibility of the layer or group in 1 to 12 words. The user approves it with the row. The tool reads tables without `Owns`. On the next write it marks each row without a decision as `pending approval`. |
 | AR024 | The reviewer compares each changed module with `Owns`. For a misplaced responsibility, name the code, the current row and the row that owns the decision. Never infer a responsibility from a missing cell or `pending approval`. |
 | AR025 | The tool draws one Mermaid diagram below a nonempty Layers table. Rectangles show layers, rounded boxes show groups and arrows show `Uses`. The tool sorts names and targets and checks the diagram against the table. |
-
-The former ids retire and stay unused. AR001 was C011, AR002 was C012 and the row DEP-01, AR003 was C015. AR004 to AR007 were D2212 to D2215. AR010 was D2201 to D2203. AR011 was D2200, and AR012 to AR018 were D2204 to D2210. AR019 was D2211.
+| AR026 | The former ids C011, C012, C015 and D2200 to D2215 retire and stay unused. |

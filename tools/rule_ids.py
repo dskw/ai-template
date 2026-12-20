@@ -122,10 +122,11 @@ def prose_errors(texts):
     for name in sorted(texts):
         if not any_match(name, [RULESETS]) or name == PROJECT_RULES:
             continue
-        fenced = False
+        fenced = 0
         for number, line in enumerate(texts[name].split("\n"), 1):
-            if line.startswith("```"):
-                fenced = not fenced
+            ticks = len(line) - len(line.lstrip("`"))
+            if ticks >= 3 and (not fenced or (ticks >= fenced and not line.strip("`"))):
+                fenced = 0 if fenced else ticks
             elif not fenced and line.strip() and not line.startswith(("#", "|")) and not STEP.match(line) and not RANGE_SENTENCE.search(line):
                 found.append(f"{name}:{number}: a ruleset file states each rule in a table row with an id")
     return found
@@ -190,6 +191,9 @@ def selftest():
     prose = prose_errors({"docs/rulesets/SAMPLE_RULES.md": ruleset + "Write no rule here.\n", PROJECT_RULES: "Free text.\n", "docs/design/SAMPLE.md": "Free text.\n"})
     if prose_errors({"docs/rulesets/SAMPLE_RULES.md": ruleset}) or prose != ["docs/rulesets/SAMPLE_RULES.md:13: a ruleset file states each rule in a table row with an id"]:
         failures.append(f"a rule sentence outside a table: {prose}")
+    nested = ruleset + "````\n```\nA nested line.\n```\n````\n"
+    if prose_errors({"docs/rulesets/SAMPLE_RULES.md": nested}):
+        failures.append("a nested code block counts as prose")
     if failures:
         fail("rule_ids selftest failed:\n" + "\n".join(failures))
     print(f"rule_ids selftest passed: {len(SELFTEST_CASES) + 1} cases")
