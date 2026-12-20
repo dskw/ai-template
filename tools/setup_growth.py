@@ -76,6 +76,23 @@ SECTION = re.compile(
 )
 
 
+ACTOR = r"[a-z]+, [a-zA-Z0-9._:/@+-]{1,128}, effort [a-z]{1,16}"
+APPLIED = re.compile(rf"Applied by: (?:{ACTOR}|human)")
+REVIEWED = re.compile(rf"Reviewed by: (?:{ACTOR}|human)")
+FORMAT = "Applied by: <provider>, <model>, effort <effort> or Applied by: human"
+
+
+def provenance(message):
+    """The error of a commit message without the line `Applied by`, or of a malformed `Reviewed by` line."""
+    lines = [line.strip() for line in message.splitlines() if not line.startswith("#")]
+    applied = [line for line in lines if line.startswith("Applied by:")]
+    if not applied or not all(APPLIED.fullmatch(line) for line in applied):
+        return f"the commit message needs a line in the form {FORMAT}"
+    if any(line.startswith("Reviewed by:") and not REVIEWED.fullmatch(line) for line in lines):
+        return "a line Reviewed by: needs the form Reviewed by: <provider>, <model>, effort <effort> or Reviewed by: human"
+    return ""
+
+
 def record(args, size_report):
     folder = git_dir().resolve()
     if len(args) != 1 or Path(args[0]).resolve() not in (folder / "COMMIT_EDITMSG", folder / "MERGE_MSG"):
@@ -84,6 +101,10 @@ def record(args, size_report):
     message = SECTION.sub("", read(path)).strip("\n")
     if not re.match(r"#\d+\b", message) and not any(line.strip() and not line.startswith("#") for line in message.splitlines()):
         return
+    # a merge message of Git (MERGE_MSG) carries no author, so only a message of a commit needs the provenance
+    error = provenance(message) if path.name == "COMMIT_EDITMSG" else ""
+    if error:
+        fail(error)
     base = "HEAD^" if amending() else "HEAD"
     parent = git("rev-parse", "--verify", "--quiet", base, check=False)
     report = size_report(git("write-tree"), parent)

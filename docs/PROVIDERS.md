@@ -78,3 +78,10 @@ flowchart TD
     probes --> model[Check the selected model and effort]
 ```
 The rules D2545 to D2549 of `docs/rulesets/SETUP_RULES.md` hold the steps.
+
+| Provider | Model source | Effort source |
+|---|---|---|
+| Claude Code | No environment variable names the model. The input of the SessionStart hook holds `model`. | `CLAUDE_EFFORT` or `CLAUDE_CODE_EFFORT_LEVEL` when set. |
+| Codex | No environment variable. The `turn_context` records of the rollout file hold the model. | The `turn_context` records of the rollout file. |
+| Pi | No source verified. | No source verified. |
+| Antigravity | No source verified. | No source verified. |

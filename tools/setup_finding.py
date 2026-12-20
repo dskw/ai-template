@@ -1,6 +1,7 @@
 import argparse
 import json
 import re
+import os
 import subprocess
 import tomllib
 
@@ -21,6 +22,10 @@ FIELDS = {
     "verification": "Verification",
 }
 REVISION = re.compile(r"[0-9a-f]{40}")
+MODEL = re.compile(r"[a-zA-Z0-9._:/@+-]{1,128}")
+EFFORT = re.compile(r"[a-z]{1,16}")
+EFFORT_VARIABLES = ("CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+REPORTED = re.compile(r"(?P<provider>[a-z]+), (?P<model>[a-zA-Z0-9._:/@+-]{1,128}), effort (?P<effort>[a-z]{1,16})")
 PRIVATE = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Z0-9_-]{12,}\b|\bAKIA[A-Z0-9]{16}\b"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -83,6 +88,10 @@ def scaffold(path):
         lines.append(f'installed_revision = "{revision}"')
     if release:
         lines.append(f'installed_version = "{release}"')
+    provider = os.environ.get("SETUP_PROVIDER", "")
+    effort = next((value for value in map(os.environ.get, EFFORT_VARIABLES) if value and EFFORT.fullmatch(value.lower())), "")
+    lines.extend(["", "[reported_by]", f'provider = "{provider if provider in PROVIDERS else ""}"', 'model = ""',
+                  f'effort = "{effort.lower()}"'])
     try:
         write(path, "\n".join(lines) + "\n")
     except OSError:
@@ -100,12 +109,30 @@ def public_text(value, field, limit):
     return value.strip()
 
 
+def reported_by(value):
+    """The validated reporter of a draft table, or None."""
+    if not isinstance(value, dict) or value.keys() != {"provider", "model", "effort"}:
+        return None
+    provider, model, effort = (value[key] for key in ("provider", "model", "effort"))
+    if (provider not in PROVIDERS or not isinstance(model, str) or not MODEL.fullmatch(model)
+            or not isinstance(effort, str) or not EFFORT.fullmatch(effort)):
+        return None
+    return f"{provider}, {model}, effort {effort}"
+
+
+def issue_reporter(text):
+    """The Reported by value of an issue body, or `unknown` when it is absent or invalid."""
+    _, heading, section = ("\n" + (text or "").replace("\r\n", "\n")).partition("\n### Reported by\n\n")
+    line = section.partition("\n")[0].strip() if heading else ""
+    return line if REPORTED.fullmatch(line) and line.split(", ")[0] in PROVIDERS else "unknown"
+
+
 def load_draft(data):
     try:
         draft = tomllib.loads(data.decode("utf-8"))
     except (UnicodeError, ValueError, RecursionError):
         fail("The draft must use UTF-8 TOML.")
-    if draft.keys() - {"title", "category", "providers", "installed_revision", "installed_version", *FIELDS}:
+    if draft.keys() - {"title", "category", "providers", "installed_revision", "installed_version", "reported_by", *FIELDS}:
         fail("The draft contains an unknown field.")
     draft["title"] = public_text(draft.get("title"), "title", 120)
     if any(char in draft["title"] for char in "\n\t"):
@@ -120,6 +147,10 @@ def load_draft(data):
         for term in terms:
             if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", content, re.I):
                 fail("Remove project terms from the title and public text.")
+    draft["reported_by"] = reported_by(draft.get("reported_by"))
+    if draft["reported_by"] is None:
+        fail("Fill [reported_by] with provider from " + ", ".join(PROVIDERS)
+             + ", a model of 1 to 128 characters from a-z, A-Z, 0-9 and . _ : / @ + - and an effort of 1 to 16 lowercase letters (unknown is allowed).")
     if draft.get("category") not in CATEGORIES:
         fail(f"Choose one category from {', '.join(CATEGORIES)}.")
     providers = draft.get("providers")
@@ -147,6 +178,7 @@ def body(draft):
     sections = {heading: draft[field] for field, heading in FIELDS.items()}
     sections["Providers"] = ", ".join(draft["providers"]) or "Provider-independent"
     sections["Category"] = draft["category"]
+    sections["Reported by"] = draft["reported_by"]
     sections["Installed template revision"] = draft["installed_revision"]
     if draft["installed_version"]:
         sections["Installed template version"] = draft["installed_version"]

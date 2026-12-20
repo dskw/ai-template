@@ -31,6 +31,7 @@ Keep fixes independent of the project that reported them.
 Include a reference such as `Refs #123` in the commit. Close accepted issues only after successful publication.
 Run `python -m tools.setup hooks` in each template clone before the first commit.
 The `commit-msg` hook adds the D2608 summary to the message. Search with `git log --grep="^Template growth" --format=full` or replace the pattern with a rule id.
+The hook also requires the line `Applied by: <provider>, <model>, effort <effort>` or `Applied by: human` (D2609).
 
 ## Distribution
 
