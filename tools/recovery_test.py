@@ -36,11 +36,15 @@ lint = ""
 
 
 def recovery_cases():
+    """The cases of each mode. A mode builds its own repository, so the modes run side by side."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions", "ideas")
     errors, count = [], 0
-    for mode in ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions", "ideas"):
-        found, extra = review_cases(mode)
-        errors += found
-        count += extra
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for found, extra in pool.map(review_cases, modes):
+            errors += found
+            count += extra
     return errors, count
 
 
