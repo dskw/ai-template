@@ -838,7 +838,8 @@ Each tool runs as `python -m tools.<name>`, a tool of the project as `python -m 
 | `routing` | Selects workers within the current provider and records each request. |
 | `workers` | Prepares bounded excerpts and checks worker reports. |
 | `setup_finding` | Checks releases and issues, files shared findings with labels and verifies the destination. |
-| `setup_update` | Checks a release and updates the installation. |
+| `setup_update` | Checks a release, updates the installation, runs each migration and resolves a pending one. |
+| `migrate` | Checks and repeats the migration scripts of the installed release. |
 | `project_takeover` | Previews and installs a trusted release in an existing repository before project initialization. |
 | `setup` | Installs hooks, packages, the wiki bundle and provider files. Previews and restores approved project tools on request. |
 | `provider` | Generates and checks the provider files of `.agents/` and `AGENTS.md`. |

@@ -14,6 +14,8 @@ MANIFEST = "tools/setup_manifest.toml"
 REPOSITORY = "dskw/ai-template"
 OWNERS = ("template", "generated", "mixed", "project", "setup")
 MAX_ZIP = 32 * 1024 * 1024
+# schema 2 marks a release with migrations: an updater without the migration runner refuses it
+LOCK_SCHEMA = 2
 
 
 def version(value):
@@ -22,19 +24,21 @@ def version(value):
     return tuple(map(int, value.split(".")))
 
 
-def metadata(data, name):
+def metadata(data, name, schemas=(1,)):
     try:
         table = tomllib.loads(data.decode("utf-8"))
     except (ValueError, RecursionError) as error:
         fail(f"{name}: invalid TOML: {error}")
-    if type(table.get("schema")) is not int or table["schema"] != 1:
+    if type(table.get("schema")) is not int or table["schema"] not in schemas:
         fail(f"{name}: unsupported schema")
     return table
 
 
 def lock(data):
-    table = metadata(data, LOCK)
+    table = metadata(data, LOCK, (1, LOCK_SCHEMA))
     version(table.get("version"))
+    if "pending" in table:
+        version(table["pending"])
     revision = table.get("revision")
     if table.get("repository") != REPOSITORY or not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{40}", revision):
         fail(f"{LOCK}: invalid repository or revision")

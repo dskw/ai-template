@@ -76,10 +76,24 @@ Keep this test separate from project checks.
 2. Run `python -m tools.setup_release export VERSION --out DIR` for a local project ZIP only.
 3. For publication, use `setup-release` on clean `main`. Run `python -m tools.setup_release check VERSION --out DIR`. Use a folder outside the checkout or `docs/milestones/tmp/releases`.
 4. Add `--issue NUMBER` once per verified fix. Use `--previous ZIP` for the previous release unless the output folder already holds it and its checksum.
+   The check also upgrades a project of version 4.0.0, which it builds from the tag. Add `--no-migration REASON` for a major version without a migration.
 5. Check the fresh installation and upgrade results. Review Claude Code, Codex, Pi and Antigravity outputs, including hooks, models, skills and MCP configuration.
 6. Show the user the release preview. Ask for publication approval unless the user's `setup-apply` approval covers the entire preview. Use the approval digest only with those inputs.
 7. After approval, use `publish` with the same arguments and `--approve DIGEST`. The tool checks again, pushes the branch and tag, publishes the assets and closes the listed issues.
 8. Verify the release on GitHub. If publication stops, check the remote branch, tag, assets and issues before retrying the same release. Never force a push.
+
+A change of a project file or a mixed file needs a migration in `tools/migrations/`. Setup files come from the release.
+
+| ID | Rule |
+|---|---|
+| MIG01 | A mechanical change ships `X.Y.Z.py` for its release. A release without such a change ships no script. |
+| MIG02 | The script declares `MOVED = {source: target}` and `REMOVED = [path]` as literals. The updater moves the files and merges along each move. |
+| MIG03 | The script defines `check(root)` and `apply(root)`. `check` returns each open change. `apply` is safe to repeat and writes inside `root` only. It imports the standard library only. |
+| MIG04 | A change that needs judgment ships `X.Y.Z.md`: the title `# Migration X.Y.Z` and one table Step, Condition, Action, Verification. Max 4096 bytes. |
+| MIG05 | Each verification is one `python -m tools.<name>` command. It passes when the condition does not hold. |
+| MIG08 | The updater runs each script of the chain first, with one commit per version. A script never depends on an instruction step. |
+| MIG13 | A released migration file never changes. The release check compares it with the previous ZIP. A new file names the release version. |
+| MIG15 | A major version ships a migration, or `--no-migration REASON` states in the release notes why it needs none. |
 
 ```mermaid
 flowchart TD

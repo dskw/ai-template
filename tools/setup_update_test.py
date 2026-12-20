@@ -7,16 +7,18 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from tools._lib import ROOT, dirty_files, fail, write, write_bytes
-from tools.setup_archive import LOCK, MANIFEST, REPOSITORY
+from tools._lib import ROOT, dirty_files, fail, read, write, write_bytes
+from tools import migrate
+from tools.migrate_test import ROW, SCRIPT, TABLE
+from tools.setup_archive import LOCK, MANIFEST, REPOSITORY, lock
 from tools.setup_update import git
 
 
-def package(path, number, files):
+def package(path, number, files, schema=1, rules=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr(LOCK, f'schema = 1\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{"a" * 40}"\n')
-        archive.writestr(MANIFEST, (ROOT / MANIFEST).read_bytes())
+        archive.writestr(LOCK, f'schema = {schema}\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{"a" * 40}"\n')
+        archive.writestr(MANIFEST, rules or (ROOT / MANIFEST).read_bytes())
         for name, data in files.items():
             archive.writestr(name, data)
     data = buffer.getvalue()
@@ -143,4 +145,82 @@ def selftest():
         git(root, "commit", "--only", "-m", "Setup update", paths=[literal])
         if not (root / ".git/checked").is_file() or command("git", "diff", "--cached", "--name-only").strip() != other:
             fail("setup_update selftest: the commit skipped the hook or included an unrelated path")
+    migrations()
     print("setup_update selftest passed")
+
+
+def migrations():
+    """An update over two migrations: a move of an edited mixed file, a pending instruction file and a failed script."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder) / "game"
+        root.mkdir()
+        old, new = root.parent / "old.zip", root.parent / "new.zip"
+
+        def command(*args, expected="", cwd=root):
+            result = subprocess.run(args, cwd=cwd, capture_output=True)
+            output = (result.stdout + result.stderr).decode("utf-8", "replace")
+            if expected not in output or (result.returncode != 0) != bool(expected):
+                fail(f"setup_update selftest: {args}, expected {expected or 'success'}, got {output}")
+            return output
+
+        def update(action, expected="", *args):
+            inputs = () if action == "resolve" else ("--base", old, "--zip", new)
+            return command(sys.executable, "-B", "-m", "tools.setup_update", action, "--target", root, *inputs, *args, expected=expected, cwd=ROOT)
+
+        rules, moved = "docs/OLD_RULES.md", "docs/NEW_RULES.md"
+        owners = (ROOT / MANIFEST).read_bytes().replace(b"mixed = [", f'mixed = [\n    "{rules}", "{moved}",'.encode())
+        script = SCRIPT.replace("MOVED = {", f'MOVED = {{"{rules}": "{moved}", ')
+        package(old, "4.4.0", {rules: "one\ntwo\nthree\n", "AGENTS.md": "base\n"}, 1, owners)
+        files = {moved: "one\ntwo\nthree\nfour\n", "AGENTS.md": "base\n", migrate.FOLDER + "4.5.0.md": TABLE + ROW, migrate.FOLDER + "4.6.0.py": script}
+        package(new, "4.6.0", files, 2, owners)
+        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"):
+            for path in ROOT.glob(pattern):
+                if path.is_file():
+                    write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        for name, text in ((rules, "zero\none\ntwo\nthree\n"), ("AGENTS.md", "base\n"), ("docs/IDEAS.md", "idea\n"), ("CHANGELOG.md", "old\n"),
+                           ("docs/notes.md", "See docs/IDEAS.md.\n"), (".agents/mcp.yaml", "[]\n"),
+                           (".agents/skills/sample/SKILL.md", "---\nname: sample\ndescription: Show a sample\n---\n")):
+            write(root / name, text)
+        write_bytes(root / LOCK, zipfile.ZipFile(old).read(LOCK))
+        write_bytes(root / MANIFEST, owners)
+        # the full check needs a whole project, so the fixture records each call and the release check runs the real one
+        write(root / "tools/check.py", "import sys\nfrom pathlib import Path\n\nwith Path('.git/checks').open('a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n")
+        command(sys.executable, "-B", "-m", "tools.provider")
+        command("git", "init", "-b", "main")
+        for key, value in (("user.name", "Setup"), ("user.email", "setup@example.invalid"), ("commit.gpgSign", "false")):
+            command("git", "config", "--local", key, value)
+        command("git", "add", ".")
+        command("git", "commit", "-m", "Install")
+        start = command("git", "rev-parse", "HEAD")
+        diff = update("diff")
+        expected = [f"migration 4.6.0: move {rules} -> {moved}", "migration 4.6.0: remove CHANGELOG.md", "instructions 4.5.0 step 1:", f"merge {moved}"]
+        if not all(item in diff for item in expected) or f"delete {rules}" in diff or "rewrite" in diff:
+            fail(f"setup_update selftest: unexpected migration preview {diff}")
+        if "migration 4.6.0: rewrite docs/notes.md" not in update("diff", "", "--trust-preview"):
+            fail("setup_update selftest: a trusted preview shows the script changes")
+        broken = files | {migrate.FOLDER + "4.6.0.py": script.replace('return ["rewrite docs/notes.md"] if', 'return ["open"] if True or')}
+        package(new, "4.6.0", broken, 2, owners)
+        update("apply", "migration 4.6.0 left open changes")
+        if dirty_files(root) or command("git", "rev-parse", "HEAD") != start:
+            fail("setup_update selftest: a failed migration changed the project")
+        package(new, "4.6.0", files, 2, owners)
+        update("apply")
+        subjects = command("git", "log", "--format=%s", f"{start.strip()}..HEAD").splitlines()
+        state = lock((root / LOCK).read_bytes())
+        if subjects != ["Setup updated: 4.6.0", "Setup migration: 4.6.0"] or state["version"] != "4.6.0" or state.get("pending") != "4.5.0":
+            fail(f"setup_update selftest: expected one commit per version and a pending lock, got {subjects} {state}")
+        if (root / rules).exists() or (root / moved).read_bytes() != b"zero\none\ntwo\nthree\nfour\n":
+            fail("setup_update selftest: the merge lost an edit of a moved file")
+        if (root / "CHANGELOG.md").exists() or (root / "docs/notes.md").read_bytes() != b"See docs/design/IDEAS.md.\n":
+            fail("setup_update selftest: the migration script left a change open")
+        if read(root / ".git/checks").split() != ["sizes", "--since", command("git", "rev-parse", "HEAD~1").strip()]:
+            fail("setup_update selftest: an update with a pending migration defers the full check")
+        for action in ("check", "diff", "apply"):
+            update(action, "pending migration 4.5.0")
+        write(root / "docs/notes.md", "See docs/design/IDEAS.md after the repair.\n")
+        update("resolve")
+        if (root / LOCK).read_bytes() != zipfile.ZipFile(new).read(LOCK) or dirty_files(root):
+            fail("setup_update selftest: resolve keeps the pending field or leaves work uncommitted")
+        if command("git", "log", "-1", "--format=%s").strip() != "Setup migration resolved: 4.5.0" or read(root / ".git/checks").splitlines()[-1] != "":
+            fail("setup_update selftest: resolve commits under the version")
+        update("resolve", "no migration is pending")

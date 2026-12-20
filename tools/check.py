@@ -4,7 +4,7 @@ import shlex
 import shutil
 import subprocess
 
-from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, progress, provider, rule_ids
+from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, migrate, progress, provider, rule_ids
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
@@ -362,6 +362,8 @@ def run(args):
         checks.append(("wiki bundle", lambda: (build_wiki_bundle.check_errors(references), [])))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
+    if touches(files, ["tools/migrations/**"]):
+        checks.append(("migrations", lambda: (migrate.lint_errors(), [])))
     checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))

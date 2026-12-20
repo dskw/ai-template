@@ -10,26 +10,6 @@ The source archives contain the template maintenance tools.
 3. Extract the verified ZIP into an empty project folder. Keep `tools/setup.lock` under version control. It records the repository, version and exact template commit.
 4. Add the design, run `python -m tools.setup` and start `project-init`. Follow [provider verification](PROVIDER.md) under the account that runs the agent.
 
-## Check wiki links before an upgrade
-
-The starter viewer serves only the wiki tree. To audit an older project, extract the verified new ZIP into a temporary directory.
-Move its `docs/wiki` to a separate folder for comparison. Copy the project wiki into the empty location.
-Run `python -m tools.build_wiki_bundle links` from the temporary directory.
-This read-only report uses starter routes even for a custom viewer. Compare each finding with the routes the project supports.
-
-Repair the articles in the project. Link from the referring page to another wiki page with `../guide.md#retry` or `../guide.md?id=retry`.
-Use `#retry` for the current page. For repeated headings, copy the exact id from the rendered article.
-Use paths from the wiki root in the sidebar. Encode spaces as `%20`.
-Embed a local image with `![Clock at zero](../assets/time.svg)`.
-For material outside the wiki, explain the decision locally. Cite a readable repository path and section or a verified HTTPS link.
-Keep the server root at `docs/wiki`.
-
-The updater preserves the project viewer. Compare `assets/offline.js` with the starter copy you set aside.
-Merge the link and scroll changes to support direct asset links and fresh heading bookmarks. Keep local changes.
-Run `python -m tools.build_wiki_bundle` and then `python -m tools.build_wiki_bundle check` in the project.
-Open a nested page from disk and over HTTP. Follow a link and open its destination in a new tab.
-Confirm that the expected heading and image appear. Repeat the audit before the upgrade.
-
 ## Restore project tools
 
 On another machine, review the trusted checkout and run `python -m tools.setup` for template prerequisites.
@@ -68,13 +48,6 @@ For an installed setup use Update. For an installation without a lock, use the [
 The project owner shares the baseline tag. Collaborators use `git fetch origin tag template-takeover` before checks.
 Compare its commit with the agreed starting revision. Never recreate the tag from a later checkout.
 
-## Upgrade from version 2
-
-Version 3 replaces Kilo with [Pi for Strata](PROVIDER.md#pi-with-strata). Pi takes its model from the launcher.
-If the old project has `[models.kilo]` or a Kilo profile, use its existing `project-update` skill to remove those tables before the upgrade.
-Regenerate the old provider files and commit the binding change first. The updater checks those files against their source before it retires them.
-Keep personal settings and caches separate. The upgrade removes only the generated files in the old manifest.
-
 ## Update
 
 Use `setup-update` in the main project checkout. A normal session makes no update request.
@@ -83,8 +56,9 @@ The updater reads public releases without a GitHub login. The project keeps work
 | Command after `python -m tools.setup_update` | Result |
 |---|---|
 | `check` | Compare version numbers |
-| `diff` | Preview file changes and conflicts |
-| `apply` | Verify and commit the upgrade with the new lock |
+| `diff` | Preview file changes, conflicts, each migration and each instruction step |
+| `apply` | Run each migration of `tools/migrations/` in version order with one commit per version. Verify and commit the upgrade with the new lock |
+| `resolve` | Verify each step of the pending `tools/migrations/X.Y.Z.md`, commit the work and clear `pending` in the lock |
 
 For a repeatable preview and installation, pass `--zip PATH` to both commands. Use the approved release ZIP and its adjacent checksum.
 For offline use add `--base PATH` with the installed release ZIP and its checksum.
@@ -96,7 +70,7 @@ Work on the main branch when no milestone runs. Use `--allow-milestone` on the o
 Keep plan worktrees unchanged until their normal sync. The main checkout must be clean. Unrelated linked worktrees can keep local changes.
 If another checkout shares the target branch, switch that checkout to a different branch before the update.
 
-If the installed updater asks you to close linked worktrees, extract the trusted, verified new release ZIP into an empty folder outside the project.
+If the installed updater refuses the lock schema or asks you to close linked worktrees, extract the trusted, verified new release ZIP into an empty folder outside the project.
 From that folder, preview the update with the command below. Use absolute paths for the main checkout and the same ZIP.
 Review the preview before you run the second command.
 
@@ -108,6 +82,8 @@ python -m tools.setup_update apply --target PROJECT --zip ZIP
 `tools/setup_manifest.toml` defines which files the release owns.
 The updater compares the installed release, the local files and the new release.
 It preserves local skills, project bindings, MCP servers, rules, plans and memories. It regenerates provider files from the merged sources.
+A migration moves or removes project files and mixed files. The merge follows a move, so local edits survive it.
+A failed update returns the checkout to its starting commit. The updater refuses the next release while a migration is pending.
 For a conflict, compare all three copies. Preserve the project behavior in a separate reviewed change and repeat the preview.
 Use `project-update` for binding decisions. Restart the provider after an update and inspect changed hooks.
 
@@ -135,8 +111,12 @@ flowchart TD
     current -->|no| preview[Preview changes]
     preview --> safe{Clean merge and approval?}
     safe -->|no| stop[Keep installed version]
-    safe -->|yes| verify[Regenerate and verify]
+    safe -->|yes| migrate[Run migrations, one commit per version]
+    migrate --> verify[Regenerate and verify]
     verify --> pass{Checks pass?}
     pass -->|yes| commit[Commit setup and lock]
+    commit --> pending{Instruction file?}
+    pending -->|yes| resolve[Work through its steps and resolve]
+    pending -->|no| done
     pass -->|no| stop
 ```

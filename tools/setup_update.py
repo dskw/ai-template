@@ -9,6 +9,7 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
+from tools import migrate
 from tools._lib import ROOT, TOOL_COMMIT, Fail, dirty_files, fail, main, read, read_meta, run as shell, write_bytes
 from tools.setup_archive import LOCK, MANIFEST, MAX_ZIP, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
 
@@ -70,13 +71,13 @@ def git(root, *args, paths=None):
     return result.stdout.decode("utf-8").rstrip("\n")
 
 
-def preflight(root, allow_milestone):
+def preflight(root, allow_milestone, clean=True):
     admin = root / ".git"
     if not admin.is_dir() or Path(git(root, "rev-parse", "--show-toplevel")).resolve() != root:
         fail("run the update in the main repository")
     if any((admin / name).exists() for name in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer")):
         fail("finish the Git operation first")
-    if dirty_files(root):
+    if clean and dirty_files(root):
         fail("commit or stash all changes before an update")
     expected = tomllib.loads(read(root / BINDINGS)).get("main_branch") if (root / BINDINGS).exists() else "main"
     opened = [p for p in (root / "docs/milestones").glob("M*.md") if read_meta(read(p), p).get("status") == "open"]
@@ -122,7 +123,9 @@ def merge(base, here, new):
     return result.stdout
 
 
-def changes(root, tracked, base, new, legacy):
+def changes(root, tracked, base, new, legacy, origin, gone):
+    """The merged setup files. `origin` names the base path of each file that a migration moves, `gone` each path that
+    a migration takes away."""
     old_rules, new_rules = manifest(base[MANIFEST]), manifest(new[MANIFEST])
     here = local(root, MANIFEST, tracked)
     if not legacy and here != base[MANIFEST]:
@@ -130,13 +133,15 @@ def changes(root, tracked, base, new, legacy):
     result, conflicts = {}, []
     for name in sorted((base.keys() | new.keys()) - {LOCK}):
         group = owner(new_rules, name) or (owner(old_rules, name) if name not in new else "")
-        if group not in ("setup", "mixed") or owner(old_rules, name) not in ("setup", "mixed", ""):
+        if group not in ("setup", "mixed") or owner(old_rules, name) not in ("setup", "mixed", "") or name in gone:
             continue
-        before = None if legacy and name == MANIFEST else base.get(name)
+        before = None if legacy and name == MANIFEST else base.get(origin.get(name, name))
         after = new.get(name)
         if before == after:
             continue
         current = local(root, name, tracked)
+        if current is None and name in origin:
+            current = local(root, origin[name], tracked)
         if current == after:
             continue
         try:
@@ -200,7 +205,61 @@ def replace(root, name, data):
             temp.unlink(missing_ok=True)
 
 
-def apply(root, revision, edits, tracked, new, installed):
+def migrated(root, number, script, rules):
+    """Runs one migration script and commits its changes under the version."""
+    migrate.apply(root, number, script)
+    names = dirty_files(root)
+    outside = [name for name in names if any(owner(item, name) not in migrate.OWNERS for item in rules)]
+    if outside:
+        fail(f"migration {number} changed files outside the project:\n" + "\n".join(outside))
+    if names:
+        git(root, "add", "-A", paths=names)
+        git(root, "commit", "--only", "-m", f"Setup migration: {number}", paths=names)
+        print(f"migration {number}: {len(names)} files")
+
+
+def rollback(root, revision):
+    """Returns a clean checkout to `revision` after a failed update and removes each file that the update created."""
+    git(root, "reset", "--hard", revision)
+    for name in dirty_files(root):
+        replace(root, name, None)
+
+
+def notice(number):
+    return f"pending migration {number}: follow {migrate.FOLDER}{number}.md, then run python -m tools.setup_update resolve"
+
+
+def resolve(root, current, installed, allow_milestone):
+    """Runs the verification of each instruction step of the pending version and commits the work with the lock."""
+    number = current["pending"]
+    revision = preflight(root, allow_milestone, clean=False)
+    files = migrate.installed(root)
+    text = files.get(f"{migrate.FOLDER}{number}.md")
+    if text is None:
+        fail(f"missing {migrate.FOLDER}{number}.md")
+    for step, _, _, command in migrate.steps(number, text):
+        code, output = shell([sys.executable, "-B", *command], cwd=root)
+        if code:
+            fail(f"migration {number} step {step}: {' '.join(command)} failed:\n{output.strip()}")
+    later = [item for item, _, text in migrate.chain(files, number, current["version"]) if text]
+    replace(root, LOCK, migrate.with_pending(installed, later[0] if later else None))
+    names = []
+    try:
+        if not later:
+            verify(root, "check")
+        names = dirty_files(root)
+        git(root, "add", "-A", paths=names)
+        git(root, "commit", "--only", "-m", f"Setup migration resolved: {number}", paths=names)
+    except BaseException:
+        if git(root, "rev-parse", "HEAD") == revision:
+            if names:
+                git(root, "restore", "--staged", paths=names)
+            replace(root, LOCK, installed)
+        raise
+    print(notice(later[0]) if later else f"resolved migration {number}, setup {current['version']} is complete")
+
+
+def apply(root, revision, edits, tracked, new, installed, pending):
     if git(root, "rev-parse", "HEAD") != revision or dirty_files(root) or local(root, LOCK, tracked) != installed:
         fail("project changed during the update")
     written = {}
@@ -214,10 +273,11 @@ def apply(root, revision, edits, tracked, new, installed):
         if (root / BINDINGS).exists():
             verify(root, "project", "check")
         verify(root, "provider", "check")
-        verify(root, "check")
+        if not pending:
+            verify(root, "check")
         if git(root, "rev-parse", "HEAD") != revision or set(dirty_files(root)) - edits.keys():
             fail("project changed during the checks")
-        replace(root, LOCK, new[LOCK])
+        replace(root, LOCK, migrate.with_pending(new[LOCK], pending) if pending else new[LOCK])
         written[LOCK] = installed
         sizes = verify(root, "check", "sizes", "--since", revision)
         git(root, "add", "-A", paths=written)
@@ -236,6 +296,8 @@ def apply(root, revision, edits, tracked, new, installed):
                         replace(root, name, data)
         raise
     print(f"updated setup to {number}, {len(written)} files")
+    if pending:
+        print(notice(pending))
     if ".codex/hooks.json" in written:
         print("Codex: review and trust the changed hooks in /hooks")
 
@@ -244,6 +306,12 @@ def update(args):
     root = args.target.resolve()
     installed = (root / LOCK).read_bytes() if (root / LOCK).is_file() else None
     current = lock(installed) if installed is not None else None
+    if current and current.get("pending"):
+        if args.command != "resolve":
+            fail(notice(current["pending"]))
+        return resolve(root, current, installed, args.allow_milestone)
+    if args.command == "resolve":
+        fail("no migration is pending")
     new = load_zip(args.zip) if args.zip else None
     number = lock(new[LOCK])["version"] if new else latest()
     if current and current["version"] == number:
@@ -268,16 +336,39 @@ def update(args):
     tracked = set(git(root, "ls-files", "-z").split("\0"))
     if local(root, LOCK, tracked) != installed:
         fail(f"{LOCK} changed during the update")
-    edits = changes(root, tracked, base, new, current is None)
-    old_outputs = generated(root, tracked, manifest(base[MANIFEST]), {})
+    old_rules, rules = manifest(base[MANIFEST]), manifest(new[MANIFEST])
+    found = migrate.chain(new, lock(base[LOCK])["version"], number)
+    origin, gone = migrate.paths(found, old_rules, rules)
+    edits = changes(root, tracked, base, new, current is None, origin, gone)
+    old_outputs = generated(root, tracked, old_rules, {})
     modified = [name for name, data in old_outputs.items() if local(root, name, tracked) != data]
     if modified:
         fail("provider files differ from the installed sources, no changes written:\n" + "\n".join(sorted(modified)))
     preview = args.command == "diff"
+    if preview:
+        for line in migrate.preview(root, found, args.trust_preview):
+            print(line)
+        return finish(root, revision, args, base, new, installed, tracked, edits, old_outputs, found)
+    try:
+        for item, script, _ in found:
+            if script:
+                migrated(root, item, script, (old_rules, rules))
+        if git(root, "rev-parse", "HEAD") != revision:
+            tracked = set(git(root, "ls-files", "-z").split("\0"))
+            edits = changes(root, tracked, base, new, current is None, origin, gone)
+        finish(root, git(root, "rev-parse", "HEAD"), args, base, new, installed, tracked, edits, old_outputs, found)
+    except BaseException:
+        if git(root, "rev-parse", "HEAD") != revision or dirty_files(root):
+            rollback(root, revision)
+        raise
+
+
+def finish(root, revision, args, base, new, installed, tracked, edits, old_outputs, found):
+    """Adds the provider changes to `edits`, then prints the preview or writes and commits the update."""
+    preview = args.command == "diff"
     estimate = preview and not args.trust_preview
-    rules = manifest(new[MANIFEST])
+    old_rules, rules = manifest(base[MANIFEST]), manifest(new[MANIFEST])
     if estimate:
-        old_rules = manifest(base[MANIFEST])
         previous = {name: data for name, data in base.items() if owner(old_rules, name) == "generated"}
         outputs = {name: data for name, data in new.items() if owner(rules, name) == "generated"}
     else:
@@ -296,9 +387,9 @@ def update(args):
             print(f"{status} {name}{suffix}")
         print(f"{len(edits)} setup files, update {LOCK}")
         if estimate:
-            print("For exact provider changes, use --zip PATH --trust-preview with a trusted ZIP.")
+            print("For exact provider and migration changes, use --zip PATH --trust-preview with a trusted ZIP.")
         return
-    apply(root, revision, edits, tracked, new, installed)
+    apply(root, revision, edits, tracked, new, installed, next((item for item, _, text in found if text), None))
 
 
 def run(argv):
@@ -307,7 +398,7 @@ def run(argv):
 
         return selftest()
     parser = argparse.ArgumentParser(prog="python -m tools.setup_update", epilog="Run selftest to check the updater.")
-    parser.add_argument("command", choices=["check", "diff", "apply"])
+    parser.add_argument("command", choices=["check", "diff", "apply", "resolve"])
     parser.add_argument("--target", type=Path, default=ROOT)
     parser.add_argument("--zip", type=Path, help="trusted local release ZIP with adjacent .sha256")
     parser.add_argument("--base", type=Path, help="trusted installed release ZIP with adjacent .sha256")

@@ -1,0 +1,94 @@
+import tempfile
+from pathlib import Path
+
+from tools import migrate
+from tools._lib import ROOT, Fail, fail, write
+from tools.setup_archive import MANIFEST, manifest
+
+SCRIPT = '''from pathlib import Path
+
+MOVED = {"docs/IDEAS.md": "docs/design/IDEAS.md"}
+REMOVED = ["CHANGELOG.md"]
+
+
+def check(root):
+    path = Path(root) / "docs/notes.md"
+    return ["rewrite docs/notes.md"] if path.is_file() and "docs/IDEAS.md" in path.read_text(encoding="utf-8") else []
+
+
+def apply(root):
+    if check(root):
+        path = Path(root) / "docs/notes.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("docs/IDEAS.md", "docs/design/IDEAS.md"), encoding="utf-8", newline="\\n")
+'''
+TABLE = "# Migration 4.5.0\n\n| Step | Condition | Action | Verification |\n|---|---|---|---|\n"
+ROW = "| 1 | The wiki has a dead link. | Repair the link. | `python -m tools.migrate check` |\n"
+
+
+def refused(function, *args):
+    try:
+        function(*args)
+    except Fail as error:
+        return str(error)
+    return ""
+
+
+def selftest():
+    rules = manifest((ROOT / MANIFEST).read_bytes())
+    script = SCRIPT.encode()
+    files = {f"{migrate.FOLDER}{name}": b"" for name in ("3.0.0.md", "4.10.0.py", "4.5.0.md", "4.5.0.py", "5.0.0.py")}
+    later = 'MOVED = {"docs/design/IDEAS.md": "docs/research/IDEAS.md"}\nREMOVED = []\ndef check(root):\n    return []\ndef apply(root):\n    pass\n'
+    found = [("4.5.0", script, None), ("4.6.0", later.encode(), None)]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder) / "project"
+        write(root / "docs/IDEAS.md", "idea\n")
+        write(root / "CHANGELOG.md", "old\n")
+        write(root / "docs/notes.md", "See docs/IDEAS.md.\n")
+        untrusted = migrate.preview(root, [("4.5.0", b"raise SystemExit\n" + script, TABLE.encode() + ROW.encode())], False)
+        before = migrate.open_changes(root, "4.5.0", script)
+        migrate.apply(root, "4.5.0", script)
+        state = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        migrate.apply(root, "4.5.0", script)
+        again = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        write(root / "docs/IDEAS.md", "other\n")
+        both = refused(migrate.apply, root, "4.5.0", script)
+        outside = [path.name for path in Path(folder).iterdir()]
+    cases = {
+        "versions sort by number": list(migrate.versions(files)) == [(3, 0, 0), (4, 5, 0), (4, 10, 0), (5, 0, 0)],
+        "a chain covers the versions above the lock up to the target": [item[0] for item in migrate.chain(files, "4.5.0", "4.10.0")] == ["4.10.0"],
+        "a chain skips the versions up to the oldest supported start": [item[0] for item in migrate.chain(files, "0.0.0", "4.5.0")] == ["4.5.0"],
+        "a chain pairs a script with its instructions": migrate.chain(files, "4.4.0", "4.5.0") == [("4.5.0", b"", b"")],
+        "a foreign file in the folder fails": "expected" in refused(migrate.versions, {migrate.FOLDER + "notes.txt": b""}),
+        "the data of a script": migrate.declared("4.5.0", script) == ({"docs/IDEAS.md": "docs/design/IDEAS.md"}, ("CHANGELOG.md",)),
+        "a computed path fails": "literal" in refused(migrate.declared, "1.0.0", script.replace(b'["CHANGELOG.md"]', b"[str(1)]")),
+        "an import of the tools fails": "standard library" in refused(migrate.declared, "1.0.0", b"from tools import _lib\n" + script),
+        "a script without apply fails": "expected MOVED" in refused(migrate.declared, "1.0.0", script.replace(b"def apply(root)", b"def other(root)")),
+        "a path outside the repository fails": "unsafe" in refused(migrate.declared, "1.0.0", script.replace(b"CHANGELOG.md", b"../CHANGELOG.md")),
+        "a path with two changes fails": "one change" in refused(migrate.declared, "1.0.0", script.replace(b"CHANGELOG.md", b"docs/IDEAS.md")),
+        "the steps of an instruction file": migrate.steps("4.5.0", (TABLE + ROW).encode())
+        == [("1", "The wiki has a dead link.", "Repair the link.", ["-m", "tools.migrate", "check"])],
+        "prose below the table fails": "row 2" in refused(migrate.steps, "4.5.0", (TABLE + ROW + "Read this first.\n").encode()),
+        "a step without a tool command fails": "row 1" in refused(migrate.steps, "4.5.0", (TABLE + ROW.replace("python -m tools.migrate check", "git status")).encode()),
+        "a wrong step number fails": "row 1" in refused(migrate.steps, "4.5.0", (TABLE + ROW.replace("| 1 |", "| 2 |")).encode()),
+        "an instruction file above its budget fails": "budget" in refused(migrate.steps, "4.5.0", (TABLE + ROW * 80).encode()),
+        "the open changes before apply": before == ["move docs/IDEAS.md -> docs/design/IDEAS.md", "remove CHANGELOG.md", "rewrite docs/notes.md"],
+        "apply moves, removes and rewrites": state == {"docs/design/IDEAS.md": b"idea\n", "docs/notes.md": b"See docs/design/IDEAS.md.\n"},
+        "apply is safe to repeat": again == state,
+        "apply writes inside the repository only": outside == ["project"],
+        "a move onto a different file fails": "both exist" in both,
+        "an untrusted preview runs no script": untrusted == [
+            "migration 4.5.0: move docs/IDEAS.md -> docs/design/IDEAS.md", "migration 4.5.0: remove CHANGELOG.md",
+            "instructions 4.5.0 step 1: The wiki has a dead link. Repair the link.",
+        ],
+        "a chain follows a path through two moves": migrate.paths(found, rules, rules)
+        == ({"docs/research/IDEAS.md": "docs/IDEAS.md"}, {"docs/IDEAS.md", "docs/design/IDEAS.md", "CHANGELOG.md"}),
+        "a move of a setup file fails": "no project file" in refused(
+            migrate.paths, [("4.5.0", script.replace(b"docs/IDEAS.md", b"tools/check.py"), None)], rules, rules),
+        "the pending field": migrate.with_pending(b'schema = 2\npending = "4.3.0"\n', "4.5.0") == b'schema = 2\npending = "4.5.0"\n'
+        and migrate.with_pending(b'schema = 2\npending = "4.5.0"\n', None) == b"schema = 2\n",
+        "the shipped migrations pass the lint": not migrate.lint_errors(),
+    }
+    failures = [name for name, passed in cases.items() if not passed]
+    if failures:
+        fail("migrate selftest failed:\n" + "\n".join(failures))
+    print(f"migrate selftest passed: {len(cases)} checks")

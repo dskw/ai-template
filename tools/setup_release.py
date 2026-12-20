@@ -9,9 +9,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from tools import migrate
 from tools._lib import ROOT, Fail, branch, dirty_files, fail, head, main, write, write_bytes
 from tools.build_wiki_bundle import LIBRARIES
-from tools.setup_archive import LOCK, MANIFEST, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
+from tools.setup_archive import LOCK, LOCK_SCHEMA, MANIFEST, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
 
 UPDATE = ".agents/skills/setup-update/SKILL.md"
 GITHUB = f"github.com/{REPOSITORY}"
@@ -57,7 +58,7 @@ def legacy_revision(value):
     return revision
 
 
-def project_files(revision, number):
+def project_files(revision, number, schema=LOCK_SCHEMA):
     legacy = number == "0.0.0"
     source = command("git", "archive", "--format=zip", revision)
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
@@ -83,7 +84,7 @@ def project_files(revision, number):
         if not legacy:
             files[UPDATE] = archive.read("tools/distribution/setup-update/SKILL.md")
             files["AGENTS.md"] = project_agents(files["AGENTS.md"])
-    files[LOCK] = f'schema = 1\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{revision}"\n'.encode()
+    files[LOCK] = f'schema = {1 if legacy else schema}\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{revision}"\n'.encode()
     if not legacy:
         digest = hashlib.sha256(files["README.md"]).hexdigest()
         files[LOCK] += f'readme_sha256 = "{digest}"\n'.encode()
@@ -146,7 +147,7 @@ def suggest(previous, changes):
     return f"{major}.{minor}.{patch + 1}"
 
 
-def notes(tag, commits, issues):
+def notes(tag, commits, issues, reason=None):
     lines = [f"# AI template {tag}", "", "## Changes", ""]
     if tag == "v1.0.0":
         lines.extend([
@@ -164,9 +165,35 @@ def notes(tag, commits, issues):
             "Kilo model bindings and regenerate provider files. See [the upgrade guide](https://github.com/dskw/ai-template/blob/v3.0.0/tools/SETUP.md#upgrade-from-version-2).",
             "", "New projects get a project README during initialization. Upgrades keep the existing README.",
         ])
+    if tag == "v4.5.0":
+        lines.extend([
+            "", "## Upgrade from versions below 4.5.0", "",
+            "The installed updater refuses this release. Extract the verified ZIP into an empty folder outside the project. "
+            "Run `python -m tools.setup_update apply --target PROJECT --zip ZIP` from that folder.",
+        ])
+    if reason:
+        lines.extend(["", "## Migration", "", f"No migration: {reason}"])
     if issues:
         lines.extend(["", "## Issues", "", *(f"- #{issue}" for issue in issues)])
     return "\n".join(lines) + "\n"
+
+
+def migration_errors(files, published, number, reason):
+    """The errors of the migrations of a release: a changed or dropped published file, a new file for another
+    version, and a major version without a migration and without a reason."""
+    errors = migrate.lint_errors(ROOT)
+    found = {name: data for name, data in files.items() if name.startswith(migrate.FOLDER)}
+    old = {name: data for name, data in (published or {}).items() if name.startswith(migrate.FOLDER)}
+    errors += [f"{name}: a released migration never changes" for name, data in old.items() if found.get(name) != data]
+    if old:
+        errors += [f"{name}: a new migration names the release {number}" for name in found.keys() - old.keys()
+                   if not name.startswith(f"{migrate.FOLDER}{number}.")]
+    own = any(name.startswith(f"{migrate.FOLDER}{number}.") for name in found)
+    if number.endswith(".0.0") and not own and not reason:
+        errors.append(f"the major version {number} needs a migration, or --no-migration REASON for the release notes")
+    if own and reason:
+        errors.append(f"--no-migration contradicts the migration of {number}")
+    return errors
 
 
 def fixture(files, path):
@@ -230,6 +257,11 @@ def install(files, path, previous):
                 write_bytes(root / name, base[name])
                 command("git", "commit", "-am", "Restore previous source", cwd=root)
             tool(ROOT, *update)
+            while "pending" in lock((root / LOCK).read_bytes()):
+                tool(ROOT, "setup_update", "resolve", "--target", root)
+            tool(root, "migrate", "apply")
+            if dirty_files(root):
+                fail("a repeated migration changed the project")
             if (root / LOCK).read_bytes() != files[LOCK] or (root / "README.md").read_bytes() != b"Project text\n":
                 fail("upgrade did not advance the lock and preserve the project README")
             if agents.read_bytes() != b"# Local project\n\n" + files["AGENTS.md"]:
@@ -260,8 +292,11 @@ def install(files, path, previous):
     print("ok previous upgrade" if previous else "ok fresh install")
 
 
-def check(path, previous):
+def check(path, previous, oldest=None, reason=None):
     files = load_zip(path)
+    errors = migration_errors(files, load_zip(previous) if previous else None, lock(files[LOCK])["version"], reason)
+    if errors:
+        fail("\n".join(errors))
     if UPDATE not in files or UPDATE.replace(".agents/", ".claude/") not in files:
         fail("missing setup-update skill")
     for name in files:
@@ -270,7 +305,7 @@ def check(path, previous):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
     for name in (
-        "provider", "project", "project_takeover", "setup", "setup_update", "setup_finding", "setup_release",
+        "provider", "project", "project_takeover", "setup", "setup_update", "migrate", "setup_finding", "setup_release",
         "check", "build_wiki_bundle", "docs_lint", "experiment",
         "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "review_yield", "local_status", "workers",
         "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
@@ -281,6 +316,8 @@ def check(path, previous):
         print("No previous release. Check the first upgrade with a local fixture.")
         previous = fixture(files, path)
     install(files, path, previous)
+    if oldest:
+        install(files, path, oldest)
 
 
 def publish(tag, revision, path, text, issues):
@@ -348,6 +385,16 @@ def selftest():
                 "approval covers assets": preview("v1.0.1", "abc", digest, "")[1] != preview("v1.0.1", "abc", "different", "")[1],
                 "first release": "SETUP-012" in notes("v1.0.0", "abc", []),
                 "release notes": "added" in notes("v1.0.1", "abc added", []) and "#12" in notes("v1.0.1", "", [12]),
+                "a changed released migration": any("never changes" in line for line in migration_errors(
+                    {migrate.FOLDER + "4.3.0.md": b"new"}, {migrate.FOLDER + "4.3.0.md": b"old"}, "4.6.0", None)),
+                "a dropped released migration": any("never changes" in line for line in migration_errors({}, {migrate.FOLDER + "4.3.0.md": b"old"}, "4.6.0", None)),
+                "a new migration for another version": any("names the release 4.6.0" in line for line in migration_errors(
+                    {migrate.FOLDER + "4.3.0.md": b"old", migrate.FOLDER + "4.5.0.py": b""}, {migrate.FOLDER + "4.3.0.md": b"old"}, "4.6.0", None)),
+                "the first migrations name earlier versions": not migration_errors({migrate.FOLDER + "4.3.0.md": b"old"}, {}, "4.5.0", None),
+                "a major version needs a migration or a reason": any("major version 5.0.0" in line for line in migration_errors({}, {}, "5.0.0", None))
+                and not migration_errors({}, {}, "5.0.0", "no file moves") and not migration_errors({migrate.FOLDER + "5.0.0.py": b""}, {}, "5.0.0", None),
+                "a reason beside a migration": bool(migration_errors({migrate.FOLDER + "5.0.0.py": b""}, {}, "5.0.0", "none")),
+                "the reason in the notes": "No migration: no file moves" in notes("v5.0.0", "abc", [], "no file moves"),
             }
     for name, result in checks.items():
         if not result:
@@ -395,11 +442,17 @@ def release(options):
     commits = command("git", "log", "--format=%h %s", f"{previous}..HEAD").decode("utf-8") if previous else revision
     if not commits.strip():
         fail("no new commits")
-    text = notes(tag, commits, issues)
+    text = notes(tag, commits, issues, options.no_migration)
     with tempfile.TemporaryDirectory() as folder:
         candidate = Path(folder) / path.name
         digest = package(project_files(revision, number), candidate)
-        check(candidate, base)
+        oldest = None
+        if previous and version(previous[1:]) > version(migrate.OLDEST):
+            # the chain from the oldest supported version runs on a project ZIP that is built from its tag
+            oldest = Path(folder) / f"ai-template-{migrate.OLDEST}.zip"
+            start = command("git", "rev-parse", f"v{migrate.OLDEST}^{{}}").decode().strip()
+            package(project_files(start, migrate.OLDEST, 1), oldest)
+        check(candidate, base, oldest, options.no_migration)
         if revision != head() or dirty_files():
             fail("the release tree changed during the checks")
         plan, approval = preview(tag, revision, digest, text)
@@ -427,6 +480,7 @@ def run(args):
         if action in ("check", "publish"):
             sub.add_argument("--previous", type=Path)
             sub.add_argument("--issue", action="append", type=int, default=[])
+            sub.add_argument("--no-migration", metavar="REASON", help="why a major version ships no migration")
         if action == "publish":
             sub.add_argument("--approve", required=True)
     options = parser.parse_args(args)
