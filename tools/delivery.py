@@ -56,7 +56,7 @@ def _rounds(problems, completed, totals):
         target = "plan" if action == "plan reviewed" else record["ids"][0]
         if target == "plan" or target in completed:
             scope = action.split()[0]
-            number = min(review.rounds(history, target), _lib.MAX_ROUNDS)
+            number = min(review.rounds(history, target), _lib.max_rounds())
             totals.setdefault((scope, number), Counter())
     for row in problems.rows:
         if row["Step"] == "plan" or row["Step"] in completed:

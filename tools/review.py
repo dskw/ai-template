@@ -4,9 +4,23 @@ from dataclasses import dataclass
 
 from tools._lib import Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
 
+REVIEW_MODES = ("step", "plan")
+
 BOUNDARIES = ("fix added", "plan stopped", "review passed")
 TEXT_FILE = re.compile(r"(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.(?:md|json|gd|tscn|cs|js|ts)", re.ASCII)
 DEFER_REASON = "isolated plain text replacements in".split()
+MODE_REASON = "review_mode plan".split()
+
+
+def binding_errors(project):
+    """The errors of the bindings `review_mode` and `max_review_rounds`."""
+    found = []
+    if project.get("review_mode", "step") not in REVIEW_MODES:
+        found.append("tools/project.toml: review_mode must be 'step' or 'plan'")
+    rounds = project.get("max_review_rounds", 3)
+    if not isinstance(rounds, int) or isinstance(rounds, bool) or rounds < 1:
+        found.append("tools/project.toml: max_review_rounds must be a count of at least 1")
+    return found
 
 
 def text_files(project):
@@ -48,8 +62,9 @@ def deferred_lines(problems):
             if record["type"] == "review deferred" and record["ids"] and deferral(problems, record["ids"][0]) is record]
 
 
-def defer(plan, problems, target, path, paths):
-    problems.record("review deferred", target, head(), *DEFER_REASON, path)
+def defer(plan, problems, target, paths, path=None):
+    """Records the deferral of a step review: a text file for an isolated text change, else `review_mode = "plan"`."""
+    problems.record("review deferred", target, head(), *(DEFER_REASON + [path] if path else MODE_REASON))
     save(problems, f"Review deferred: {plan['id']} {target}", paths, verify=True)
     print(deferred_lines(problems)[-1])
 
@@ -215,10 +230,11 @@ def gate(plan, problems, target):
     if not rounds(problems, target):
         if target != "plan" and (record := deferral(problems, target)):
             ids = record["ids"]
-            if (ids[2:-1] == DEFER_REASON and TEXT_FILE.fullmatch(ids[-1])
+            by_text = ids[2:-1] == DEFER_REASON and TEXT_FILE.fullmatch(ids[-1])
+            if ((by_text or ids[2:] == MODE_REASON)
                     and not dirty_files() and git("log", "-1", "--format=%P %s") == f"{ids[1]} Review deferred: {plan['id']} {target}"
-                    and set(git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines())
-                    == {problems.rel, f"{plan['rel']}/evidence/{target}-test.txt"}):
+                    and {problems.rel} <= set(git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines())
+                    <= {problems.rel, f"{plan['rel']}/evidence/{target}-test.txt"}):
                 return []
             return [f"{target} changed after deferral, run a full step review"]
         return [f"{target} has no review"]

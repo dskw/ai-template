@@ -16,8 +16,8 @@ Include all deferrals under Risk and the wiki review under Scopes in `docs/rules
 6. In a later round, write the result of the reviewer for each problem of the round before. Write all confirmed problems with one command: `python -m tools.step_close check-problem <problem> [<problem> ...] confirmed`. Write each re-raised problem with its own command and its trigger: `check-problem <problem> "re-raised <trigger>"`.
 7. Leave the answer of a `Pre-existing` problem empty. The main session classifies it by cause at plan close under D906.
 8. Start the `implementor` agent with the worktree, the plan folder and the problem ids. It answers each problem and commits each fix.
-9. When the round posted an `Important` problem or re-raised a problem, start again at step 1 for the next round, up to round 3.
-10. When round 3 posted an `Important` problem, run the short check after its fix on the tier that `python -m tools.step_close short-check plan` prints. For `tier: none`, check the fixes yourself as in step 1. The reviewer confirms or re-raises each fix and posts nothing new. Write the results with `check-problem` as in step 6. When an `Important` problem is still open, follow the section Open problem.
+9. When the round posted an `Important` problem or re-raised a problem, start again at step 1 for the next round, up to the last round.
+10. When the last round posted an `Important` problem, run the short check after its fix on the tier that `python -m tools.step_close short-check plan` prints. For `tier: none`, check the fixes yourself as in step 1. The reviewer confirms or re-raises each fix and posts nothing new. Write the results with `check-problem` as in step 6. When an `Important` problem is still open, follow the section Open problem.
 11. Commit all changes. Run `python -m tools.plan_close review-passed`.
 
 ## Open problem

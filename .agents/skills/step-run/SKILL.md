@@ -15,7 +15,7 @@ Change the directory to the worktree of the plan right before each agent start, 
 5. Read its report. Answer each open question with the user when the report names one.
 6. Run `review-step` with the notes of the report.
 7. Start the `implementor` agent with the problem ids for the fixes, on the tier `standard` when each problem of the round is a `Nit`. It commits each fix and answers each problem with `python -m tools.step_close answer-problem`, a fix with `--fixed-by HEAD`. A new answer to a re-raised problem takes `--replace`.
-8. When the round posted an `Important` problem or re-raised a problem, run `review-step` for the next round, up to round 3. The review command opens that round also without a new `Important` problem.
+8. When the round posted an `Important` problem or re-raised a problem, run `review-step` for the next round, up to the last round, `max_review_rounds` in the bindings. The review command opens that round also without a new `Important` problem.
 9. When an approval path changed, ask the user, and run `python -m tools.approve <plan> <step> --answer <yes|no>`.
 10. Run `python -m tools.step_close close <step>`. Fix each item that the gate names and run it again.
 
@@ -44,5 +44,5 @@ A worktree holds no write to a shared file of the milestone. A fact for the memo
 A report or a review can name a dependency row of `docs/ARCHITECTURE.md` whose trigger the step meets and that its `Dependencies` cell does not name. Run `python -m tools.step_close set-dependencies <step> "<ids>"` with each id that the step meets. It adds the validation of each row that is a check to the verification of the plan.
 
 ## Rare cases
-- An `Important` problem stays open after round 3: run the skill `step-retry`.
+- An `Important` problem stays open after the last round: run the skill `step-retry`.
 - The verification of the step is a manual check: run the skill `step-manual`.

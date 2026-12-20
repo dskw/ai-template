@@ -2,7 +2,7 @@ import re
 
 from tools import plan_close, project, review, step_close, test
 from tools._lib import (
-    MAX_ROUNDS,
+    max_rounds,
     RESEARCH_CHECK,
     ROOT,
     Fail,
@@ -127,7 +127,7 @@ def review_action(plan, problems, target, count, base, history):
     elif step_close.open_rows(problems, target):
         action = "reconcile fixes and answer the open problems"
     elif unchecked:
-        action = "check the fixes in the next round" if count < MAX_ROUNDS else "resume the short check"
+        action = "check the fixes in the next round" if count < max_rounds() else "resume the short check"
     elif any(not settled(row) and row["Check"].startswith("re-raised") for row in rows):
         action = "resolve the re-raised problems"
     elif problem_errors(rows, "", count):

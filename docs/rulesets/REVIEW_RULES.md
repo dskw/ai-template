@@ -20,7 +20,7 @@
 ## Risk
 | ID | Rule |
 |---|---|
-| RV101 | The default is a full step review. Only the user can opt in through `defer_text_reviews` in `tools/project.toml`, set before the first table. |
+| RV101 | The default is a full step review. Only the user can opt in through `defer_text_reviews` or `review_mode` in `tools/project.toml`, set before the first table. |
 | RV102 | Use `project-update` to list exact paths of guides or UI text that the product uses for display alone. |
 | RV103 | Use `step_close review <step> --full` for architecture, foundational code, security, dependencies, concurrency, critical algorithms, complex changes and any uncertainty. |
 | RV104 | Never list a file that controls behavior through text. |

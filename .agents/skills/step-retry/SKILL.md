@@ -1,6 +1,6 @@
 ---
 name: step-retry
-description: Decides an Important problem of a step that is open after the last review round, with an acceptance of the user or a new attempt. Use it from step-run when a problem stays open after round 3.
+description: Decides an Important problem of a step that is open after the last review round, with an acceptance of the user or a new attempt. Use it from step-run when a problem stays open after the last round.
 ---
 # step-retry
 

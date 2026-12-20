@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from tools import agent_report, report_metrics
-from tools._lib import DOCS, MAX_ROUNDS, ROOT, fail, git_ok, main, read, rel
+from tools._lib import DOCS, ROOT, fail, git_ok, main, max_rounds, read, rel
 from tools.provider import PROVIDERS
 from tools.routing import unique
 
@@ -127,7 +127,7 @@ def valid_delivery(stored):
             return False
         if row["scope"] not in ("step", "plan") or not all(count(row[key]) for key in ("round", "important", "nit")):
             return False
-        if not 1 <= row["round"] <= MAX_ROUNDS or (row["scope"], row["round"]) in rounds:
+        if not 1 <= row["round"] <= max_rounds() or (row["scope"], row["round"]) in rounds:
             return False
         rounds.add((row["scope"], row["round"]))
     roles = agent_report.agents() | {"unknown"}

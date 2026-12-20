@@ -39,7 +39,7 @@ def recovery_cases():
     """The cases of each mode. A mode builds its own repository, so the modes run side by side."""
     from concurrent.futures import ThreadPoolExecutor
 
-    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "set-text", "shared", "extensions", "ideas")
+    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "plan-mode", "plan-kept", "set-text", "shared", "extensions", "ideas")
     errors, count = [], 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         for found, extra in pool.map(review_cases, modes):
@@ -113,8 +113,8 @@ def review_cases(mode):
             write(root / plan / "plan.md", read(root / plan / "plan.md").replace("type: feature", "type: fix").replace("features: [F01]", "bugs: [B01]").replace("S01 | F01", "S01 | B01"))
         elif mode != "full":
             write(root / guide, "# Route\nOpen the map.\n")
-            binding = "" if mode == "default" else f'defer_text_reviews = ["{guide}"]\n'
-            write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode == "boundary" else BINDINGS))
+            binding = "" if mode == "default" else 'review_mode = "plan"\n' if mode.startswith("plan-") else f'defer_text_reviews = ["{guide}"]\n'
+            write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode in ("boundary", "plan-kept") else BINDINGS))
             path = root / plan / "plan.md"
             write(path, read(path).replace("TEST route passes | | deep", "COMMAND docs_lint passes | none | standard"))
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
@@ -337,18 +337,22 @@ def review_cases(mode):
         save("Step started: M001-P001 S01")
         if mode != "full":
             write(tree / guide, "# Routes\nOpen your map.\n")
+            if mode == "plan-mode":
+                write(tree / "src/other.sample", "route\n")
             save("Clarify route instructions")
             revision = command("git", "rev-parse", "HEAD")
             tool("step_close", "review", "S01", refused="evidence file")
             tool("test", "COMMAND docs_lint passes", "--step", "S01")
             tool("step_close", "close", "S01", refused="has no review")
             output = tool("step_close", "review", "S01")
-            if mode in ("default", "boundary"):
-                scopes = "review security" if mode == "boundary" else "review"
+            if mode in ("default", "boundary", "plan-kept"):
+                scopes = "review security" if mode != "default" else "review"
                 if f"required verdicts: {scopes}" not in output:
                     errors.append(f"{mode} needs a full review, got {output}")
                 if mode == "boundary" and "no deferral, the usual round follows" not in output:
                     errors.append(f"a refused deferral does not name its conditions, got {output}")
+                if mode == "plan-kept" and "review_mode plan: no deferral" not in output:
+                    errors.append(f"a kept step review in plan mode does not name its conditions, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 if mode == "default":
                     revision = command("git", "rev-parse", "HEAD")
@@ -364,7 +368,7 @@ def review_cases(mode):
                     status("resolve the re-raised problems")
                     return errors, 11
                 return errors, 4
-            reported = f"deferred to plan review: S01 {revision} isolated plain text replacements in {guide}"
+            reported = f"deferred to plan review: S01 {revision} " + ("review_mode plan" if mode == "plan-mode" else f"isolated plain text replacements in {guide}")
             if reported not in output:
                 fail(f"an isolated guide edit did not defer to plan review: {output}")
             status(reported, "step_close close S01")
