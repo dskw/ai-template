@@ -141,14 +141,14 @@ def errors():
         found.append("AGENTS.md: the Project section is not written")
     if not (ROOT / ".agents" / "mcp.yaml").is_file():
         found.append(".agents/mcp.yaml is missing")
-    code = DOCS / "CODE_CONVENTIONS.md"
-    named = {row["Language"] for row in read_table(read(code), "Languages", LANGUAGE_HEADER, "docs/CODE_CONVENTIONS.md")}
+    code = DOCS / "rulesets" / "CODE_RULES.md"
+    named = {row["Language"] for row in read_table(read(code), "Languages", LANGUAGE_HEADER, "docs/rulesets/CODE_RULES.md")}
     for entry in languages:
         if entry.get("name") not in named:
-            found.append(f"docs/CODE_CONVENTIONS.md: the Languages table has no row for {entry.get('name')}")
-    test = DOCS / "TEST_CONVENTIONS.md"
-    if not read_table(read(test), "Test runner", RUNNER_HEADER, "docs/TEST_CONVENTIONS.md"):
-        found.append("docs/TEST_CONVENTIONS.md: the Test runner table is empty")
+            found.append(f"docs/rulesets/CODE_RULES.md: the Languages table has no row for {entry.get('name')}")
+    test = DOCS / "rulesets" / "TEST_RULES.md"
+    if not read_table(read(test), "Test runner", RUNNER_HEADER, "docs/rulesets/TEST_RULES.md"):
+        found.append("docs/rulesets/TEST_RULES.md: the Test runner table is empty")
     return found
 
 

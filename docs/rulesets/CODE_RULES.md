@@ -1,6 +1,4 @@
-# Code conventions
-
-Each rule has an id. A review problem names the id. The architecture rules are in `docs/ARCHITECTURE_CONVENTIONS.md`.
+# Code rules
 
 ## Baseline rules
 | ID | Rule |
@@ -22,8 +20,6 @@ Each rule has an id. A review problem names the id. The architecture rules are i
 | C018 | C017 covers C102, Vale blocklist matches, long sentences in unchanged paragraphs and explicit style diagnostics. A language command can report a rule that depends only on one line as `style: src/file.py:12: message` with exit code 1. Use the repository path and line number. Keep other diagnostics separate. Other failures block the check. The commit hook needs the staged and working copies of each staged file to agree when C017 applies. |
 
 ## Security rules
-An untrusted input crosses a trust boundary of `[security]` in `tools/project.toml`, for example a message of another machine or an outside file.
-
 | ID | Rule |
 |---|---|
 | C020 | The code validates each untrusted input before its use. A length, an index, an id, a number and a text get a bound check before an allocation, an index or a state change. |
@@ -32,6 +28,7 @@ An untrusted input crosses a trust boundary of `[security]` in `tools/project.to
 | C023 | A token, a key or a session id comes from a cryptographic random generator. Its check runs on each request that it guards, before the request changes a state. |
 | C024 | Deserialization of an untrusted input uses a data format without code execution and a size limit. |
 | C025 | A new or changed dependency comes from the registry of the stack and passes the dependency audit of `[security]`. |
+| C026 | An untrusted input crosses a trust boundary of `[security]` in `tools/project.toml`, for example a message of another machine or an outside file. |
 
 ## Encoding rules
 | ID | Rule |
@@ -82,10 +79,10 @@ flowchart TD
 | DEPLOYMENT.md |
 
 ## Languages
-`project-init` writes this table. `python -m tools.check` runs the formatter and the linter from `tools/project.toml`.
-
 | Language | Formatter | Linter | Naming | Source | Tests |
 |---|---|---|---|---|---|
 
 ## Project rules
-The code rules of the project are in `docs/PROJECT_RULES.md`.
+| ID | Rule |
+|---|---|
+| C300 | The code rules of the project are in `docs/rulesets/PROJECT_RULES.md`. |

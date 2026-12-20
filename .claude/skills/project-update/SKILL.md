@@ -14,4 +14,4 @@ The procedure and the formats are in `BINDINGS.md` of the skill `project-init`.
 5. Show only the proposed changes. Stop if none remain. Ask the user to confirm, change an answer or stop.
 6. After confirmation, write only the approved brief or binding changes. For environment changes, follow Apply in that procedure.
 7. Run `python -m tools.project update <changed files>` with the approved paths, including the brief even when it alone changed. The tool also commits the generated files.
-8. For provider changes, follow Provider verification in `tools/PROVIDER.md`.
+8. For provider changes, follow the rules D2545 to D2549 in `docs/rulesets/SETUP_RULES.md`.

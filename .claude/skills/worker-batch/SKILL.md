@@ -4,7 +4,7 @@ description: Dispatch independent read-only questions to light workers within th
 ---
 # worker-batch
 
-1. Use tools for deterministic checks. Skip a batch when one search settles the question. Follow Session and delegation in `tools/PROVIDER.md`.
+1. Use tools for deterministic checks. Skip a batch when one search settles the question. Follow the section Delegation in `docs/rulesets/SETUP_RULES.md`.
 2. Select the minimum evidence for each question. Exclude credentials, private logs and irrelevant files. Keep every JSON file under an ignored plan or milestone `tmp/` folder. Use a new worktree-relative path for each output.
 3. Run `python -m tools.workers prepare --provider PROVIDER --job KIND "GOAL" FILE:START-END --job KIND "OTHER GOAL" OTHER:START-END --out BATCH.json`. Use up to twelve jobs with one to four ranges each. For a session without native workers, add `--no-native` to `prepare`.
 4. For exploration use `explore`, `callers`, `dependencies`, `docs`, `failure` or `conventions`. For review use `review`, `correctness`, `test-gaps`, `architecture`, `security` or `regression`. Give each job a distinct question.

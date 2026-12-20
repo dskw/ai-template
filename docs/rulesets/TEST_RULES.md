@@ -1,6 +1,4 @@
-# Test conventions
-
-Each rule has an id. A review problem names the id.
+# Test rules
 
 ## Feature tests
 | ID | Rule |
@@ -33,8 +31,6 @@ Each rule has an id. A review problem names the id.
 | T205 | A fix of a failing test removes the cause of the failure. A longer wait, a retry, a wider bound or a delay is not a fix. |
 
 ## Test runs
-`python -m tools.test` runs the test runner of the project. The commands of the runner are in `tools/project.toml`.
-
 | ID | Rule |
 |---|---|
 | T300 | Run tests with `python -m tools.test <name> [<name> ...]`, in one call for all names. Run a check line of the plan as it stands, for example `python -m tools.test "COMMAND <name> passes"`. Run the suite with `python -m tools.test`. A bare name of a command of `tools/project.toml` runs that command. A name that is neither a command nor a test fails before any build. |
@@ -70,10 +66,10 @@ flowchart TD
 ```
 
 ## Project rules
-The test rules of the project are in `docs/PROJECT_RULES.md`.
+| ID | Rule |
+|---|---|
+| T400 | The test rules of the project are in `docs/rulesets/PROJECT_RULES.md`. |
 
 ## Test runner
-`project-init` writes this table.
-
 | Runner | Support folder |
 |---|---|

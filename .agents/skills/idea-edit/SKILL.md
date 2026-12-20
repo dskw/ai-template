@@ -4,7 +4,7 @@ description: Changes the text of an idea in the ideas file and keeps its id. Use
 ---
 # idea-edit
 
-The ideas file and its rules are in `docs/DOCS_CONVENTIONS.md`, section Ideas file.
+The ideas file and its rules are in `docs/rulesets/MILESTONE_RULES.md`, section Ideas file.
 
 ## Procedure
 1. Find the id of the idea in the ideas file.

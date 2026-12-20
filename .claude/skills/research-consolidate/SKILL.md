@@ -4,7 +4,7 @@ description: Checks each research file for removal and removes the files that th
 ---
 # research-consolidate
 
-The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research file.
+The frame of a research file is in `docs/rulesets/RESEARCH_RULES.md`, section Research file.
 
 ## Procedure
 1. Work in the main repository. Run `python -m tools.progress status`. Stop when a plan is active.

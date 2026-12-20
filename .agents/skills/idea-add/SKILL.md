@@ -4,7 +4,7 @@ description: Records an idea for a feature of a later milestone in the ideas fil
 ---
 # idea-add
 
-The ideas file and its rules are in `docs/DOCS_CONVENTIONS.md`, section Ideas file.
+The ideas file and its rules are in `docs/rulesets/MILESTONE_RULES.md`, section Ideas file.
 
 ## Procedure
 1. Write the idea in max 100 words. Name what the user sees.

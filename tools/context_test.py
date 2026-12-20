@@ -35,8 +35,8 @@ def selftest():
                     continue
                 data = (cwd / name).read_bytes()
                 if span:
-                    first, last = map(int, span.split("-"))
-                    data = b"".join(data.splitlines(keepends=True)[first - 1:last])
+                    first, _, last = span.partition("-")
+                    data = b"".join(data.splitlines(keepends=True)[int(first) - 1:int(last or first)])
                 parts.append(data)
             return b"".join(parts)
 
@@ -44,8 +44,7 @@ def selftest():
             command("git", "add", ".", cwd=cwd)
             command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", message, cwd=cwd)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", "AGENTS.md", "docs/*CONVENTIONS.md",
-                        "docs/PROJECT_RULES.md", "docs/REVIEW.md"):
+        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", "AGENTS.md", "docs/rulesets/*.md"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / "docs/MEMORY.md", "- [project] [all] MEM-one: Shared\n- [feedback] [reviewer] MEM-two: Review\n")
@@ -64,9 +63,10 @@ def selftest():
         research = selected(result, root)
         cases["research scope"] = b"| D2001 |" in research and b"| D2400 |" not in research and b"| T001 |" not in research
         cases["invariants"] = all(item in research for item in (
-            b"| AR002 |", b"| C004 |", b"| C014 |", b"| C020 |", b"| D1018 |", b"| D1113 |", b"| D1503 |", b"| D1905 |", b"| D3000 |",
-            b"## Approval paths", b"## Setup paths", b"## Instructions in reviewed files", b"## Security review", b"## Review patterns",
+            b"| AR002 |", b"| C004 |", b"| C014 |", b"| C020 |", b"| D001 |", b"| D1018 |", b"| D1113 |", b"| D1503 |", b"| D3000 |", b"## Review patterns",
         ))
+        cases["whole files"] = all(":" not in ref or ref.startswith("AGENTS.md:") or "-" not in ref.partition(":")[2] for ref in result["rules"])
+        cases["unloaded rulesets"] = b"## Setup paths" not in research and b"| D1905 |" not in research and b"| D600 |" not in research
         full = json.loads(prepare("main", "--goal", "Unclear task", cwd=root))
         total = selected(full, root)
         cases["fallback"] = full["triggers"] == ["full"] and b"| D1800 |" in total and b"| T001 |" in total
@@ -78,7 +78,7 @@ def selftest():
         extra = selected(triggered, root)
         cases["additive"] = all(item in extra for item in (b"| D2001 |", b"| D2400 |", b"| T001 |"))
         named = json.loads(prepare("researcher", "--goal", "Check D304", cwd=root))
-        cases["named section"] = b"| D304 |" in selected(named, root) and b"| D400 |" not in selected(named, root)
+        cases["named file"] = b"| D304 |" in selected(named, root) and b"| D300 |" in selected(named, root) and b"| D2400 |" not in selected(named, root)
         cases["unknown rule"] = selected(json.loads(prepare("researcher", "--goal", "Check D9999", cwd=root)), root) == total
         write(root / "tools/project.toml", '[[language]]\nsource = ["src"]\ntests = ["src", "tests"]\n')
         milestone = milestone_create.TEMPLATE.format(id="M001", name="route", date="2026-01-01", title="Route")
@@ -104,7 +104,7 @@ def selftest():
         write(tree / "src/route.txt", "changed\n")
         command("git", "add", "src/route.txt")
         write(tree / "tests/route.txt", "test\n")
-        write(tree / "docs/PROJECT_RULES.md", "sample\n")
+        write(tree / "docs/rulesets/PROJECT_RULES.md", "sample\n")
         before = command("git", "status", "--porcelain")
         reviewer = json.loads(prepare("reviewer", *start))
         task = reviewer["task"]

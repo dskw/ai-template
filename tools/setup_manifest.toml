@@ -8,7 +8,7 @@ setup = [
 project = [
     ".agents/mcp.yaml", ".editorconfig", "tools/project.toml",
     "README.md", "CHANGELOG.md", "DEPLOYMENT.md",
-    "docs/ARCHITECTURE.md", "docs/PROJECT_RULES.md", "docs/IDEAS.md",
+    "docs/ARCHITECTURE.md", "docs/rulesets/PROJECT_RULES.md", "docs/IDEAS.md",
     "docs/LICENSES.md", "docs/MEMORY.md",
     "docs/design/", "docs/memories/", "docs/milestones/", "docs/plans/",
     "docs/research/", "docs/reviews/.gitkeep", "docs/wiki/",
@@ -17,9 +17,12 @@ project = [
 ]
 
 mixed = [
-    ".gitignore", ".gitattributes", "AGENTS.md", "docs/REVIEW.md",
-    "docs/ARCHITECTURE_CONVENTIONS.md", "docs/CODE_CONVENTIONS.md",
-    "docs/DOCS_CONVENTIONS.md", "docs/TEST_CONVENTIONS.md",
+    ".gitignore", ".gitattributes", "AGENTS.md",
+    "docs/rulesets/ACCESS_RULES.md", "docs/rulesets/ARCHITECTURE_RULES.md", "docs/rulesets/CODE_RULES.md",
+    "docs/rulesets/LICENSE_RULES.md", "docs/rulesets/MEMORY_RULES.md", "docs/rulesets/MILESTONE_RULES.md",
+    "docs/rulesets/PLAN_RULES.md", "docs/rulesets/RESEARCH_RULES.md", "docs/rulesets/REVIEW_RULES.md",
+    "docs/rulesets/SETUP_RULES.md", "docs/rulesets/TEST_RULES.md", "docs/rulesets/WIKI_RULES.md",
+    "docs/rulesets/WRITING_RULES.md",
 ]
 
 generated = [
@@ -31,5 +34,5 @@ generated = [
 template = [
     ".github/", ".agents/skills/setup-apply/", ".agents/skills/setup-release/",
     "tools/setup_release.py", "tools/setup_release_wiki.py", "tools/setup_growth.py", "tools/setup_growth_test.py",
-    "tools/benchmarks/", "tools/distribution/", "docs/RELEASING.md",
+    "tools/benchmarks/", "tools/distribution/", "docs/RELEASING.md", "docs/PROVIDERS.md", "tools/budgets.toml",
 ]

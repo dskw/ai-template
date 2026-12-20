@@ -7,8 +7,12 @@ from tools import rule_ids
 from tools._lib import ROOT, fail, git, git_dir, glob_match, read, run as shell, write
 
 
+PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
+
+
 def shared_rules(ref, sizes):
-    pending = {name for name in sizes if glob_match(name, "docs/*_CONVENTIONS.md")}
+    # a revision before version 5 holds the rules in the conventions files
+    pending = {name for name in sizes if glob_match(name, "docs/*_CONVENTIONS.md") or glob_match(name, "docs/rulesets/*.md")} - {PROJECT_RULES}
     texts = {}
     while pending:
         name = pending.pop()

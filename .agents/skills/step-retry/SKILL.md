@@ -4,7 +4,7 @@ description: Decides an Important problem of a step that is open after the last 
 ---
 # step-retry
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, section Step execution.
+The rules are in `docs/rulesets/PLAN_RULES.md`, section Step execution.
 
 ## Procedure
 1. Show the user each open problem, also a non-breaking one, with its trigger and its fix. Ask for a new approach or an acceptance with a reason.

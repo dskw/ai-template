@@ -1107,16 +1107,16 @@ def row_errors(row, header=PROBLEM_HEADER):
     if row["Round"] not in ROUNDS:
         errors.append("D1003: Round must be 1, 2 or 3")
     if row["Severity"] not in SEVERITIES:
-        errors.append("docs/REVIEW.md, Problem format: Severity must be Important, Nit or Pre-existing")
+        errors.append("docs/rulesets/REVIEW_RULES.md, Problem format: Severity must be Important, Nit or Pre-existing")
     for cell in ("Rule", "Location", "Trigger", "Class", "Fix"):
         if not row[cell]:
-            errors.append(f"docs/REVIEW.md, Problem format: the cell {cell} is empty")
+            errors.append(f"docs/rulesets/REVIEW_RULES.md, Problem format: the cell {cell} is empty")
     if "Topic" in header and not TEXT_LIMITS["topic"][0] <= words(row["Topic"]) <= TEXT_LIMITS["topic"][1]:
         errors.append("D907: Topic must have one or two words")
     if row.get("Evidence") and not PROBLEM_EVIDENCE.match(row["Evidence"]):
         errors.append("D910: Evidence must be empty or 'evidence/<problem id>.<extension>'")
     if row.get("Cause") and row["Cause"] not in CAUSES:
-        errors.append(f"docs/REVIEW.md, Problem format: Cause must be one of {', '.join(CAUSES)}")
+        errors.append(f"docs/rulesets/REVIEW_RULES.md, Problem format: Cause must be one of {', '.join(CAUSES)}")
     answer = row["Answer"]
     if answer and not (AGENT_ANSWER.match(answer) or answer == "reverted" or re.match(r"^(user \S.*|fix \S+)$", answer)):
         errors.append(f"D902: Answer must be 'fixed <commit>' or '{CLOSED_ANSWER}'")
@@ -1190,14 +1190,14 @@ def open_important(rows, held):
 
 
 def setup_patterns():
-    """The setup paths of `docs/REVIEW.md`: a plan never changes one."""
-    review = DOCS / "REVIEW.md"
+    """The setup paths of `docs/rulesets/REVIEW_RULES.md`: a plan never changes one."""
+    review = DOCS / "rulesets" / "REVIEW_RULES.md"
     return [row["Path"] for row in read_table(read(review), "Setup paths", ["Path"], rel(review))]
 
 
 def approval_patterns():
-    """The approval paths of `docs/REVIEW.md`, the `Compatible` paths of `DEPLOYMENT.md` and the pipeline file."""
-    review = DOCS / "REVIEW.md"
+    """The approval paths of `docs/rulesets/REVIEW_RULES.md`, the `Compatible` paths of `DEPLOYMENT.md` and the pipeline file."""
+    review = DOCS / "rulesets" / "REVIEW_RULES.md"
     patterns = [row["Path"] for row in read_table(read(review), "Approval paths", ["Path"], rel(review))]
     deployment = ROOT / "DEPLOYMENT.md"
     if deployment.exists():

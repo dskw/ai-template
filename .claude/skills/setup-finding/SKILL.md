@@ -11,7 +11,7 @@ A setup path or a `Setup:` prefix alone cannot decide the cause.
 
 | Change needed | Destination |
 |---|---|
-| Project policy, GPU budget, preferred device, performance threshold or manuscript style | `docs/PROJECT_RULES.md` with user approval |
+| Project policy, GPU budget, preferred device, performance threshold or manuscript style | `docs/rulesets/PROJECT_RULES.md` with user approval |
 | Local executable, bindings or environment | Project configuration through `project-update` |
 | Product bug or feature | `bug-report` or the project feature workflow |
 | Defect, contradiction or reusable improvement in default tools, skills, hooks, conventions or guidance | Public template issue |

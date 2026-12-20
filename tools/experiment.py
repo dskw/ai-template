@@ -378,8 +378,25 @@ def execute(options):
         command(folder, folder / options.program, options.sandbox, options.args)
 
 
+EXAMPLES = """examples:
+  python -m tools.experiment create sample "Compare samples" "Which option uses less memory?"
+  python -m tools.experiment list
+  python -m tools.experiment run EXP001 tools/compare.py
+  python -m tools.experiment pause EXP001
+  python -m tools.experiment resume EXP001
+  python -m tools.experiment index
+  python -m tools.experiment check
+  python -m tools.experiment close EXP001 --outcome "Inconclusive" --remove tools/scratch.py
+  python -m tools.experiment close EXP002 --outcome "Lower peak memory" --build release/demo.py
+  Repeat a close command with --apply DIGEST from its preview.
+
+sandbox: --sandbox ABSOLUTE_PATH runs WRITABLE_TMP READABLE_INPUTS PROGRAM [ARGS] without a shell.
+  The launcher prints experiment-sandbox-v1 for --experiment-probe and exits 0 without writes."""
+
+
 def run(args):
-    parser = argparse.ArgumentParser(prog="python -m tools.experiment")
+    parser = argparse.ArgumentParser(
+        prog="python -m tools.experiment", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("list", "index", "check", "selftest"):
         commands.add_parser(name)

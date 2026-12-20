@@ -82,15 +82,15 @@ def review_cases(mode):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / "tools/project.toml", BINDINGS)
         write(root / ".gitignore", "docs/plans/*/tmp/\n__pycache__/\n")
-        write(root / "docs/REVIEW.md", read(ROOT / "docs/REVIEW.md"))
-        write(root / "docs/DOCS_CONVENTIONS.md", read(ROOT / "docs/DOCS_CONVENTIONS.md"))
+        write(root / "docs/rulesets/REVIEW_RULES.md", read(ROOT / "docs/rulesets/REVIEW_RULES.md"))
+        write(root / "docs/rulesets/WRITING_RULES.md", read(ROOT / "docs/rulesets/WRITING_RULES.md"))
         write(root / ".vale.ini", read(ROOT / ".vale.ini"))
         for path in ROOT.glob("tools/vale/styles/Project/*.yml"):
             write(root / path.relative_to(ROOT), read(path))
         for name in ("AGENTS.md", "docs/LICENSES.md", "docs/design/PROJECT.md", ".agents/mcp.yaml"):
             write(root / name, "Route\n")
-        write(root / "docs/CODE_CONVENTIONS.md", "## Languages\n" + "\n".join(table_lines(project.LANGUAGE_HEADER, [dict.fromkeys(project.LANGUAGE_HEADER, "Sample")])))
-        write(root / "docs/TEST_CONVENTIONS.md", "## Test runner\n| Runner | Support folder |\n|---|---|\n| runner | src |\n")
+        write(root / "docs/rulesets/CODE_RULES.md", "## Languages\n" + "\n".join(table_lines(project.LANGUAGE_HEADER, [dict.fromkeys(project.LANGUAGE_HEADER, "Sample")])))
+        write(root / "docs/rulesets/TEST_RULES.md", "## Test runner\n| Runner | Support folder |\n|---|---|\n| runner | src |\n")
         milestone = milestone_create.TEMPLATE.format(id="M001", name="route", date="2026-01-01", title="Route")
         write(root / "docs/milestones/M001-route.md", milestone.replace("draft", "open").replace("\n\n## Bugs", "\n| F01 | Route | new | TEST route passes | M001-P001 | in progress |\n\n## Bugs"))
         plan = Path("docs/plans/M001-P001-route")
@@ -343,6 +343,8 @@ def review_cases(mode):
                 scopes = "review security" if mode == "boundary" else "review"
                 if f"required verdicts: {scopes}" not in output:
                     errors.append(f"{mode} needs a full review, got {output}")
+                if mode == "boundary" and "no deferral, the usual round follows" not in output:
+                    errors.append(f"a refused deferral does not name its conditions, got {output}")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 if mode == "default":
                     revision = command("git", "rev-parse", "HEAD")

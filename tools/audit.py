@@ -189,7 +189,7 @@ SEVERITIES = ("Important", "Nit", "Pre-existing")
 
 def problems_errors(text):
     """The errors of a problems file of a reviewer: its first line is the count `<count> problems`, and each problem
-    follows as one block in the problem format of docs/REVIEW.md. `0 problems` alone is the line of no problem."""
+    follows as one block in the problem format of docs/rulesets/REVIEW_RULES.md. `0 problems` alone is the line of no problem."""
     from tools import step_close
 
     lines = [line.strip() for line in text.splitlines() if line.strip()]

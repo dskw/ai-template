@@ -331,7 +331,7 @@ def tuning():
             if row["ID"] in plan["ids"] and row["Source"] == "user" and states.get(feature) == "done":
                 lines.append(f"tune {row['ID']}: add one review pattern that describes the failure '{row['Bug']}'")
     if lines:
-        lines.append("A project topic gets a line in docs/PROJECT_RULES.md with the approval of the user. For a general topic, use setup-finding.")
+        lines.append("A project topic gets a line in docs/rulesets/PROJECT_RULES.md with the approval of the user. For a general topic, use setup-finding.")
     print("\n".join(lines))
     problems.record("tuning done")
     problems.save()
@@ -1037,7 +1037,7 @@ def setup_cases():
     config = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "core.hooksPath=.no-hooks", "-c", "commit.gpgsign=false"]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         root = Path(folder)
-        for name in ("tools/a.py", "docs/PROJECT_RULES.md"):
+        for name in ("tools/a.py", "docs/rulesets/PROJECT_RULES.md"):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text("start\n", encoding="utf-8")
         for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "Plan merged: M001-P001"]):

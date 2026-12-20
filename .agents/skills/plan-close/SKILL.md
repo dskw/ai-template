@@ -4,7 +4,7 @@ description: Closes a plan in two parts. In the worktree it runs the sync, the w
 ---
 # plan-close
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, sections Plan close, Tuning and Gates.
+The rules are in `docs/rulesets/PLAN_RULES.md`, sections Plan close, Tuning and Gates.
 
 ## Part 1: in the worktree of the plan
 1. Run `python -m tools.progress status`. Continue only when it prints that no step is open. Follow `resume:` first. Reconcile any merge, review or archive in progress before starting another operation.
@@ -23,8 +23,8 @@ The rules are in `docs/DOCS_CONVENTIONS.md`, sections Plan close, Tuning and Gat
 6. Run `python -m tools.plan_close tuning`. For each `tune topic` line, first decide whether the topic is a rule on how to work or a coupling of two systems under AR010. Only a coupling can become a dependency row, through `architecture-add`. Then weigh a change of a present rule, before you add one. Decide whether a rule change helps and prepare it when it does. Also weigh a research on its cause, with a refactor feature as its possible result. Decide each other `tune` line the same way.
 7. Show undecided project extensions and local tuning to the user. Report general tuning through `setup-finding`. State for each entry whether it names the cause of an open bug or of a problem that came back. Ask for the decisions.
 8. Write each decision into `extensions.md` and preserve `Source` under D803. For a saved `Memory:` or resolved `Setup:` row use `dropped` with the destination or verified `finding #<number>` as reason. Run `python -m tools.progress add-feature` for each approved feature, after a check of its text with `python -m tools.docs_lint text "<text>" --kind feature`. Use the type `refactor` for the decision `refactor`. For each deferred idea, run `idea-add` with the extension id under D802. When the new feature conflicts with an item of `Out of scope`, run `python -m tools.progress out-of-scope remove "<item>"` in the same turn.
-9. Apply approved project tuning in `docs/PROJECT_RULES.md`. Run `review-pattern` for each change of a review pattern.
-10. Run `python -m tools.plan_close check`. It accepts an earlier pass of a manual check while no product file changed since, as D308 of `docs/DOCS_CONVENTIONS.md` names it. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds. For a manual check, follow Evaluation and Package in `step-manual`. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. A `MANUAL` line of the plan verification is a manual check too, also when each feature has a test as acceptance. The plan gate refuses the close without its passed record.
+9. Apply approved project tuning in `docs/rulesets/PROJECT_RULES.md`. Run `review-pattern` for each change of a review pattern.
+10. Run `python -m tools.plan_close check`. It accepts an earlier pass of a manual check while no product file changed since, as D308 of `docs/rulesets/MILESTONE_RULES.md` names it. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds. For a manual check, follow Evaluation and Package in `step-manual`. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. A `MANUAL` line of the plan verification is a manual check too, also when each feature has a test as acceptance. The plan gate refuses the close without its passed record.
 11. For a fix plan, run `bug-fix`. For a refactor plan, run `architecture-remove` for each dependency whose trigger the refactor removed, and for each layer row whose modules it removed.
 12. Run `python -m tools.licenses`. Add the row of each item that it lists to `docs/LICENSES.md`. Ask the user when the license answers of the bindings forbid the license.
 13. Commit the writes of the steps before.

@@ -195,7 +195,7 @@ def run(args):
 
         return selftest()
     if args not in ([], ["notices"]):
-        fail("usage: python -m tools.licenses [notices | selftest]")
+        fail("usage: python -m tools.licenses [notices | selftest]\nnotices prints draft credits of the game rows to standard output and the report to standard error. An inventory error stops the draft. The draft omits unknown scopes and items without rows.")
     found = errors(notices=args == ["notices"])
     if found:
         fail("\n".join(found))

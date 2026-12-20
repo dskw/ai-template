@@ -30,8 +30,7 @@ def selftest():
         def tool(name, *args, **options):
             return command(sys.executable, "-B", "-m", "tools." + name, *args, cwd=tree, **options)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "docs/*CONVENTIONS.md", "docs/PROJECT_RULES.md",
-                        "docs/REVIEW.md", "AGENTS.md", ".gitignore"):
+        for pattern in ("tools/*.py", "tools/providers/*.py", "docs/rulesets/*.md", "AGENTS.md", ".gitignore"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         write(root / "tools/project.toml", BINDINGS)

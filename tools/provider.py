@@ -176,10 +176,10 @@ def set_profile(provider, name):
 
 
 def binding_errors(project):
+    found = pi.local_errors(project)
     table = project.get("models", {})
     if not isinstance(table, dict):
-        return ["tools/project.toml: [models] maps each provider to a table of the tiers"]
-    found = []
+        return found + ["tools/project.toml: [models] maps each provider to a table of the tiers"]
     for provider, tiers in table.items():
         if provider not in PROVIDERS:
             found.append(f"tools/project.toml: [models.{provider}] names no provider of {', '.join(PROVIDERS)}")
@@ -211,6 +211,7 @@ def provider_source(source, provider):
 def source_hash(bound=None):
     digest = hashlib.sha256()
     digest.update(json.dumps(models() if bound is None else bound, sort_keys=True).encode("utf-8"))
+    digest.update(json.dumps(pi.local_values(), sort_keys=True).encode("utf-8"))
     files = [path for path in SOURCE.rglob("*") if path.is_file() and source_input(path.relative_to(ROOT).as_posix())]
     for path in sorted(files + [ROOT / "AGENTS.md"], key=lambda item: item.relative_to(ROOT).as_posix()):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
@@ -434,6 +435,9 @@ def selftest():
         expect("the generated Codex stop hook saves its final report", result.returncode == 0 and len(reports) == 1 and read(reports[0]) == "Codex generated hook report\n")
         for path in reports:
             path.unlink()
+    expect("a local binding passes", binding_errors({"local": {"endpoint": "http://127.0.0.1:9000", "model": "a/b", "context": 4096}}) == [])
+    expect("a bad local binding fails", all(binding_errors({"local": value}) for value in (
+        {"endpoint": "https://example.org"}, {"endpoint": "http://127.0.0.1:80/x"}, {"endpoint": "http://127.0.0.1:0"}, {"endpoint": "http://127.0.0.1:70000"}, {"model": "plain"}, {"context": 0}, {"context": "big"}, {"other": 1})))
     expect("a complete binding passes", binding_errors({"models": bound}) == [])
     expect("a missing tier fails", len(binding_errors({"models": {"claude": {"light": "a", "deep": "b"}}})) == 1)
     expect("an unknown provider fails", len(binding_errors({"models": {"other": bound["claude"]}})) == 1)

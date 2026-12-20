@@ -55,7 +55,26 @@ def selftest():
         both = refused(migrate.apply, root, "4.5.0", script)
         clash = migrate.preview(root, found[:1], False)
         outside = [path.name for path in Path(folder).iterdir()]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        release = (ROOT / migrate.FOLDER / "5.0.0.py").read_bytes()
+        write(root / "docs/memories/MEM-one.md", "Read `docs/DOCS_CONVENTIONS.md`, `CODE_CONVENTIONS.md` and docs/REVIEW.md.\r\n")
+        write(root / "docs/PROJECT_RULES.md", "See docs/TEST_CONVENTIONS.md.\n")
+        write(root / "docs/plans/M001-P001-x/plan.md", "docs/REVIEW.md\n")
+        write(root / "docs/wiki/page.md", "[a](../DOCS_CONVENTIONS.md#developer-wiki) [b](../REVIEW.md) [c](../CODE_CONVENTIONS.md#x) MY_DOCS_CONVENTIONS.md\n")
+        write(root / "docs/IDEAS.md", "[a](TEST_CONVENTIONS.md) [b](DOCS_CONVENTIONS.md)\n")
+        migrate.apply(root, "5.0.0", release)
+        migrate.apply(root, "5.0.0", release)
+        memory = (root / "docs/memories/MEM-one.md").read_bytes()
+        project = (root / "docs/rulesets/PROJECT_RULES.md").read_bytes()
+        archive = (root / "docs/plans/M001-P001-x/plan.md").read_bytes()
+        page, ideas = (root / "docs/wiki/page.md").read_bytes(), (root / "docs/IDEAS.md").read_bytes()
     cases = {
+        "version 5 rewrites the paths of a memory": memory == b"Read `docs/rulesets/`, `CODE_RULES.md` and docs/rulesets/REVIEW_RULES.md.\r\n",
+        "version 5 moves the project rules and rewrites them": project == b"See docs/rulesets/TEST_RULES.md.\n",
+        "version 5 keeps a plan file": archive == b"docs/REVIEW.md\n",
+        "version 5 rewrites a relative link by its anchor and keeps another name": page == b"[a](../rulesets/WIKI_RULES.md#developer-wiki) [b](../rulesets/REVIEW_RULES.md) [c](../rulesets/CODE_RULES.md#x) MY_DOCS_CONVENTIONS.md\n",
+        "version 5 rewrites a link beside the old file": ideas == b"[a](rulesets/TEST_RULES.md) [b](rulesets/WRITING_RULES.md)\n",
         "versions sort by number": list(migrate.versions(files)) == [(3, 0, 0), (4, 5, 0), (4, 10, 0), (5, 0, 0)],
         "a chain covers the versions above the lock up to the target": [item[0] for item in migrate.chain(files, "4.5.0", "4.10.0")] == ["4.10.0"],
         "a chain skips the versions up to the oldest supported start": [item[0] for item in migrate.chain(files, "0.0.0", "4.5.0")] == ["4.5.0"],

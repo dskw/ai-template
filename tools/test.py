@@ -1261,12 +1261,12 @@ def worktree_cases():
         (f"python -m tools.test --review --worktree {agent_guard.main_root().parent.as_posix()}/other route_save", False),
         (f"python -m tools.test --review --worktree {worktree} route_save && git push", False),
         ("python -m tools.check docs/plans/sample/plan.md", True),
-        (f'python -m tools.check "{worktree}/docs/plans/sample/plan.md" docs/REVIEW.md', True),
+        (f'python -m tools.check "{worktree}/docs/plans/sample/plan.md" docs/rulesets/REVIEW_RULES.md', True),
         ("python -m tools.check", False),
         ("python -m tools.check --lint-only", False),
-        ("python -m tools.check --format-only docs/REVIEW.md", False),
+        ("python -m tools.check --format-only docs/rulesets/REVIEW_RULES.md", False),
         ("python -m tools.check src/main.rs", False),
-        ("python -m tools.check docs/REVIEW.md src/main.rs", False),
+        ("python -m tools.check docs/rulesets/REVIEW_RULES.md src/main.rs", False),
     ):
         refusal = agent_guard.bash_refusal("reviewer", command)
         if (refusal is None) != allowed:

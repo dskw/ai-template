@@ -113,7 +113,7 @@ def selftest():
         with patch.dict(os.environ, sample_pi(root)), patch(__name__ + ".HTTPConnection") as connection:
             response = connection.return_value.getresponse.return_value.__enter__.return_value
             response.status = 200
-            context = {"native": 262144, "max_positions": 262144}
+            context = {"native": PI_CONTEXT, "max_positions": PI_CONTEXT}
             actual = {**loaded, "context": context, "model": PI_MODEL}
             response.read.return_value = json.dumps(actual).encode("utf-8")
             output = StringIO()
@@ -121,7 +121,7 @@ def selftest():
                 run(["strata"])
                 run(["strata", "--provider", "pi", "--expect-model", PI_MODEL])
             cases["Pi status"] = (output.getvalue().count("Pi pins verified.") == 2 and
-                                  all(call.args == ("127.0.0.1", 8080) for call in connection.call_args_list) and
+                                  all(call.args == endpoint(STRATA) for call in connection.call_args_list) and
                                   all(call.args == ("GET", "/v1/status") for call in connection.return_value.request.call_args_list))
             cases["Pi overrides"] = (refused(run, ["strata", "--provider", "codex"]) and refused(run, ["strata", "--expect-model", "other"])
                                      and refused(run, ["strata", "--provider", "pi", "--provider", "pi"]) and connection.call_count == 2)

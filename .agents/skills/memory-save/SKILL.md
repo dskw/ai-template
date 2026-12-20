@@ -4,12 +4,12 @@ description: Creates or updates one memory entry and rebuilds the memory index. 
 ---
 # memory-save
 
-The entry format and the limits are in `docs/DOCS_CONVENTIONS.md`, section Local memory. The rules on what to save are in `AGENTS.md`.
+The entry format and the limits are in `docs/rulesets/MEMORY_RULES.md`, section Local memory. The rules on what to save are in `AGENTS.md`.
 
 ## Procedure
 1. In the worktree of a plan, do not write the entry. Add the fact as a row with the prefix `Memory:` to `extensions.md` of the plan and stop. The plan close saves it.
 2. Set the type of the fact: `user`, `feedback`, `project` or `reference`. Set `readers` to the readers that must follow it, as D2309 names them.
-3. Reject the fact when the code shows it or when a conventions file states it.
+3. Reject the fact when the code shows it or when a ruleset file states it.
 4. Reject progress, status, architecture, file paths and bug fixes.
 5. Search `docs/MEMORY.md` for an entry on the same subject. Update that entry. Do not add a duplicate.
 6. Write the entry file in `docs/memories/` with the name pattern `MEM-[NAME].md`.

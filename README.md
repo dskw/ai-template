@@ -13,7 +13,7 @@ Use Claude Code, Codex, Antigravity or Pi with local Strata. Each session uses o
 | `.agents/` | Source of the skills, the agent definitions, the hooks and the MCP servers |
 | `.claude/`, `.codex/`, `.pi/extensions/setup-hooks.ts`, `CLAUDE.md`, `.mcp.json` | Provider files that `python -m tools.provider` generates |
 | `tools/` | Python tools for each state change, check and gate |
-| `docs/*_CONVENTIONS.md`, `docs/REVIEW.md` | Rules for code, tests, documents and reviews |
+| `docs/rulesets/*.md` | Rules for code, tests, documents and reviews |
 | `docs/design/` | Your design documents |
 | `docs/milestones/`, `docs/plans/` | Milestones, plans and their progress |
 | `docs/wiki/` | Developer wiki of your product |
@@ -24,7 +24,7 @@ Use Claude Code, Codex, Antigravity or Pi with local Strata. Each session uses o
 - Node.js, for the Mermaid check of the wiki
 - Claude Code, Codex, Antigravity or Pi with local Strata
 
-Pi runs one local task at a time. Use a provider with independent agents for steps that require them. See [Pi with Strata](tools/PROVIDER.md#pi-with-strata).
+Pi runs one local task at a time. Use a provider with independent agents for steps that require them. See [local Pi session](docs/rulesets/SETUP_RULES.md).
 
 ## Use the template
 1. Download the project ZIP and checksum from [Releases](https://github.com/dskw/ai-template/releases/latest). Verify and extract the ZIP per [Setup](tools/SETUP.md).
@@ -61,7 +61,7 @@ Run `python -m tools.progress status` to see the next step.
 
 ## More information
 - [Setup and upgrades](tools/SETUP.md)
-- [Provider configuration and agent delegation](tools/PROVIDER.md)
+- [Provider configuration](tools/PROVIDER.md)
 - [Setup issues](https://github.com/dskw/ai-template/issues)
-- `docs/DOCS_CONVENTIONS.md`: the full procedure, the file formats and the tool reference
+- `docs/rulesets/`: the full procedure, the file formats and the tool reference
 - `AGENTS.md`: the list of skills

@@ -4,7 +4,7 @@ description: Verifies each fixed bug of a fix plan at plan close and records the
 ---
 # bug-fix
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, sections Bugs and Plan close.
+The rules are in `docs/rulesets/MILESTONE_RULES.md`, section Bugs, and `docs/rulesets/PLAN_RULES.md`, section Plan close.
 
 ## Procedure
 1. Read the bug ids from the field `bugs` of the active plan.

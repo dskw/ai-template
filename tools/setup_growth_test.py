@@ -66,7 +66,7 @@ def selftest():
         write(a, link + header + "| X10 | New |\n| X5 | Add |\n")
         write(b, (header + "| X4 |Same|\n| X3 | Move |\n| X2 | New |\n").replace("\n", "\r\n"))
         write(root / "tools/PROVIDER.md", header + "| X8 | DEF |\n")
-        for name in ("docs/design/OTHER.md", "docs/PROJECT_RULES.md", "docs/wiki/page.md", ".claude/skills/a/SKILL.md",
+        for name in ("docs/design/OTHER.md", "docs/rulesets/PROJECT_RULES.md", "docs/wiki/page.md", ".claude/skills/a/SKILL.md",
                      ".agents/agents/a.md", "docs/research/trial.md", "docs/plans/plan.md", "docs/memories/MEM.md"):
             write(root / name, header + "| X9 | Ignore |\n")
         skill, agent = ".agents/skills/a/SKILL.md", ".agents/source/agents/a.md"

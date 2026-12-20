@@ -4,7 +4,7 @@ description: Shows the progress of the open milestone with one feature line and 
 ---
 # progress-show
 
-The rules of the plan states and the step states are in `docs/DOCS_CONVENTIONS.md`, sections Plan file and Plan progress file.
+The rules of the plan states and the step states are in `docs/rulesets/PLAN_RULES.md`, sections Plan file and Plan progress file.
 
 ## Procedure
 1. Run `python -m tools.progress overview`.

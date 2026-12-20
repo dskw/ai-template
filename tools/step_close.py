@@ -133,6 +133,11 @@ def start(step_id):
     print(started)
 
 
+DEFER_REFUSED = ("no deferral, the usual round follows: a deferral needs a feature step on light or standard without dependencies, "
+                 "one implementation commit, one listed file, one passing test or document check, no protected path or security scope, "
+                 "and up to eight short replacements of plain prose")
+
+
 def isolated_text(plan, milestone, problems, step_id, base, scope):
     project = load_project()
     files = reviews.text_files(project)
@@ -201,6 +206,8 @@ def review(step_id, full=False):
         if path := isolated_text(plan, milestone, problems, step_id, base, scope):
             reviews.defer(plan, problems, step_id, path, paths)
             return
+        if reviews.text_files(load_project()):
+            print(DEFER_REFUSED)
     reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths)
     print(f"review round {count + 1} of step {step_id}")
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
@@ -698,7 +705,7 @@ def save_problems(plan, problems, problem_id, subject, extra=(), labels=None):
     ]
     if errors:
         write(problems.path, before)
-        fail("the writing rules of docs/DOCS_CONVENTIONS.md:\n" + "\n".join(errors))
+        fail("the writing rules of docs/rulesets/WRITING_RULES.md:\n" + "\n".join(errors))
     try:
         commit(f"{subject}: {plan['id']} {problem_id}", [problems.path, *extra])
     except Fail:
@@ -732,7 +739,7 @@ def problem_row_errors(plan, problems, row):
     if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
         errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
     limit = TEXT_LIMITS["problem-cell"][1]
-    errors += [f"docs/REVIEW.md, Problem format: {name} is max {limit} words" for name in RECORD_CELLS if words(row[name]) > limit]
+    errors += [f"docs/rulesets/REVIEW_RULES.md, Problem format: {name} is max {limit} words" for name in RECORD_CELLS if words(row[name]) > limit]
     return errors
 
 
@@ -775,7 +782,7 @@ def problem_blocks(text):
 
 
 def block_errors(plan, problems, cells, row):
-    """The errors of one problem block against the limits of the problem format of docs/REVIEW.md."""
+    """The errors of one problem block against the limits of the problem format of docs/rulesets/REVIEW_RULES.md."""
     errors = [f"the cell {name} is missing" for name in BLOCK_CELLS if name not in cells]
     errors += [error for name, value in cells.items() if (error := line_error(value, name))]
     if cells.get("Severity") == "Important" and not cells.get("Cause"):

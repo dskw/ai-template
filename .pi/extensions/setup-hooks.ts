@@ -59,11 +59,12 @@ const hooks = [
   }
 ]
 const localModel = "strata/qwen4-35b-a3b-custom-qwen4-abliterated-iq3-xxs"
-const refusal = "Use the local Strata model " + localModel + " on http://127.0.0.1:8080/v1."
+const endpoint = "http://127.0.0.1:8080" + "/v1"
+const refusal = "Use the local Strata model " + localModel + " on " + endpoint + "."
 
 function local(model) {
   return model?.provider + "/" + model?.id === localModel &&
-    model.api === "openai-completions" && model.baseUrl === "http://127.0.0.1:8080/v1"
+    model.api === "openai-completions" && model.baseUrl === endpoint
 }
 
 export default function setup(pi) {

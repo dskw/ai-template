@@ -25,7 +25,7 @@ from tools._lib import (
     write,
 )
 
-SCOPE = ["docs/**/*.md", "AGENTS.md", ".agents/skills/**/*.md", ".agents/source/**/*.md", ".agents/cases/**/*.md", "CHANGELOG.md"]
+SCOPE = ["docs/**/*.md", "AGENTS.md", "README.md", "tools/**/*.md", ".agents/skills/**/*.md", ".agents/source/**/*.md", ".agents/cases/**/*.md", "CHANGELOG.md"]
 AGNOSTIC = [".agents/skills/**", ".agents/source/agents/**"]
 CONTENT = [
     (re.compile(r"\bM\d{3}(?:-P\d{3})?\b"), "a milestone or plan id"),
@@ -47,8 +47,8 @@ CODE_SPAN = re.compile(r"`[^`]*`")
 
 
 def exclusions():
-    path = DOCS / "DOCS_CONVENTIONS.md"
-    return [row["Path"] for row in read_table(read(path), "Lint exclusions", ["Path"], "docs/DOCS_CONVENTIONS.md")]
+    path = DOCS / "rulesets" / "WRITING_RULES.md"
+    return [row["Path"] for row in read_table(read(path), "Lint exclusions", ["Path"], "docs/rulesets/WRITING_RULES.md")]
 
 
 def inherited_style(history, name, item, excluded, baseline):

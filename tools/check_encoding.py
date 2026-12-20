@@ -32,8 +32,8 @@ def control_lines(data):
 
 
 def allowlist():
-    path = DOCS / "CODE_CONVENTIONS.md"
-    return [row["Path"] for row in read_table(read(path), "Non-ASCII allowlist", ["Path"], "docs/CODE_CONVENTIONS.md")]
+    path = DOCS / "rulesets" / "CODE_RULES.md"
+    return [row["Path"] for row in read_table(read(path), "Non-ASCII allowlist", ["Path"], "docs/rulesets/CODE_RULES.md")]
 
 
 def line_of(data, offset):

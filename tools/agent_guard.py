@@ -266,14 +266,14 @@ def selftest():
                 errors.append(f"{title}, confirm_step_close = {confirm}: refused {not refused}, expected {refused}")
     meta = read_meta(read(ROOT / ".agents/source/agents/reviewer.md"), "reviewer.md")
     commands = [
-        ("Get-Content docs/REVIEW.md", False),
-        ("cat docs/REVIEW.md", False),
+        ("Get-Content docs/rulesets/REVIEW_RULES.md", False),
+        ("cat docs/rulesets/REVIEW_RULES.md", False),
         ("rg --files", False),
         ("python -m tools.memory_index show", False),
         ("python -m tools.test", True),
         ("python -m tools.setup", True),
-        ("Set-Content docs/REVIEW.md changed", True),
-        ("Get-Content docs/REVIEW.md; Remove-Item docs/REVIEW.md", True),
+        ("Set-Content docs/rulesets/REVIEW_RULES.md changed", True),
+        ("Get-Content docs/rulesets/REVIEW_RULES.md; Remove-Item docs/rulesets/REVIEW_RULES.md", True),
     ]
     for command, refused in commands:
         if (allowed_refusal("reviewer", meta, command) is not None) != refused:

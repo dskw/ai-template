@@ -3,6 +3,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tomllib
 
 from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, migrate, progress, provider, rule_ids
 from tools._lib import (
@@ -79,7 +80,7 @@ def language_errors(files, history, format_only=False, keys=None):
                 if not output.strip():
                     continue
             if code != 0:
-                rule = ", the comment rule of docs/CODE_CONVENTIONS.md" if key == "comments" else ""
+                rule = ", the comment rule of docs/rulesets/CODE_RULES.md" if key == "comments" else ""
                 errors.append(f"{entry['name']} {key}{rule}:\n{output.rstrip()}")
     return errors
 
@@ -192,11 +193,37 @@ def markdown_only():
 
 
 SIZE_GROUPS = [
-    ("conventions", ["docs/*_CONVENTIONS.md", "docs/REVIEW.md", "docs/ARCHITECTURE.md", "AGENTS.md"]),
+    ("rulesets", ["docs/rulesets/*.md", "docs/ARCHITECTURE.md", "AGENTS.md"]),
     ("skills", [".agents/skills/**"]),
     ("agents", [".agents/source/agents/*.md"]),
     ("tools", ["tools/**"]),
 ]
+
+
+BUDGETS = "tools/budgets.toml"
+# the files that instruct an agent; the project writes its own rules file
+INSTRUCTIONS = ["AGENTS.md", "docs/rulesets/*.md", ".agents/skills/**/*.md", ".agents/source/agents/*.md", ".agents/cases/*.md", "tools/**/*.md"]
+PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
+
+
+def budget_errors(sizes, budgets, template):
+    """Each instruction file above its byte budget. In the template also each instruction file that the list does
+    not name and each entry without a file. A key of `budgets` is a path or a glob."""
+    errors, used = [], set()
+    for name, size in sorted(sizes.items()):
+        if not any_match(name, INSTRUCTIONS) or name == PROJECT_RULES:
+            continue
+        key = name if name in budgets else next((key for key in budgets if glob_match(name, key)), None)
+        if key is None:
+            if template:
+                errors.append(f"{name}: no instruction file without an entry in {BUDGETS}")
+            continue
+        used.add(key)
+        if size > budgets[key]:
+            errors.append(f"{name}: {size} bytes exceed the budget of {budgets[key]}. Shorten the file, or raise the budget in a change of its own")
+    if template:
+        errors += [f"{BUDGETS}: {key} names no file" for key in sorted(budgets.keys() - used)]
+    return errors
 
 
 def group_sizes(sizes, groups=SIZE_GROUPS):
@@ -205,7 +232,7 @@ def group_sizes(sizes, groups=SIZE_GROUPS):
 
 
 def size_items(sizes):
-    """The bytes of each conventions file, skill folder and agent definition in `sizes`, then the sum of each group."""
+    """The bytes of each ruleset file, skill folder and agent definition in `sizes`, then the sum of each group."""
     items = {}
     for path, size in sorted(sizes.items()):
         if any_match(path, SIZE_GROUPS[0][1] + SIZE_GROUPS[2][1]):
@@ -277,21 +304,28 @@ def print_sizes(args):
 
 
 def selftest():
-    groups = group_sizes({"docs/A_CONVENTIONS.md": 3, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, "src/a.rs": 9})
-    if groups != {"conventions": 3, "skills": 7, "agents": 0, "tools": 0}:
+    groups = group_sizes({"docs/rulesets/A_RULES.md": 3, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, "src/a.rs": 9})
+    if groups != {"rulesets": 3, "skills": 7, "agents": 0, "tools": 0}:
         raise Fail(f"check selftest failed: the size groups are {groups}")
-    sizes = {"docs/A_CONVENTIONS.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/source/agents/r.md": 4}
+    sizes = {"docs/rulesets/A_RULES.md": 900000, ".agents/skills/a/SKILL.md": 5, ".agents/skills/a/B.md": 2, ".agents/source/agents/r.md": 4}
     items = size_items(sizes)
     previous = {**items, ".agents/source/agents/r.md": 3, "gone.md": 1}
     del previous[".agents/skills/a"]
     changed = size_lines(items, previous, changed_only=True)
     cases = [
-        ("the items of a skill folder and the groups", items[".agents/skills/a"] == 7 and items["group conventions"] == 900000),
+        ("the items of a skill folder and the groups", items[".agents/skills/a"] == 7 and items["group rulesets"] == 900000),
         ("a grown item shows its difference", ".agents/source/agents/r.md: 4 bytes (+1, +33.3%)" in changed),
         ("a new item", ".agents/skills/a: 7 bytes (new)" in changed),
         ("a gone item", "gone.md: gone" in changed),
-        ("an unchanged item prints no line", not any(line.startswith("docs/A_CONVENTIONS.md") for line in changed)),
-        ("a large file prints a line and fails nothing", "docs/A_CONVENTIONS.md: 900000 bytes" in size_lines(items, {})),
+        ("an unchanged item prints no line", not any(line.startswith("docs/rulesets/A_RULES.md") for line in changed)),
+        ("a large file prints a line", "docs/rulesets/A_RULES.md: 900000 bytes" in size_lines(items, {})),
+        ("a file above its budget fails", any("exceed the budget of 6" in line for line in budget_errors(sizes, {".agents/skills/**/*.md": 6, "docs/rulesets/A_RULES.md": 6}, False))),
+        ("a file at its budget passes", not budget_errors(sizes, {"docs/rulesets/A_RULES.md": 900000, ".agents/skills/**/*.md": 5, ".agents/source/agents/r.md": 4}, True)),
+        ("a new instruction file fails in the template", budget_errors(sizes, {".agents/skills/**/*.md": 5, ".agents/source/agents/r.md": 4}, True)
+         == ["docs/rulesets/A_RULES.md: no instruction file without an entry in tools/budgets.toml"]),
+        ("a project passes a file without a budget", not budget_errors(sizes, {}, False)),
+        ("an entry without a file fails in the template", "tools/GONE.md names no file" in " ".join(budget_errors({}, {"tools/GONE.md": 1}, True))),
+        ("the rules file of the project has no budget", not budget_errors({PROJECT_RULES: 9}, {}, True)),
     ]
     failures = [title for title, passed in cases if not passed]
     if failures:
@@ -350,7 +384,7 @@ def run(args):
     checks.append(("encoding", lambda: (check_encoding.errors(files, history), [])))
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None, history) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
-        checks.append(("rule ids", lambda: (rule_ids.check_errors(), [])))
+        checks.append(("rule ids", lambda: (rule_ids.check_errors(template_checkout()), [])))
     if touches(files, ["docs/ARCHITECTURE.md"]):
         checks.append(("architecture", lambda: (architecture.check_errors(), [])))
     if touches(files, ["docs/MEMORY.md", "docs/memories/**"]):
@@ -365,6 +399,8 @@ def run(args):
     if touches(files, ["tools/migrations/**"]):
         checks.append(("migrations", lambda: (migrate.lint_errors(), [])))
     checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
+    if (files is None or documents_only) and template_checkout() and (ROOT / BUDGETS).is_file():
+        checks.append(("budgets", lambda: (budget_errors(work_tree_sizes(), tomllib.loads(read(ROOT / BUDGETS)), template_checkout()), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))
     if staged:
