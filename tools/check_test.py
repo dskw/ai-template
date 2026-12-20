@@ -27,7 +27,7 @@ def selftest():
             command(sys.executable, "-B", "-m", "tools.check", *args, expected=expected)
 
         for pattern in ("tools/*.py", "tools/providers/*.py", "tools/vale/styles/Project/*.yml", ".vale.ini",
-                        "docs/CODE_CONVENTIONS.md", "docs/DOCS_CONVENTIONS.md", "docs/REVIEW.md"):
+                        "docs/rulesets/CODE_RULES.md", "docs/rulesets/WRITING_RULES.md", "docs/rulesets/REVIEW_RULES.md"):
             for path in ROOT.glob(pattern):
                 write_bytes(root / path.relative_to(ROOT), path.read_bytes())
         git("init", "-qb", "main")

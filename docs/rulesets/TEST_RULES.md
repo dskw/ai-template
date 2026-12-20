@@ -1,4 +1,4 @@
-# Test conventions
+# Test rules
 
 Each rule has an id. A review problem names the id.
 
@@ -70,7 +70,7 @@ flowchart TD
 ```
 
 ## Project rules
-The test rules of the project are in `docs/PROJECT_RULES.md`.
+The test rules of the project are in `docs/rulesets/PROJECT_RULES.md`.
 
 ## Test runner
 `project-init` writes this table.

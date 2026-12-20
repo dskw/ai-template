@@ -1,6 +1,6 @@
 # Maintain the developer wiki
 
-Use D2400 to D2414 of `docs/DOCS_CONVENTIONS.md` and [worked examples](../../../tools/WIKI_EXAMPLES.md).
+Use D2400 to D2414 of `docs/rulesets/WIKI_RULES.md` and [worked examples](../../../tools/WIKI_EXAMPLES.md).
 
 ## Reader brief
 At initialization or adoption, infer readers and first questions from the design, usage and existing guides.

@@ -5,7 +5,7 @@ tier: standard
 ---
 # plan-create
 
-The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, sections Plan file and Bugs. The rules of the architecture file are in `docs/ARCHITECTURE_CONVENTIONS.md`.
+The format and the rules of a plan file are in `docs/rulesets/PLAN_RULES.md`, section Plan file, and `docs/rulesets/MILESTONE_RULES.md`, section Bugs. The rules of the architecture file are in `docs/rulesets/ARCHITECTURE_RULES.md`.
 
 ## Procedure
 1. Run `python -m tools.progress status` in the main repository. Stop when no milestone is open, or when each open feature and each bug has an active plan.
@@ -16,13 +16,13 @@ The format and the rules of a plan file are in `docs/DOCS_CONVENTIONS.md`, secti
 6. Run `python -m tools.context prepare --role main --goal "<goal of the selected ids>"` to locate sources. Read the milestone file, `docs/design/`, `docs/ARCHITECTURE.md` and the code that the ids touch. Check `python -m tools.routing capabilities --provider NAME --free-slots N` before splitting independent questions with `worker-batch`.
 7. Check related results with `python -m tools.experiment list`. Check each id against the section Research. Run `research-run` first when the cut of the steps depends on the answer.
 8. Write the ids into the field `features` or `bugs` of `plan.md`.
-9. Read `docs/TEST_CONVENTIONS.md`. Write the step rows. Each step names its id, a text and one verification check. Keep each step within 40 words and each sentence within 25 words. The steps of one feature share the test of that feature. Use `light` for mechanical edits with a decisive check. Use `standard` for bounded implementation. Use `deep` for complex, ambiguous or high-risk work. D624 supplies the default when uncertain.
+9. Read `docs/rulesets/TEST_RULES.md`. Write the step rows. Each step names its id, a text and one verification check. Keep each step within 40 words and each sentence within 25 words. The steps of one feature share the test of that feature. Use `light` for mechanical edits with a decisive check. Use `standard` for bounded implementation. Use `deep` for complex, ambiguous or high-risk work. D624 supplies the default when uncertain.
 10. Cut each step as one increment that the user can see. The verification must pass after that step alone. A plan of a tool with several outputs names them in the field `outputs`. Its first step defines their data model under D625 and D626.
 11. Compare each step with the `Trigger` column of the dependency rows of the architecture file. Write the id of each row that the step meets into its `Dependencies` cell, or `none`. The validation of a named row goes into the `Verification` section only. The check of the step stays the test of its feature.
 12. When a step adds one more instance of a type, check it against AR002. When the instance would repeat knowledge of the type in another place, stop and tell the user that a refactor comes first.
 13. Write the checks of the plan into the `Verification` section, one check per list line. List the checks of the steps and the validation of each named dependency that is a check.
 14. For a fix plan, continue at step 16. Run `python -m tools.plan_create reviewed`. Follow Routing in `tools/PROVIDER.md` without `--task`. Start a fresh `reviewer` on the tier `standard` for document review with the path of `plan.md`. Include the test rules, architecture rules and dependencies in the scope. Keep the context index out of the task.
-15. Fix each problem in the draft. When the review posted an `Important` problem, run step 14 again for the answers and the changed lines only, up to three reviews. Follow the section Document review of `docs/DOCS_CONVENTIONS.md`.
+15. Fix each problem in the draft. When the review posted an `Important` problem, run step 14 again for the answers and the changed lines only, up to three reviews. Follow the section Document review of `docs/rulesets/RESEARCH_RULES.md`.
 16. Run `python -m tools.plan_create commit`. Fix each item that it names and run it again. It creates the branch and the worktree of the plan and prints the folder.
 17. Tell the user the folder of the worktree. A session that works in that folder runs the steps of the plan.
 

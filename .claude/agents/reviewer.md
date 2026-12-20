@@ -23,14 +23,14 @@ The caller gives you:
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Follow Conventions in `AGENTS.md` with `--role reviewer` for the step or plan. Use `--goal` and `--trigger full` for other scopes. Follow the procedure of `docs/REVIEW.md` for the scope.
+3. Follow Conventions in `AGENTS.md` with `--role reviewer` for the step or plan. Use `--goal` and `--trigger full` for other scopes. Follow the procedure of `docs/rulesets/REVIEW_RULES.md` for the scope.
 4. Read the step text or the plan in `plan.md` of the plan folder.
 5. Read the diff of the plan itself with `python -m tools.step_close diff plan`, and for a step review the diff of the step with `python -m tools.step_close diff <step>`. Neither holds the content of a sync.
 6. Check the duplication candidates and the fit candidates against the diff of the plan. Read the license of each new dependency, asset and copied code pattern at its source.
 7. Check each candidate against its rule at the source. Read the whole conventions file when the selected ranges leave a question open.
 8. Read the code around the change. Search the repository for existing code that the change can reuse.
 9. Run `python -m tools.test --review <name>` when a test can show a failure. Use an exact name or command under T312. A run without `--worktree` tests the main repository, which holds the start code. For a plan use `python -m tools.test --review --worktree <worktree> <name>`. Check that the printed head commit is the head of the plan branch.
-10. Verify a claim about a temporary file only inside the repository, in the temporary folders of `docs/DOCS_CONVENTIONS.md`.
+10. Verify a claim about a temporary file only inside the repository, in the temporary folders of `docs/rulesets/WRITING_RULES.md`.
 11. In a later round, check each problem of the round before against the new diff and its answer.
 
 ## Runs
@@ -40,7 +40,7 @@ The caller gives you:
 
 ## Output
 1. The first line is the count: `<count> problems`.
-2. Each problem follows as one block in the problem format of `docs/REVIEW.md`, without an id. The lines stand in the order of the cells of the add command. `Topic` has one or two words. `Location`, `Trigger`, `Class` and `Fix` have 1 to 40 words each. Each cell is one line of ASCII characters without `|`. A problem that names a bug that a run can show ends with the line `Evidence:` of that format.
+2. Each problem follows as one block in the problem format of `docs/rulesets/REVIEW_RULES.md`, without an id. The lines stand in the order of the cells of the add command. `Topic` has one or two words. `Location`, `Trigger`, `Class` and `Fix` have 1 to 40 words each. Each cell is one line of ASCII characters without `|`. A problem that names a bug that a run can show ends with the line `Evidence:` of that format.
 3. In a worktree without a plan, save any requested report in `docs/milestones/tmp/` of that worktree. A review of a plan writes the problem blocks also into the file `tmp/problems-<step or plan>-<round>-<scope>.txt` of the plan folder. Name its path in the report. The caller imports the file with `python -m tools.step_close import-problems`, which refuses the whole file when one cell breaks a limit. An audit review writes the count line and the problem blocks into the problems file that its batch names. `python -m tools.audit check` refuses a problems file in another form.
 4. In a later round, add one line per problem of the round before: the problem id, then `confirmed` or `re-raised <trigger>`.
 5. End with the report as your final text.

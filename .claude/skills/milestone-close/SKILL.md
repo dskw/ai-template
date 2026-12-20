@@ -4,14 +4,14 @@ description: Runs the acceptance checks of the open milestone and closes it, or 
 ---
 # milestone-close
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, sections Milestone close and Gates, the project rules in `docs/PROJECT_RULES.md`.
+The rules are in `docs/rulesets/MILESTONE_RULES.md`, section Milestone close, and `docs/rulesets/PLAN_RULES.md`, section Gates, the project rules in `docs/rulesets/PROJECT_RULES.md`.
 
 ## Procedure
 1. Run `python -m tools.progress status`. Stop when a plan is active.
 2. Run `python -m tools.test`, the whole suite. For each failure, run `bug-report`, stop the close and create a fix plan with `plan-create`.
 3. Follow the section Milestone review.
 4. Run `python -m tools.milestone_close check`.
-5. For a manual check, follow Evaluation and Package in `step-manual`. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds, as D308 of `docs/DOCS_CONVENTIONS.md` names it.
+5. For a manual check, follow Evaluation and Package in `step-manual`. Ask the user with the package path that the tool prints, and pass the answer as the check tool prints. Never pass an earlier answer of the user on to a later gate. The tool decides whether an earlier pass still holds, as D308 of `docs/rulesets/MILESTONE_RULES.md` names it.
 6. Run `python -m tools.licenses`. Add the row of each item that it lists to `docs/LICENSES.md` and commit it. Ask the user when the license answers of the bindings forbid the license.
 7. Ask the user to close the package. Run `python -m tools.milestone_close`. The gate runs the configured dependency audit before release, even with no manifest change. See `tools/SECURITY.md` for the audit states. Fix each item that the gate names and run it again. The tool writes the version and the changelog entry from the done features and the fixed bugs.
 8. When the tool lists files with a merge conflict, resolve them and run `git add`.
@@ -27,7 +27,7 @@ Run it in the close, and at any time on user request.
 1. Start the `reviewer` agent with the scope milestone review. Give it the design sections of the milestone, its research files and the problems files of all its plans.
 2. Give it the list of changed files of `git diff --name-only <main branch>...HEAD`, not the diff itself.
 3. Show the user each `Important` problem. Run `bug-report` for it, or add a refactor feature with `python -m tools.progress add-feature`, as the user decides.
-4. Recheck corrected wiki passages under Milestone review in `docs/REVIEW.md` before sign-off. Run `python -m tools.milestone_close reviewed`. The milestone gate needs this record.
+4. Recheck corrected wiki passages under Milestone review in `docs/rulesets/REVIEW_RULES.md` before sign-off. Run `python -m tools.milestone_close reviewed`. The milestone gate needs this record.
 5. When the review added a bug or a feature, stop the close and create a plan with `plan-create`.
 
 ## Next draft

@@ -4,7 +4,7 @@ description: Answers one open question with a research file through the research
 ---
 # research-run
 
-The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research file. The main session orchestrates: it runs the tool, starts the agents and reads their reports.
+The frame of a research file is in `docs/rulesets/RESEARCH_RULES.md`, section Research file. The main session orchestrates: it runs the tool, starts the agents and reads their reports.
 
 ## Procedure
 1. Write the question as one sentence. Name the feature or the decision that needs the answer.
@@ -13,7 +13,7 @@ The frame of a research file is in `docs/DOCS_CONVENTIONS.md`, section Research 
 4. Start the `researcher` agent with the question, the path of the file and the worktree of step 3. Name the design sections and the code paths that the question touches.
 5. Read its report, not its sources.
 6. Start a fresh `reviewer` for document review on the printed tier for a research step, otherwise on the tier `standard`. Omit `--task`. Name the question, file path and worktree of step 3.
-7. When the review posted a problem, start the `researcher` agent with the problems. After an `Important` problem, follow Research step of a plan below or repeat step 6 for research outside a plan. Follow the section Document review of `docs/DOCS_CONVENTIONS.md`: count the rounds, stop a round that does not converge, and run the short check after the last round.
+7. When the review posted a problem, start the `researcher` agent with the problems. After an `Important` problem, follow Research step of a plan below or repeat step 6 for research outside a plan. Follow the section Document review of `docs/rulesets/RESEARCH_RULES.md`: count the rounds, stop a round that does not converge, and run the short check after the last round.
 8. For research outside a plan, run `python -m tools.research commit <id>` only when the short check confirmed each fix of an `Important` problem.
 9. Tell the user the recommendation and the open points. When a fact contradicts a design document, ask the user how the design changes.
 

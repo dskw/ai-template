@@ -25,7 +25,7 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 4. Read the design sections that the plan names for the step, and the code that the step touches. Before any edit for a review problem, follow `.agents/cases/problem-fix.md`. Before the first write, find each place that the change reaches: callers, tests, fixtures, bindings and data files.
 5. Do the `Action` of each dependency row of the step. The step can meet the trigger of a row that it does not name. Then do the action of that row too and name the row in your notes.
 6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Record needs outside the step in `extensions.md` with their original source under D803. Leave them for plan close.
-7. Never write a memory entry, a milestone file, a setup finding or a setup path of `docs/REVIEW.md` in the worktree of a plan. Add a row to `extensions.md` with the prefix `Memory:` or `Setup:` instead.
+7. Never write a memory entry, a milestone file, a setup finding or a setup path of `docs/rulesets/REVIEW_RULES.md` in the worktree of a plan. Add a row to `extensions.md` with the prefix `Memory:` or `Setup:` instead.
 8. Run the verification of the step with `python -m tools.test "<check>" --step <step>`, the check as the step row holds it. Leave the evidence file uncommitted: the step tool commits it.
 9. Run the tests whose files you changed or added in one call: `python -m tools.test <name> [<name> ...]`. Run no other test.
 10. For a fix plan step, follow `.agents/cases/fix-plan-step.md`.
@@ -46,7 +46,7 @@ The best code is the code that the step never writes.
 - Fix a bug at its root cause in the shared code, once, so the fix reaches each caller.
 - Be lazy about the solution, never about the scope. Finish each part that the step needs.
 - Never cut an input check at a trust boundary, error handling against data loss, security, accessibility or a request of the user.
-- The conventions files win over these rules. Tests follow the test conventions. A shortcut goes to `extensions.md`, never into a code comment.
+- The ruleset files win over these rules. Tests follow the test rules. A shortcut goes to `extensions.md`, never into a code comment.
 
 ## Runs
 - The test tool writes the full log into the folder `tmp/logs/` of the plan folder.

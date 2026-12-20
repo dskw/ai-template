@@ -109,7 +109,7 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2911 | Each command is a command line of the stack of the project, for example `cargo test {name}` or `cargo clippy`. |
 | D2912 | `dependency_source` is optional. It names the folder with the source of the installed dependencies. `python -m tools.project source` prints its absolute path in the main repository, also in a worktree. |
 | D2938 | `code_folders` is optional. It lists the folders of source code and tools. A step review starts on `deep` only when its diff changes such a folder. Without the key, the source and test folders of each language and `tools` count. |
-| D2943 | `defer_text_reviews` is optional. An absent or empty list keeps full step reviews. Only the user selects exact paths under Risk in `docs/REVIEW.md` for D1001. |
+| D2943 | `defer_text_reviews` is optional. An absent or empty list keeps full step reviews. Only the user selects exact paths under Risk in `docs/rulesets/REVIEW_RULES.md` for D1001. |
 | D2944 | Each optional `[environment.NAME]` binds one approved tool or component. Use lower case letters, digits and underscores. Start with a letter. Bind the exact `version` and portable argument lists for `probe`, `verify` and optional `install`. Use the command contract in `tools/SETUP.md`. Keep local paths and secret values out of Git. |
 | D2913 | `comments` is optional. It is a check command that refuses each comment without a tool reason. `python -m tools.check` runs it with `format` and `lint`. |
 | D2914 | `test_run_limit` is the time limit of one test run in seconds. The per-test timeout lives in the configuration of the test runner. |
@@ -143,22 +143,22 @@ dependencies = "python scripts/dependency_licenses.py"
 Prepare these writes. Do not write a file before the confirmation.
 1. `docs/design/PROJECT.md` with the answers as given, when the user described the project in the session.
 2. The `Project` section of `AGENTS.md`: one to three sentences on the product and a link to `docs/design/`.
-3. The `Languages` table of `docs/CODE_CONVENTIONS.md`: one row per language, with the naming rules.
-4. The `Test runner` table of `docs/TEST_CONVENTIONS.md`.
+3. The `Languages` table of `docs/rulesets/CODE_RULES.md`: one row per language, with the naming rules.
+4. The `Test runner` table of `docs/rulesets/TEST_RULES.md`.
 5. `tools/project.toml` of the example in this file, with the commands of the chosen tools and `comments` per language with a comment check. Put the product name first in `product_terms`. Add `test_run_limit` and `[start_script]`, and `dependency_source` when the user named a folder. Add `[licenses]` with the answers of questions 13 to 16, and its command `dependencies` when the stack has a manifest. Add `test_binaries` when the test runner builds its own test executables. For planned manual checks, include `[check_package]` under D2929. Add `manual_check_folders` when a manual check looks at files under `docs/`, for example asset sources. Add `[models]` with the answers of question 17, one table per cloud provider whose models the user named. Add `[security]` with one boundary per answer of question 18, the manifests of the stack and its dependency audit command. Set `confirm_step_close` to the answer of question 19.
 6. The per-test timeout in the configuration of the test runner.
 7. Use `0.0.0` unless the user answered that the product is in deployment, then use the version that the user names.
 8. Set `main_branch` to the output of `git branch --show-current`.
 9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
-10. The rows of the Non-ASCII allowlist in `docs/CODE_CONVENTIONS.md` that the stack needs, for example localization files.
+10. The rows of the Non-ASCII allowlist in `docs/rulesets/CODE_RULES.md` that the stack needs, for example localization files.
 11. The environment bindings and MCP choices from `.agents/cases/project-environment.md`.
 12. Include the reader brief of question 12 with the proposed writes. Map tasks to existing articles.
     Follow `../plan-close/WIKI.md` for the inventory and the writes after confirmation.
 13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
 14. Populate the page map and guides from verified sources under D2400 to D2414. Remove unused starter prompts and their links.
     Defer topics without evidence. Keep local wiki checks and exports as entries of `[commands]`.
-15. `docs/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table.
-16. `docs/ARCHITECTURE.md` in the form of `docs/ARCHITECTURE_CONVENTIONS.md`, with an empty Layers table, an empty Dependencies table and no record line.
+15. `docs/rulesets/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table.
+16. `docs/ARCHITECTURE.md` in the form of `docs/rulesets/ARCHITECTURE_RULES.md`, with an empty Layers table, an empty Dependencies table and no record line.
 
 ## Root README
 `python -m tools.project init` creates a missing root `README.md` or replaces the release copy when it matches `readme_sha256` in `tools/setup.lock`.

@@ -1,4 +1,4 @@
-# Review
+# Review rules
 
 The reviewer reads this file before each review. The reviewer edits no file outside the temporary folders of the plan and of the milestones.
 
@@ -7,8 +7,8 @@ The reviewer reads this file before each review. The reviewer edits no file outs
 |---|---|---|
 | Step review | The diff of one step and the diff of the plan since the `Plan created:` commit | The step text in `plan.md` and the dependencies that the step names |
 | Plan review | The diff of the plan since the `Plan created:` commit | `plan.md`, `extensions.md` and the wiki pages that the changes of the plan touch |
-| Security review | The diff of a step or of a plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it | The security rules of `docs/CODE_CONVENTIONS.md` and the trust boundaries of `[security]` in `tools/project.toml` |
-| Document review | A new or changed milestone file, plan file or extensions file | `docs/DOCS_CONVENTIONS.md` and the milestone |
+| Security review | The diff of a step or of a plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it | The security rules of `docs/rulesets/CODE_RULES.md` and the trust boundaries of `[security]` in `tools/project.toml` |
+| Document review | A new or changed milestone file, plan file or extensions file | `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone |
 | Milestone review | The design, research and problems files of the milestone, and the list of its changed files | The design and the conventions |
 | Audit review | The files of one batch of `python -m tools.audit next`, each read whole | The failure patterns, the project patterns, the audit patterns of the batch and the dependency rows |
 
@@ -61,7 +61,7 @@ Exclude it from the count and import file. Skip existing entries and unsolicited
 
 1. Run the `Validation` of each dependency row of `docs/ARCHITECTURE.md` that the step names. Then check the failure patterns and the project patterns.
 2. Compare the diff with the `Trigger` of each other row. Post an `Important` problem when the step meets a trigger that its cell does not name.
-3. Collect candidates. Each candidate maps to a rule id of a conventions file or to a criterion of `plan.md`.
+3. Collect candidates. Each candidate maps to a rule id of a ruleset file or to a criterion of `plan.md`.
 4. Try to disprove each candidate. Find the input, the code path or the condition that produces the failure.
 5. Drop a candidate when the architecture prevents the failure, when no path to the failure exists, or when a rule allows the change. D603 allows a refactor step that adds the first instance of its structure with a new test.
 6. For a reuse candidate, name the existing function. For a size candidate, name the lines to remove.
@@ -81,7 +81,7 @@ Exclude it from the count and import file. Skip existing entries and unsolicited
 1. Read each file of the batch whole. Read a long file in parts until you have read each line.
 2. When the provider has no read hook, run `python -m tools.audit record <file>` after each file that you read whole.
 3. Check each file against the failure patterns, the project patterns, the audit patterns and the `Trigger` of each dependency row of `docs/ARCHITECTURE.md`.
-4. Follow the steps 3 to 7 and 9 of the procedure. A candidate maps to a rule id of a conventions file or to a pattern.
+4. Follow the steps 3 to 7 and 9 of the procedure. A candidate maps to a rule id of a ruleset file or to a pattern.
 5. Post each problem as `Important` or `Nit`. `Location` names the file and the line. The nit cap does not apply.
 
 ## Milestone review
@@ -89,7 +89,7 @@ A milestone review answers these questions. Read the diff of a file only where a
 1. Do the plans together follow the design?
 2. Which problems came back over the plans?
 3. Which fix hides an effect, under the candidate of C013 and T205?
-4. Which rule of a conventions file is missing?
+4. Which rule of a ruleset file is missing?
 5. Does the page map cover delivered behavior? Follow one task across plans and pages with the reader check under Scopes. Read the relevant guides in depth.
    Check for contradictions, missing handoffs or pages, repeated advice and retired mechanisms. Report concrete failures through the milestone review.
 
@@ -103,7 +103,7 @@ A milestone review answers these questions. Read the diff of a file only where a
 | Does the change expose data or secrets? | C004 |
 | Can the change be smaller? | C005 |
 | Does the change write code where no code, reuse of the code base, the standard library or an installed dependency would serve? The first solution in that order wins. | C003, C005 |
-| Do the tests of the step follow the test conventions? | T rules |
+| Do the tests of the step follow the test rules? | T rules |
 | Does a changed skill, agent definition or `AGENTS.md` add text where an adjustment gives the same result? | D rules |
 | Does a name, a comment or a rule text use the word kind where the word type has no other meaning? | C010 |
 | Does a refactor step change behavior, or apply a different change at one of its places? | D602 |
@@ -140,7 +140,7 @@ Fix: return before the division when points is empty
 - A problem that names a bug that a run can show ends with one further line `Evidence:` after the cells. It names the log of the failing run in `tmp/logs/` of the plan folder, or holds the steps to reproduce the bug and the observed result.
 
 ## Out of scope
-Style, formatting and logging are out of scope. The lint owns them. Comments are out of scope when each language of `tools/project.toml` binds a `comments` check. Otherwise check the comment rule of `docs/CODE_CONVENTIONS.md`. Of the naming, only the word choice of C010 is in scope.
+Style, formatting and logging are out of scope. The lint owns them. Comments are out of scope when each language of `tools/project.toml` binds a `comments` check. Otherwise check the comment rule of `docs/rulesets/CODE_RULES.md`. Of the naming, only the word choice of C010 is in scope.
 For C017, drop only an unchanged convention violation. Check the affected lines with `git blame --first-parent ^refs/tags/template-takeover -- PATH`.
 Check each new, changed or restored line. Keep findings on behavior, callers, credentials, security and setup integrity in every review scope.
 
@@ -171,11 +171,19 @@ The step gate counts only the changes of the plan itself: its commits of the ste
 | vendor/mermaid.min.js |
 | .agents/** |
 | AGENTS.md |
-| docs/REVIEW.md |
-| docs/CODE_CONVENTIONS.md |
-| docs/ARCHITECTURE_CONVENTIONS.md |
-| docs/TEST_CONVENTIONS.md |
-| docs/DOCS_CONVENTIONS.md |
+| docs/rulesets/REVIEW_RULES.md |
+| docs/rulesets/CODE_RULES.md |
+| docs/rulesets/ARCHITECTURE_RULES.md |
+| docs/rulesets/TEST_RULES.md |
+| docs/rulesets/WRITING_RULES.md |
+| docs/rulesets/ACCESS_RULES.md |
+| docs/rulesets/PLAN_RULES.md |
+| docs/rulesets/MILESTONE_RULES.md |
+| docs/rulesets/RESEARCH_RULES.md |
+| docs/rulesets/LICENSE_RULES.md |
+| docs/rulesets/MEMORY_RULES.md |
+| docs/rulesets/WIKI_RULES.md |
+| docs/rulesets/SETUP_RULES.md |
 | .vale.ini |
 | .claude/** |
 | .codex/** |
@@ -192,7 +200,7 @@ A change to one of these paths needs an approval record of the user. A path of t
 |---|
 | tools/project.toml |
 | docs/ARCHITECTURE.md |
-| docs/PROJECT_RULES.md |
+| docs/rulesets/PROJECT_RULES.md |
 | DEPLOYMENT.md |
 
 ## Skip paths
@@ -216,4 +224,4 @@ The reviewer skips these generated files.
 | experiments/EXPERIMENTS.md |
 
 ## Project patterns
-The review patterns of the project are in `docs/PROJECT_RULES.md`. The reviewer checks them like the failure patterns.
+The review patterns of the project are in `docs/rulesets/PROJECT_RULES.md`. The reviewer checks them like the failure patterns.

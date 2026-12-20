@@ -13,7 +13,7 @@ Use Claude Code, Codex, Antigravity or Pi with local Strata. Each session uses o
 | `.agents/` | Source of the skills, the agent definitions, the hooks and the MCP servers |
 | `.claude/`, `.codex/`, `.pi/extensions/setup-hooks.ts`, `CLAUDE.md`, `.mcp.json` | Provider files that `python -m tools.provider` generates |
 | `tools/` | Python tools for each state change, check and gate |
-| `docs/*_CONVENTIONS.md`, `docs/REVIEW.md` | Rules for code, tests, documents and reviews |
+| `docs/rulesets/*.md` | Rules for code, tests, documents and reviews |
 | `docs/design/` | Your design documents |
 | `docs/milestones/`, `docs/plans/` | Milestones, plans and their progress |
 | `docs/wiki/` | Developer wiki of your product |
@@ -63,5 +63,5 @@ Run `python -m tools.progress status` to see the next step.
 - [Setup and upgrades](tools/SETUP.md)
 - [Provider configuration and agent delegation](tools/PROVIDER.md)
 - [Setup issues](https://github.com/dskw/ai-template/issues)
-- `docs/DOCS_CONVENTIONS.md`: the full procedure, the file formats and the tool reference
+- `docs/rulesets/`: the full procedure, the file formats and the tool reference
 - `AGENTS.md`: the list of skills

@@ -4,7 +4,7 @@ description: Adds a bug to the open milestone with text, feature, source, accept
 ---
 # bug-report
 
-The rules of a bug row are in `docs/DOCS_CONVENTIONS.md`, section Bugs.
+The rules of a bug row are in `docs/rulesets/MILESTONE_RULES.md`, section Bugs.
 
 ## Procedure
 1. Work in the main repository. Run `python -m tools.progress status`. When no milestone is open, run `milestone-create` for a milestone with bugs only.

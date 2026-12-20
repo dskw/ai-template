@@ -4,7 +4,7 @@ description: Preview and apply merges and order changes in the ideas file. Use w
 ---
 # idea-consolidate
 
-Work in the main repository under Ideas file in `docs/DOCS_CONVENTIONS.md`.
+Work in the main repository under Ideas file in `docs/rulesets/MILESTONE_RULES.md`.
 
 1. Read `docs/IDEAS.md`. Run `python -m tools.ideas consolidate` to see which ids and positions must stay.
 2. Group only duplicates with compatible requirements. Put the id to keep first in each group. Leave uncertain matches separate.

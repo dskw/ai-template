@@ -57,7 +57,7 @@ The updater reads public releases without a GitHub login. The project keeps work
 |---|---|
 | `check` | Compare version numbers |
 | `diff` | Preview file changes, conflicts, each migration and each instruction step |
-| `apply` | Run each migration of `tools/migrations/` in version order with one commit per version. Verify and commit the upgrade with the new lock |
+| `apply` | Run each migration of `tools/migrations/` in version order. Commit once per version. Verify and commit the upgrade with the new lock |
 | `resolve` | Verify each step of the pending `tools/migrations/X.Y.Z.md`, commit the work and clear `pending` in the lock |
 
 For a repeatable preview and installation, pass `--zip PATH` to both commands. Use the approved release ZIP and its adjacent checksum.
@@ -70,7 +70,8 @@ Work on the main branch when no milestone runs. Use `--allow-milestone` on the o
 Keep plan worktrees unchanged until their normal sync. The main checkout must be clean. Unrelated linked worktrees can keep local changes.
 If another checkout shares the target branch, switch that checkout to a different branch before the update.
 
-If the installed updater refuses the lock schema or asks you to close linked worktrees, extract the trusted, verified new release ZIP into an empty folder outside the project.
+The installed updater can refuse the lock schema or ask you to close linked worktrees.
+Then extract the trusted, verified new release ZIP into an empty folder outside the project.
 From that folder, preview the update with the command below. Use absolute paths for the main checkout and the same ZIP.
 Review the preview before you run the second command.
 
@@ -95,7 +96,7 @@ This restores the matching lock and provider files. Resolve any intervening chan
 ## Report a problem
 
 Run [setup-finding](../.agents/skills/setup-finding/SKILL.md) for a shared defect or improvement. Decide by cause before any public lookup.
-Keep policies in `docs/PROJECT_RULES.md` with user approval. Use `project-update` for local tools and bindings. Keep product work in the project.
+Keep policies in `docs/rulesets/PROJECT_RULES.md` with user approval. Use `project-update` for local tools and bindings. Keep product work in the project.
 For a mixed case, report only the generic failure. Remove names, private paths, code, transcripts, logs and credentials.
 
 Use an authenticated GitHub CLI for [template issues](https://github.com/dskw/ai-template/issues).

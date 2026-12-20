@@ -4,7 +4,7 @@ description: Removes ideas from the ideas file. Use it when a milestone plans an
 ---
 # idea-remove
 
-The ideas file and its rules are in `docs/DOCS_CONVENTIONS.md`, section Ideas file.
+The ideas file and its rules are in `docs/rulesets/MILESTONE_RULES.md`, section Ideas file.
 
 ## Procedure
 1. Collect the ids of the ideas to remove.

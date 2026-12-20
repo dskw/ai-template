@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 
 from tools._lib import ROOT, any_match, fail, main, split_row, tree_files
 
-RULE_FILES = ["docs/*_CONVENTIONS.md", "docs/PROJECT_RULES.md", "docs/design/**/*.md"]
+RULE_FILES = ["docs/rulesets/*.md", "docs/design/**/*.md"]
 RULE_ID = r"[A-Z]+-?\d+[a-z]?"
 ID_PARTS = re.compile(r"^([A-Z]+)-?(\d+)([a-z]?)$")
 ID_LIST = rf"{RULE_ID}(?:(?:, and |, | and | to ){RULE_ID})*"
@@ -109,12 +109,34 @@ def errors(texts):
     return found
 
 
+RULESETS = "docs/rulesets/*.md"
+# the project writes this file, so its text follows no table rule
+PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
+
+
+def prose_errors(texts):
+    """Each line of a ruleset file that states a rule outside a table. A heading, a table row, a code block and a
+    range sentence pass."""
+    found = []
+    for name in sorted(texts):
+        if not any_match(name, [RULESETS]) or name == PROJECT_RULES:
+            continue
+        fenced = False
+        for number, line in enumerate(texts[name].split("\n"), 1):
+            if line.startswith("```"):
+                fenced = not fenced
+            elif not fenced and line.strip() and not line.startswith(("#", "|")) and not RANGE_SENTENCE.search(line):
+                found.append(f"{name}:{number}: a ruleset file states each rule in a table row with an id")
+    return found
+
+
 def rule_files():
     return [name for name in tree_files() if any_match(name, RULE_FILES)]
 
 
 def check_errors():
-    return errors({name: (ROOT / name).read_text(encoding="utf-8") for name in rule_files()})
+    texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in rule_files()}
+    return errors(texts)
 
 
 SAMPLE_CONVENTIONS = """# Sample conventions
@@ -163,9 +185,13 @@ def selftest():
         found = errors(texts)
         if len(found) != len(wanted) or not all(any(part in line for line in found) for part in wanted):
             failures.append(f"{title}: {found or 'no error'}")
+    ruleset = "# Sample\n\n## Rules\n| ID | Rule |\n|---|---|\n| X001 | One. |\n\n```\nA sample line.\n```\nRules X010 to X012 are in `docs/design/SAMPLE.md`.\n"
+    prose = prose_errors({"docs/rulesets/SAMPLE_RULES.md": ruleset + "Write no rule here.\n", PROJECT_RULES: "Free text.\n", "docs/design/SAMPLE.md": "Free text.\n"})
+    if prose_errors({"docs/rulesets/SAMPLE_RULES.md": ruleset}) or prose != ["docs/rulesets/SAMPLE_RULES.md:12: a ruleset file states each rule in a table row with an id"]:
+        failures.append(f"a rule sentence outside a table: {prose}")
     if failures:
         fail("rule_ids selftest failed:\n" + "\n".join(failures))
-    print(f"rule_ids selftest passed: {len(SELFTEST_CASES)} cases")
+    print(f"rule_ids selftest passed: {len(SELFTEST_CASES) + 1} cases")
 
 
 def run(args):

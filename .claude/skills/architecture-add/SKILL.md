@@ -4,7 +4,7 @@ description: Adds or changes one layer row, or adds one structural dependency of
 ---
 # architecture-add
 
-The format and the rules of the file are in `docs/ARCHITECTURE_CONVENTIONS.md`, section Architecture file.
+The format and the rules of the file are in `docs/rulesets/ARCHITECTURE_RULES.md`, section Architecture file.
 
 ## Procedure
 1. Work in the main repository. Read `docs/ARCHITECTURE.md`.

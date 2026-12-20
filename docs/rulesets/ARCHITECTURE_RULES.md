@@ -1,4 +1,4 @@
-# Architecture conventions
+# Architecture rules
 
 Each rule has an id. A review problem names the id.
 

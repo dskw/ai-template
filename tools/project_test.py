@@ -56,7 +56,7 @@ sys.setprofile(profile)
 
         for pattern in ("tools/*.py", "tools/providers/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
                         ".vale.ini", ".gitignore", ".gitattributes", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
-                        ".agents/source/agents/*.md", "docs/*_CONVENTIONS.md", "docs/PROJECT_RULES.md", "docs/REVIEW.md",
+                        ".agents/source/agents/*.md", "docs/rulesets/*.md",
                         "docs/ARCHITECTURE.md", "docs/LICENSES.md", "docs/wiki/assets/*", "docs/wiki/index.html", "vendor/mermaid.min.js"):
             for path in ROOT.glob(pattern):
                 if path.is_file():
@@ -72,9 +72,9 @@ sys.setprofile(profile)
         write(viewer, custom)
         summary = "Hilltop Atlas maps trails."
         write(root / "AGENTS.md", f"# Instructions\n\n## Project\n{summary}\n\n## Conventions\nOther rules.\n")
-        code = root / "docs/CODE_CONVENTIONS.md"
+        code = root / "docs/rulesets/CODE_RULES.md"
         write(code, read(code).replace("\n## Project rules", "| Sample | fmt | lint | snake | src | src |\n\n## Project rules"))
-        test = root / "docs/TEST_CONVENTIONS.md"
+        test = root / "docs/rulesets/TEST_RULES.md"
         write(test, read(test) + "| runner | src |\n")
         bindings = root / "tools/project.toml"
         write(bindings, BINDINGS.replace('["Route"]', '["Hilltop Atlas", "Trailhead"]') + TOOLS)

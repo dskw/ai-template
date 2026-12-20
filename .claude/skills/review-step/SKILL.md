@@ -4,10 +4,10 @@ description: Runs the reviewer agent on the step in progress and writes the post
 ---
 # review-step
 
-The problem format is in `docs/REVIEW.md`, the project rules in `docs/PROJECT_RULES.md`. The file format is in `docs/DOCS_CONVENTIONS.md`, section Problems file.
+The problem format is in `docs/rulesets/REVIEW_RULES.md`, the project rules in `docs/rulesets/PROJECT_RULES.md`. The file format is in `docs/rulesets/PLAN_RULES.md`, section Problems file.
 
 ## Risk
-Follow Risk in `docs/REVIEW.md` before the first round. For any doubt or high risk, add `--full` to `step_close review <step>`.
+Follow Risk in `docs/rulesets/REVIEW_RULES.md` before the first round. For any doubt or high risk, add `--full` to `step_close review <step>`.
 When the tool prints `deferred to plan review`, return to step 9 of `step-run` for approvals and the step gate. Record no verdict.
 
 ## Procedure
@@ -33,7 +33,7 @@ For a security review, route a separate `reviewer` with `--task security` on the
 
 ## Record a verdict
 1. Process one report at a time. Use the step id or `plan` as the target.
-2. Check the report against the round, the review revision and the assigned scope. Verify impact under Procedure in `docs/REVIEW.md` before import. Have the reviewer correct any unsupported block and count. For new needs outside the plan, commit the D803 rows in `extensions.md` before import. After that commit, follow Resume a review to restart the same round under D1017.
+2. Check the report against the round, the review revision and the assigned scope. Verify impact under Procedure in `docs/rulesets/REVIEW_RULES.md` before import. Have the reviewer correct any unsupported block and count. For new needs outside the plan, commit the D803 rows in `extensions.md` before import. After that commit, follow Resume a review to restart the same round under D1017.
 3. For a positive count, run `python -m tools.step_close import-problems <target> <round> <file>` on that report. The tool commits the rows and their evidence together. Correct any invalid cell in the file and retry the import.
 4. Run `python -m tools.step_close complete-review <target> <round> <revision> <scope> <count>`, also for `0` problems. Use `review` for the step, plan or research report. Use `security` for the separate security report. Use the printed review revision, which stays the same across problem imports.
 5. In later rounds, record the checks of earlier problems separately. A short check or a check of document fixes uses only `check-problem`.

@@ -1,6 +1,6 @@
-# Code conventions
+# Code rules
 
-Each rule has an id. A review problem names the id. The architecture rules are in `docs/ARCHITECTURE_CONVENTIONS.md`.
+Each rule has an id. A review problem names the id. The architecture rules are in `docs/rulesets/ARCHITECTURE_RULES.md`.
 
 ## Baseline rules
 | ID | Rule |
@@ -88,4 +88,4 @@ flowchart TD
 |---|---|---|---|---|---|
 
 ## Project rules
-The code rules of the project are in `docs/PROJECT_RULES.md`.
+The code rules of the project are in `docs/rulesets/PROJECT_RULES.md`.

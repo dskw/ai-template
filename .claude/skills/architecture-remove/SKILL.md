@@ -4,7 +4,7 @@ description: Removes one layer row or one structural dependency from the archite
 ---
 # architecture-remove
 
-The format and the rules of the file are in `docs/ARCHITECTURE_CONVENTIONS.md`, section Architecture file.
+The format and the rules of the file are in `docs/rulesets/ARCHITECTURE_RULES.md`, section Architecture file.
 
 ## Procedure
 1. Work in the main repository, after the merge of the refactor plan. Stop when the plan in close is no refactor plan.

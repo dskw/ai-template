@@ -26,7 +26,7 @@ from tools._lib import (
 
 GENERATED_MESSAGE = "Generated file. Edit the source and run the generator."
 OUTSIDE_MESSAGE = "Outside the repository. An agent writes only inside the repository, a temporary file into its tmp folders."
-TOOL_MESSAGE = "Write protected. Every write to this file goes through a tool, see docs/DOCS_CONVENTIONS.md."
+TOOL_MESSAGE = "Write protected. Every write to this file goes through a tool, see docs/rulesets/ACCESS_RULES.md."
 # the first write of an agent binds it to the root of that write; a binding older than this many seconds goes away
 BINDING_AGE = 7 * 24 * 3600
 

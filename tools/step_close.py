@@ -698,7 +698,7 @@ def save_problems(plan, problems, problem_id, subject, extra=(), labels=None):
     ]
     if errors:
         write(problems.path, before)
-        fail("the writing rules of docs/DOCS_CONVENTIONS.md:\n" + "\n".join(errors))
+        fail("the writing rules of docs/rulesets/WRITING_RULES.md:\n" + "\n".join(errors))
     try:
         commit(f"{subject}: {plan['id']} {problem_id}", [problems.path, *extra])
     except Fail:
@@ -732,7 +732,7 @@ def problem_row_errors(plan, problems, row):
     if row["Step"] != "plan" and row["Step"] not in [step["Step"] for step in all_steps(plan)]:
         errors.append(f"D900: {row['Step']} is no step of {plan['id']}")
     limit = TEXT_LIMITS["problem-cell"][1]
-    errors += [f"docs/REVIEW.md, Problem format: {name} is max {limit} words" for name in RECORD_CELLS if words(row[name]) > limit]
+    errors += [f"docs/rulesets/REVIEW_RULES.md, Problem format: {name} is max {limit} words" for name in RECORD_CELLS if words(row[name]) > limit]
     return errors
 
 
@@ -775,7 +775,7 @@ def problem_blocks(text):
 
 
 def block_errors(plan, problems, cells, row):
-    """The errors of one problem block against the limits of the problem format of docs/REVIEW.md."""
+    """The errors of one problem block against the limits of the problem format of docs/rulesets/REVIEW_RULES.md."""
     errors = [f"the cell {name} is missing" for name in BLOCK_CELLS if name not in cells]
     errors += [error for name, value in cells.items() if (error := line_error(value, name))]
     if cells.get("Severity") == "Important" and not cells.get("Cause"):

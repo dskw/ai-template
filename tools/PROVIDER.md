@@ -1,6 +1,6 @@
 # Provider source and generation
 The source of the agent setup, its generation into the provider files and the bootstrap of a machine.
-The rule D2503 of `docs/DOCS_CONVENTIONS.md` names the tiers.
+The rule D2503 of `docs/rulesets/SETUP_RULES.md` names the tiers.
 
 ## Source schema
 | File | Fields |

@@ -14,59 +14,28 @@ from tools._lib import (
 from tools.approve import step_base
 
 ROLES = tuple(role for role in memory_index.READERS if role != "all")
-DOCS = "docs/DOCS_CONVENTIONS.md"
-TESTS = "docs/TEST_CONVENTIONS.md"
-REVIEW = "docs/REVIEW.md"
-CONVENTIONS = (
-    "docs/PROJECT_RULES.md", "docs/ARCHITECTURE_CONVENTIONS.md", "docs/CODE_CONVENTIONS.md", TESTS, REVIEW, DOCS,
-)
+RULES = "docs/rulesets/"
+# each ruleset file with the triggers that load it; None loads it for each task
+RULESETS = {
+    "PROJECT_RULES.md": None, "ARCHITECTURE_RULES.md": None, "CODE_RULES.md": None, "WRITING_RULES.md": None, "ACCESS_RULES.md": None,
+    "TEST_RULES.md": {"code", "test", "plan", "step", "bug", "review"},
+    "REVIEW_RULES.md": {"review"},
+    "PLAN_RULES.md": {"plan", "step", "review"},
+    "MILESTONE_RULES.md": {"milestone", "bug", "ideas", "manual"},
+    "RESEARCH_RULES.md": {"research", "experiment", "document"},
+    "LICENSE_RULES.md": {"license", "plan"},
+    "MEMORY_RULES.md": {"memory"},
+    "WIKI_RULES.md": {"wiki"},
+    "SETUP_RULES.md": {"setup", "delegation"},
+}
+CONVENTIONS = tuple(RULES + name for name in RULESETS)
 DOCUMENT_SCOPES = {
     "docs/wiki/": "wiki", "docs/research/": "research", "docs/milestones/": "milestone",
     "docs/plans/": "plan", "docs/memories/": "memory", "experiments/": "experiment",
 }
+# each task reads these rows, also from a ruleset that no trigger loads
 REQUIRED_ROWS = {"D1009", "D1010", "D1018", "D1113", "D1704", "D2006", "D2307"}
-CONDITIONAL = {
-    TESTS: {
-        "Feature tests": {"code", "test", "plan", "step"},
-        "Fakes": {"code", "test", "plan", "step"},
-        "Regression tests": {"code", "test", "plan", "step", "bug", "review"},
-        "Test runs": {"code", "test", "plan", "step", "review"},
-        "Test selection": {"code", "test", "plan", "step"},
-    },
-    REVIEW: {
-        title: {"review"} for title in (
-            "Scopes", "Procedure", "Audit review", "Milestone review", "Candidates", "Problem format",
-            "Out of scope", "Failure patterns", "Nit cap", "Skip paths",
-        )
-    },
-    DOCS: {
-        "Lint exclusions": {"document"},
-        "Project structure": {"document"},
-        "File formats": {"document"},
-        "Lifecycle": {"plan", "milestone", "step"},
-        "Milestone file": {"plan", "milestone", "manual"},
-        "Bugs": {"bug", "milestone", "plan"},
-        "PROGRESS.md": {"milestone"},
-        "Plan file": {"step", "plan", "review"},
-        "Plan progress file": {"step", "plan"},
-        "Extensions file": {"step", "plan"},
-        "Problems file": {"step", "plan", "review"},
-        "Step execution": {"step", "plan", "review"},
-        "Plan close": {"plan", "wiki"},
-        "Tuning": {"plan"},
-        "Milestone close": {"milestone"},
-        "Versions and deployment": {"milestone", "code", "step", "plan"},
-        "Ideas file": {"ideas", "milestone"},
-        "Research file": {"research", "plan"},
-        "Experiments": {"experiment", "research", "plan"},
-        "Document review": {"document", "review", "research"},
-        "Local memory": {"memory"},
-        "Developer wiki": {"wiki", "plan"},
-        "Skills, agent definitions and AGENTS.md": {"setup"},
-        "Tools": {"setup"},
-    },
-}
-TRIGGERS = set().union(*(values for sections in CONDITIONAL.values() for values in sections.values()))
+TRIGGERS = set().union(*(values for values in RULESETS.values() if values))
 
 
 def source_text(name):
@@ -154,7 +123,7 @@ def changes(base, plan_scope):
     for start, end, selected in plan_ranges(base) if plan_scope else [(base, None, None)]:
         if selected != []:
             paths |= names("diff", "--name-only", "-z", "--no-renames", start, *([end] if end else []), "--", *(selected or []))
-    for name in ("tools/project.toml", "docs/REVIEW.md", "DEPLOYMENT.md"):
+    for name in ("tools/project.toml", "docs/rulesets/REVIEW_RULES.md", "DEPLOYMENT.md"):
         workers.local(name)
     project = load_project() if PROJECT_FILE.exists() else {}
     code = tuple(folder.rstrip("/") + "/" for folder in step_close.code_folders(project))
@@ -221,7 +190,9 @@ def triggers(options, task, changed):
             selected.add("step")
         elif path == "docs/IDEAS.md":
             selected.add("ideas")
-        elif path in ("docs/PROJECT_RULES.md", "docs/LICENSES.md", architecture.NAME):
+        elif path == "docs/LICENSES.md":
+            selected.add("license")
+        elif path in ("docs/rulesets/PROJECT_RULES.md", architecture.NAME):
             selected.add("document")
         else:
             selected.add(next((scope for folder, scope in DOCUMENT_SCOPES.items() if path.startswith(folder)), "full"))
@@ -230,37 +201,6 @@ def triggers(options, task, changed):
     if options.role == "reviewer":
         selected.add("review")
     return selected
-
-
-def rule_spans(name, source, selected, rows, requested):
-    if name not in CONDITIONAL or "full" in selected:
-        return [(0, len(source))]
-    spans = []
-    start = 0
-    title = ""
-    fenced = False
-    named = [i for key, i in rows if key in requested]
-    required = [i for key, i in rows if key in REQUIRED_ROWS]
-    for end, line in enumerate([*source, "## "]):
-        if line.startswith("```"):
-            fenced = not fenced
-        if fenced or not line.startswith("## "):
-            continue
-        when = CONDITIONAL[name].get(title)
-        if not when or when & selected or any(start < i <= end for i in named):
-            spans.append((start, end))
-        else:
-            spans.extend((i - 1, i) for i in required if start < i <= end)
-        title = line[3:].strip()
-        start = end
-    if fenced:
-        return [(0, len(source))]
-    merged = []
-    for start, end in spans:
-        if merged and merged[-1][1] == start:
-            start = merged.pop()[0]
-        merged.append((start, end))
-    return merged
 
 
 def rule_selection(options, task, changed):
@@ -277,10 +217,16 @@ def rule_selection(options, task, changed):
     refs = []
     size = 0
     for name, text in sources.items():
+        when = RULESETS[name.removeprefix(RULES)]
+        if when is None or when & selected or "full" in selected or any(key in requested for key, _ in rows[name]):
+            refs.append(name)
+            size += len(text.encode("utf-8"))
+            continue
         source = text.splitlines(keepends=True)
-        for start, end in rule_spans(name, source, selected, rows[name], requested):
-            refs.append(name if (start, end) == (0, len(source)) else f"{name}:{start + 1}-{end}")
-            size += len("".join(source[start:end]).encode("utf-8"))
+        for key, i in rows[name]:
+            if key in REQUIRED_ROWS:
+                refs.append(f"{name}:{i}")
+                size += len(source[i - 1].encode("utf-8"))
     return {"rules": refs, "triggers": sorted(selected),
             "rule_bytes": {"selected": size, "full": sum(len(text.encode("utf-8")) for text in sources.values())}}
 

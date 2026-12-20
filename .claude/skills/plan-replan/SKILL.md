@@ -4,7 +4,7 @@ description: Changes a running plan or the acceptance of the open milestone with
 ---
 # plan-replan
 
-The rules are in `docs/DOCS_CONVENTIONS.md`, sections Plan close and Approval records and write protection.
+The rules are in `docs/rulesets/PLAN_RULES.md`, section Plan close, and `docs/rulesets/ACCESS_RULES.md`, section Approval records and write protection.
 
 ## Procedure
 Use it when a step cannot pass, a step is missing or a check is wrong. A block is only for an open `Important` problem.
