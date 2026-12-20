@@ -240,9 +240,28 @@ def review_open():
         problems = Problems(plan)
         targets = dict.fromkeys(record["ids"][0] if record["type"] == "step reviewed" else "plan"
                                 for record in problems.records if record["type"] in ("step reviewed", "plan reviewed"))
-        return next((target for target in targets if reviews.current(plan, problems, target).missing()), None)
     except Fail:
         return None
+    for target in targets:
+        # a target without a round since its last boundary, such as the plan after a fix step, hides no later target
+        try:
+            if reviews.rounds(problems, target) and reviews.current(plan, problems, target).missing():
+                return target
+        except Fail:
+            continue
+    return None
+
+
+def _restart_case():
+    """A restarted round never drops below the tier of the round that it replaces."""
+    from types import SimpleNamespace
+
+    from tools import review as reviews
+
+    problems = SimpleNamespace(records=[{"type": "step reviewed", "ids": ["S01", "0", "review", "tier=standard"]},
+                                        {"type": "plan reviewed", "ids": ["0", "review"]}])
+    return (reviews.restart_tier(problems, "S01", "light") == "standard" and reviews.restart_tier(problems, "S01", "deep") == "deep"
+            and reviews.restart_tier(problems, "S02", "light") == "light" and reviews.restart_tier(problems, "plan", "light") == "light")
 
 
 def promotion(derived, tier, reason):
@@ -325,6 +344,7 @@ def review_cases():
         "first round tier": (first.tier, first.scopes, reviews.routed_tier(first)) == ("deep", ["review"], "deep"),
         "routine later round": (later.tier, later.scopes, reviews.routed_tier(later)) == ("standard", ["review", "security"], "standard"),
         "old record": (old.tier, reviews.routed_tier(old), reviews.routed_tier(older)) == (None, "deep", "standard"),
+        "restart keeps the tier": _restart_case(),
         "promotion": higher == ("deep", {"promoted_from": "standard", "reason": "The diff touches the lock order"}),
         "no promotion": promotion("light", None, None) == ("light", {}),
         "promotion pair": rejected("standard", "deep", None) and rejected("standard", None, "The diff touches the lock order"),

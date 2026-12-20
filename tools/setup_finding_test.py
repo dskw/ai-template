@@ -1,6 +1,7 @@
 import io
 import json
 import subprocess
+import tomllib
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -125,13 +126,18 @@ def selftest(run):
         invoke("draft", "hooks")
         check(path.is_file() and not calls, "The draft must work offline.")
         scaffold = path.read_text(encoding="utf-8")
-        check("[reported_by]" in scaffold and all(f"{key} = " in scaffold for key in ("provider", "model", "effort")),
+        check("reported_by = {" in scaffold and tomllib.loads(scaffold + 'installed_revision = "x"\n')["installed_revision"] == "x" and all(f"{key} = " in scaffold for key in ("provider", "model", "effort")),
               "The draft lacks the reporter table.")
+        path.unlink()
+        with patch.dict("os.environ", {"SETUP_PROVIDER": "claude", "CLAUDE_EFFORT": "High"}):
+            invoke("draft", "hooks")
+        check('provider = "claude"' in path.read_text(encoding="utf-8") and 'effort = "high"' in path.read_text(encoding="utf-8"),
+              "The draft ignores the session variables.")
         path.unlink()
         with patch.dict("os.environ", {"SETUP_PROVIDER": "pi", "CLAUDE_EFFORT": "High"}):
             invoke("draft", "hooks")
-        check('provider = "pi"' in path.read_text(encoding="utf-8") and 'effort = "high"' in path.read_text(encoding="utf-8"),
-              "The draft ignores the session variables.")
+        check('provider = "pi"' in path.read_text(encoding="utf-8") and 'effort = ""' in path.read_text(encoding="utf-8"),
+              "Another provider must not take the effort of Claude Code.")
         refused("already exists", "draft", "hooks")
         refused("draft id", "report", "../other")
         refused("positive", *report, "--comment", "0")

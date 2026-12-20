@@ -4,7 +4,7 @@ from pathlib import Path
 import psutil
 
 from tools import rule_ids
-from tools._lib import ROOT, fail, git, git_dir, glob_match, read, run as shell, write
+from tools._lib import ACTOR, ROOT, fail, git, git_dir, glob_match, read, run as shell, write
 
 
 PROJECT_RULES = "docs/rulesets/PROJECT_RULES.md"
@@ -76,7 +76,6 @@ SECTION = re.compile(
 )
 
 
-ACTOR = r"[a-z]+, [a-zA-Z0-9._:/@+-]{1,128}, effort [a-z]{1,16}"
 APPLIED = re.compile(rf"Applied by: (?:{ACTOR}|human)")
 REVIEWED = re.compile(rf"Reviewed by: (?:{ACTOR}|human)")
 FORMAT = "Applied by: <provider>, <model>, effort <effort> or Applied by: human"
@@ -101,8 +100,8 @@ def record(args, size_report):
     message = SECTION.sub("", read(path)).strip("\n")
     if not re.match(r"#\d+\b", message) and not any(line.strip() and not line.startswith("#") for line in message.splitlines()):
         return
-    # a merge message of Git (MERGE_MSG) carries no author, so only a message of a commit needs the provenance
-    error = provenance(message) if path.name == "COMMIT_EDITMSG" else ""
+    # a merge joins commits that carry their own provenance, also when a conflict ends it with a commit
+    error = provenance(message) if path.name == "COMMIT_EDITMSG" and not (folder / "MERGE_HEAD").exists() else ""
     if error:
         fail(error)
     base = "HEAD^" if amending() else "HEAD"

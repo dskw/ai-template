@@ -207,6 +207,23 @@ def current(plan, problems, target, history=None):
     return Round(target, number, revision, fields[1:], verdicts, pending, tier)
 
 
+def recorded_tier(problems, target):
+    """The tier of the last review start record of a target, or None."""
+    for record in reversed(problems.records):
+        ids = record["ids"]
+        if (record["type"] == "plan reviewed" and target == "plan") or (record["type"] in ("step reviewed", "review restarted") and ids[:1] == [target]):
+            tier = ids[-1].removeprefix("tier=") if ids and ids[-1].startswith("tier=") else None
+            return tier if tier in MODEL_TIERS else None
+    return None
+
+
+def restart_tier(problems, target, tier):
+    """The tier of a restarted round: never below the tier of the round that it replaces. The restart measures only the
+    change that made the round stale."""
+    stale = recorded_tier(problems, target)
+    return max(tier, stale, key=MODEL_TIERS.index) if stale else tier
+
+
 def routed_tier(active):
     """The tier of a review round for the routing: the tier of its start record. A record without it gives deep in round 1
     and standard in a later round."""

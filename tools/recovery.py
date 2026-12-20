@@ -3,6 +3,7 @@ import re
 from tools import plan_close, project, review, step_close, test
 from tools._lib import (
     max_rounds,
+    Problems,
     RESEARCH_CHECK,
     ROOT,
     Fail,
@@ -58,6 +59,8 @@ def review_inputs(plan, step_id, count, base, history, missing):
     since = base if count == 1 else commits[1]
     names = git("diff", "--name-only", since, commits[0]).splitlines()
     tier = "deep" if not step_id and count == 1 else step_close.review_tier(names, step_close.code_folders(), count == 1)
+    # the routing takes the tier of the record, so the hint prints that one when the record holds it
+    tier = review.recorded_tier(Problems(plan), step_id or "plan") or tier
     path = f"{plan['rel']}/evidence" + (f"/{step_id}-test.txt" if step_id else "")
     scope = f"check security scope: python -m tools.security scope {base}" if "security" in missing else None
     print("\n".join(step_close.review_lines(tier, base, path, project.source_path(), scope) + asked_review(step_id or "plan", tier, scope="security review: yes" if "security" in missing else None)))

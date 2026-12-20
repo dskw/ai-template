@@ -404,6 +404,11 @@ def milestone_branch(milestone):
     return f"milestone/{milestone['id']}-{milestone['name']}"
 
 
+# the model of a provenance line: no link and no mention can form in a public text
+ACTOR_MODEL = r"(?!.*//)[a-zA-Z0-9](?:[a-zA-Z0-9._:/+-]|(?<=[a-zA-Z0-9])@){0,127}"
+ACTOR = rf"(?:claude|codex|antigravity|pi), {ACTOR_MODEL}, effort [a-z]{{1,16}}"
+
+
 PARKED_SUBJECT = "Milestone parked: "
 
 

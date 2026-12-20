@@ -22,10 +22,10 @@ FIELDS = {
     "verification": "Verification",
 }
 REVISION = re.compile(r"[0-9a-f]{40}")
-MODEL = re.compile(r"[a-zA-Z0-9._:/@+-]{1,128}")
+MODEL = re.compile(_lib.ACTOR_MODEL)
 EFFORT = re.compile(r"[a-z]{1,16}")
 EFFORT_VARIABLES = ("CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
-REPORTED = re.compile(r"(?P<provider>[a-z]+), (?P<model>[a-zA-Z0-9._:/@+-]{1,128}), effort (?P<effort>[a-z]{1,16})")
+REPORTED = re.compile(_lib.ACTOR)
 PRIVATE = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Z0-9_-]{12,}\b|\bAKIA[A-Z0-9]{16}\b"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -89,9 +89,11 @@ def scaffold(path):
     if release:
         lines.append(f'installed_version = "{release}"')
     provider = os.environ.get("SETUP_PROVIDER", "")
-    effort = next((value for value in map(os.environ.get, EFFORT_VARIABLES) if value and EFFORT.fullmatch(value.lower())), "")
-    lines.extend(["", "[reported_by]", f'provider = "{provider if provider in PROVIDERS else ""}"', 'model = ""',
-                  f'effort = "{effort.lower()}"'])
+    # the effort variables belong to Claude Code, so another provider leaves the effort to the agent
+    names = EFFORT_VARIABLES if provider == "claude" else ()
+    effort = next((value for value in map(os.environ.get, names) if value and EFFORT.fullmatch(value.lower())), "")
+    # an inline table, so a key that the agent appends stays at the top level
+    lines.append(f'reported_by = {{ provider = "{provider if provider in PROVIDERS else ""}", model = "", effort = "{effort.lower()}" }}')
     try:
         write(path, "\n".join(lines) + "\n")
     except OSError:
@@ -140,17 +142,21 @@ def load_draft(data):
     for field in FIELDS:
         draft[field] = public_text(draft.get(field), field, 4000)
     if _lib.PROJECT_FILE.exists():
-        content = "\n".join(draft[key] for key in ("title", *FIELDS))
+        named = draft["reported_by"].get("model") if isinstance(draft.get("reported_by"), dict) else ""
+        content = "\n".join([*(draft[key] for key in ("title", *FIELDS)), named if isinstance(named, str) else ""])
         terms = _lib.load_project().get("product_terms")
         if not isinstance(terms, list) or not terms or not all(isinstance(term, str) and term.strip() for term in terms):
             fail("Check product_terms in tools/project.toml before reporting.")
         for term in terms:
             if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", content, re.I):
                 fail("Remove project terms from the title and public text.")
+    model = draft["reported_by"].get("model") if isinstance(draft.get("reported_by"), dict) else None
+    if isinstance(model, str) and model.strip():
+        public_text(model, "reported_by.model", 128)
     draft["reported_by"] = reported_by(draft.get("reported_by"))
     if draft["reported_by"] is None:
         fail("Fill [reported_by] with provider from " + ", ".join(PROVIDERS)
-             + ", a model of 1 to 128 characters from a-z, A-Z, 0-9 and . _ : / @ + - and an effort of 1 to 16 lowercase letters (unknown is allowed).")
+             + ", a model of 1 to 128 characters from a-z, A-Z, 0-9 and . _ : / @ + - that starts with a letter or a digit and an effort of 1 to 16 lowercase letters (unknown is allowed).")
     if draft.get("category") not in CATEGORIES:
         fail(f"Choose one category from {', '.join(CATEGORIES)}.")
     providers = draft.get("providers")

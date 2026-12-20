@@ -305,7 +305,8 @@ def run_usage(lines, provider="claude", thread=None):
                 elif message.get("type") == "task_complete":
                     # a run holds one task per turn, and its time is their sum
                     spent = count(message.get("duration_ms"))
-                    duration = spent if duration is None or spent is None else duration + spent
+                    if spent is not None:
+                        duration = spent if duration is None else duration + spent
             # the turn context of the rollout file names the model and the effort of the turn
             if entry.get("type") != "turn_context" and (entry.get("type") != "response_item" or message.get("role") != "assistant"):
                 continue
@@ -406,7 +407,12 @@ def inferred_tier(provider, agent, model, project=None):
         table = profile_in_use(load_project() if project is None else project, provider)[1]
     except Exception:
         return None
-    tiers = [tier for tier, value in bound_tiers(table, agent).items() if model_and_effort(value)[0] == model]
+    def names(bound):
+        # a Claude binding can hold the alias of a model family, and the transcript holds the full id
+        alias = provider == "claude" and bound in ("haiku", "sonnet", "opus")
+        return bound == model or bool(alias and re.fullmatch(rf"claude-(?:[0-9]+[.-])*{bound}(?:[.-][0-9]+)*", model))
+
+    tiers = [tier for tier, value in bound_tiers(table, agent).items() if names(model_and_effort(value)[0])]
     return tiers[0] if len(tiers) == 1 else None
 
 
@@ -817,6 +823,9 @@ def selftest():
         if run_usage([], "pi").get("usage_gap") != "no transcript" or run_usage([{"message": {"role": "assistant"}}], "pi").get("usage_gap") != "no usage record":
             errors.append("a run without tokens names the gap")
         binding = {"models": {"codex": {"light": "small", "standard": "base", "deep": "base"}}}
+        family = {"models": {"claude": {"light": "haiku", "standard": "sonnet", "deep": "opus"}}}
+        if inferred_tier("claude", "reviewer", "claude-sonnet-5-5", family) != "standard" or run_usage([done, {"type": "event_msg", "payload": {"type": "task_complete"}}, done], "codex")["duration_ms"] != 1200:
+            errors.append("a Claude alias names its tier, and a Codex task without a time keeps the time of the others")
         if inferred_tier("codex", "reviewer", "small", binding) != "light" or inferred_tier("codex", "reviewer", "base", binding) or inferred_tier("codex", "reviewer", None, binding):
             errors.append("a run without a request takes its tier from the one tier that binds the observed model")
         if not temporary_only({"tools": ["read", "grep"], "edit_allow": []}) or temporary_only({"tools": ["read", "write"], "edit_allow": []}):

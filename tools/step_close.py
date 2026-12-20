@@ -214,6 +214,8 @@ def review(step_id, full=False):
     if not restart and count and documents_only(plan_changes(last_commit(subject) or base), code_folders()):
         fail(DOCUMENT_FIXES)
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
+    if restart:
+        tier = reviews.restart_tier(problems, step_id, tier)
     if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
         fail(error)
     scope = security.scope(base) if count == 0 or restart else None

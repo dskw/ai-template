@@ -445,6 +445,9 @@ def reviewed():
     scope = security.scope(base) if not count or restart else None
     inputs = review_inputs(plan, count, base, last, changed_since, scope, source_path())
     tier = inputs[0].removeprefix("tier: ")
+    if restart:
+        tier = review.restart_tier(problems, "plan", tier)
+        inputs[0] = f"tier: {tier}"
     review.begin(plan, problems, "plan", count + 1, scope, restart, tier=tier)
     print(f"plan review round {count + 1}")
     print("\n".join([*inputs, *asked_review("plan", tier, scope=scope), *review.deferred_lines(problems)]))
