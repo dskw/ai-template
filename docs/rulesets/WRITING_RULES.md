@@ -1,10 +1,6 @@
 # Writing and structure rules
 
-Each rule has an id. A review problem names the id.
-
 ## Writing rules
-The writing rules follow ASD-STE100, Simplified Technical English.
-
 | ID | Rule |
 |---|---|
 | D001 | A sentence has max 25 words. |
@@ -17,12 +13,10 @@ The writing rules follow ASD-STE100, Simplified Technical English.
 | D008 | A document shows a procedure with a Mermaid diagram. A diagram shows one procedure with its decision points. |
 | D009 | A ruleset file states rules only. Each rule has an id. An id is unique in the rule tables of the ruleset files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
-
-`python -m tools.docs_lint` runs Vale with the style in `tools/vale/styles/Project/` and checks the Mermaid blocks. Passive voice is a warning. `python -m tools.docs_lint text` checks a record text against its word limit before a tool writes it. The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file.
+| D011 | The writing rules follow ASD-STE100, Simplified Technical English. |
+| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. |
 
 ## Lint exclusions
-The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It excludes these paths.
-
 | Path |
 |---|
 | docs/design/** |
@@ -93,8 +87,10 @@ The docs lint covers `docs/**`, `AGENTS.md`, `.agents/**` and `CHANGELOG.md`. It
 /DEPLOYMENT.md                                 (deployed version and compatible paths, written by the user)
 ```
 
-`tools/` holds the setup tools of the template and the project bindings only. A plan never adds a tool there.
-The tools of the project live in the folder of `project_tools`, which counts as code of the project.
+| ID | Rule |
+|---|---|
+| D020 | `tools/` holds the setup tools of the template and the project bindings only. A plan never adds a tool there. |
+| D021 | The tools of the project live in the folder of `project_tools`, which counts as code of the project. |
 
 ## File formats
 | ID | Rule |

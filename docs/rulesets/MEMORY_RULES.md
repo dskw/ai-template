@@ -12,7 +12,9 @@ valid-until: milestone M004
 # Use pnpm, not npm
 npm install rewrites the lockfile and breaks CI.
 ```
-Index line: `- [feedback] [implementor reviewer] MEM-use-pnpm: Use pnpm, not npm (valid until milestone M004)`
+```
+- [feedback] [implementor reviewer] MEM-use-pnpm: Use pnpm, not npm (valid until milestone M004)
+```
 
 | ID | Rule |
 |---|---|

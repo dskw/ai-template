@@ -21,10 +21,9 @@
 | D1515 | An agent reads a dependency only in the folder that `python -m tools.project source` prints, never in a folder of the user account. It never asks for a permission to read outside the repository. |
 | D1516 | The pre-write hook and `agent_guard` judge the work of an agent against the root of its path. |
 | D1517 | A plan never changes a setup path. The step gate and the commit hook refuse such a change on a plan branch, also with an approval. A need for a setup change goes to `extensions.md` with the prefix `Setup:`. |
+| D1518 | Never make a commit of the table `Commits` by hand. |
 
 ## Commits
-The tools make these commits. The agent never makes them by hand.
-
 | Commit message | Tool |
 |---|---|
 | `Project initialized`, `Project updated` | `project init`, `project update` |
