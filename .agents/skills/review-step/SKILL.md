@@ -23,14 +23,14 @@ When the tool prints `deferred to plan review`, return to step 9 of `step-run`. 
 9. Follow Record a verdict below for each report before any fixes, with the same review revision for both scopes.
 10. In a later round, write the result for each problem of the round before. Use `python -m tools.step_close check-problem <problem> [<problem> ...] confirmed` for all confirmed problems and one command per problem for `"re-raised <trigger>"`.
 11. When the reviewer posts the trigger of a re-raised problem again as a new row, write `carried <id of the new row>` instead of `re-raised`.
-12. When the last round posted an `Important` problem, run `python -m tools.step_close short-check <step>` after its fix. For `tier: none`, check the fixes yourself as in step 1. Otherwise follow Review agents for the fixed problems only and write the results as in step 10.
+12. When the last round posted an `Important` problem, run `python -m tools.step_close short-check <step>` after its fix and request the reviewer with the command that it prints. For `tier: none`, check the fixes yourself as in step 1. Otherwise follow Review agents for the fixed problems only and write the results as in step 10.
 13. Leave the answer of a `Pre-existing` problem empty, as D906 assigns it to the main session. Report the count of problems to the caller.
 
 ## Review agents
-For each step review, plan review or short check, follow the routing rules D2527 to D2536 in `docs/rulesets/SETUP_RULES.md` with the printed tier as the minimum.
-Use `--task review` for deep or high-risk reviews only.
+For each step review, plan review or short check, follow the routing rules D2527 to D2536 and D2550 in `docs/rulesets/SETUP_RULES.md`.
+Request the reviewer with the printed `python -m tools.routing review <step|plan>` command. Add `--short-check` for a short check. Never re-enter the tier or pass `--task review`.
 Start each `reviewer` in a fresh context under D2500.
-For a security review, route a separate `reviewer` with `--task security` on the tier `deep`. Give it the start commit and security scope output.
+For a security review, run the printed command with `--scope security` for a separate `reviewer` on the tier `deep`. Give it the start commit and security scope output.
 
 ## Record a verdict
 1. Process one report at a time. Use the step id or `plan` as the target.

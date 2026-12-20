@@ -42,7 +42,7 @@
 |---|---|
 | D2527 | Identify the current provider from the session as `claude`, `codex`, `antigravity` or `pi`. Never infer it from installed programs. |
 | D2528 | Run `python -m tools.routing capabilities --provider NAME --free-slots N` and check the listed roles, models, hooks and tool permissions in the active client. A file or CLI cannot prove client support. Use `--no-native` when the client lacks native agents. |
-| D2529 | Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum and keep it for routine work. Select a higher minimum with the task options of the table below. |
+| D2529 | Preview a decision with `python -m tools.routing show --provider NAME --agent ROLE --tier TIER`. Treat a printed tier as the minimum and keep it for routine work. Select a higher minimum with the task options of the table below. For a review round, run `python -m tools.routing review <step|plan>` instead. |
 | D2530 | Before each full agent launch, run `routing request` in the assigned worktree with the options of `show`, and resolve each `blocked` condition first. The stop hook uses that worktree for the matching provider, role and invocation. The batch tool handles excerpt requests. |
 | D2531 | Put the returned `marker` alone on a line of the task. Without a transcript, ask the full agent to repeat it on its own final line. Keep it out of repository records. |
 | D2532 | Apply the route through the current provider only. Never send a task to a different provider and never delegate between local and cloud models. When a binding cannot run, report it and keep the current session. |
@@ -53,8 +53,9 @@
 | A deterministic check suffices | Run the tool directly. |
 | Independent evidence questions | Use `worker-batch` on light. For a lookup use `--task lookup`. |
 | Bounded implementation | Use `--task implementation` for a standard minimum. |
-| Structural decision or a high-risk review | Use `--task architecture` or `--task review` for a deep minimum. |
-| Required security review | Use `--task security` with a separate full reviewer. |
+| Structural decision | Use `--task architecture` for a deep minimum. |
+| Step review, plan review or short check | Run `python -m tools.routing review <step|plan>`, with `--short-check` for the short check. It takes the tier of the round record. Never pass `--tier` or `--task review`. |
+| Required security review | Run `python -m tools.routing review <step|plan> --scope security` with a separate full reviewer. It selects deep. |
 | Failed verification, conflicting evidence or scope growth | Investigate the cause. Repeat `--escalate` with each applicable value from `failed-verification`, `conflicting-evidence` and `expanded-scope`. |
 | Missing prerequisite | Use `--escalate missing-evidence`. Obtain the input before a new request. |
 | Unresolved result at the highest tier | Narrow the question or ask the user. Keep all mandatory gates. |
@@ -64,6 +65,7 @@
 | D2534 | Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default. Keep both out of shared configuration. Execution profiles control dispatch, model profiles control model bindings. |
 | D2535 | Stay within the smaller of the free slots and the worker limit across concurrent batches. The limits are four workers for Claude Code, three for Codex or Antigravity and one for Pi. Reduce concurrency for rate limits, shared builds or a busy host. Workers never start workers. |
 | D2536 | Select the model per client as the table below states. Never equate the Antigravity classes `inherit`, `flash` and `pro` with a current model. Use the native planner of Antigravity and never repeat its planning in another agent. |
+| D2550 | Promote a review above its derived tier only with `--promote TIER --reason "TEXT"` of `routing review`. The reason has 3 to 30 words. Add the recorded `promoted_from` and `reason` to the run log row. |
 
 | Client | Model selection |
 |---|---|
