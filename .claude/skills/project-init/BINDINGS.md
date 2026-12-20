@@ -126,6 +126,7 @@ dependencies = "python scripts/dependency_licenses.py"
 | D2923 | `[repositories]` is optional. It maps a name to the absolute path of a further repository, for example a template copy of the setup. A problem answer `fixed <name>:<commit>` names a commit of that repository. |
 | D2924 | Optional `test_list` prints one unique identifier per line, exactly as `test_command` takes it. Match the JUnit `classname` and `name` with one space between them, or `name` alone without a class. Include the test file stem or a unique function name for T305. Discovery runs without a build or a required report. For review, use a fast command the guard permits or bind the same command line under a name in `review_commands`. Otherwise review uses test functions. Suite runs, the first plan review and the merge compare completed tests with the catalogue and log missing names. |
 | D2925 | The runner of `test_suite` and `test_command` runs every test also after a failure, for example without fail fast in its configuration. A full suite check therefore lists each failing test with its message and its log. |
+| D2952 | `wiki` is optional and holds `on` or `off`. Without it the wiki is on. D2446 states the effect of `off`. Only Full rewrite of `wiki-write` switches an existing wiki on. |
 | D2926 | `wiki_names` is optional. It lists the names in backticks that the wiki names on purpose without code, for example an outside library type or an environment variable. The wiki check of D2414 accepts them. |
 | D2927 | `manual_check_folders` is optional. It lists the folders that the manual checks look at under `docs/`, for example the asset sources. A change of a file there makes an earlier manual pass stale, as D308 names it. |
 | D2928 | `feature_tests` is optional. It maps the name of a test that builds only with a build feature of the project to its own command line. `python -m tools.test` runs such a test with that command, also alone after a failure, and a suite run adds each of these commands. The `lint` of the language runs a second time with the build feature, so it covers the target of the feature. |
@@ -158,12 +159,11 @@ Prepare these writes. Do not write a file before the confirmation.
 9. The pipeline file that runs `python -m tools.check` and `python -m tools.test`, only when the user named a pipeline.
 10. The rows of the Non-ASCII allowlist in `docs/rulesets/CODE_RULES.md` that the stack needs, for example localization files.
 11. The environment bindings and MCP choices from `.agents/cases/project-environment.md`.
-12. Include the reader brief of question 12 with the proposed writes. Map tasks to existing articles.
-    Follow `../plan-close/WIKI.md` for the inventory and the writes after confirmation.
+12. The settings of the section Wiki and the page plan of question 12, under Page plan in the `wiki-write` skill.
 13. `docs/LICENSES.md` with the table of the section Licenses file and no row.
-14. Populate the page map and guides from verified sources under D2400 to D2414. Remove unused starter prompts and their links.
-    Defer topics without evidence. Keep local wiki checks and exports as entries of `[commands]`.
-15. `docs/rulesets/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table.
+14. The starter pages with verified content under `docs/rulesets/WIKI_RULES.md`. Remove unused starter prompts.
+    Keep local wiki checks and exports as entries of `[commands]`.
+15. `docs/rulesets/PROJECT_RULES.md` with the sections Code rules, Test rules and Review patterns, each with an empty table, and the section Wiki.
 16. `docs/ARCHITECTURE.md` in the form of `docs/rulesets/ARCHITECTURE_RULES.md`, with an empty Layers table, an empty Dependencies table and no record line.
 
 ## Root README

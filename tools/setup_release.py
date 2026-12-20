@@ -314,7 +314,7 @@ def check(path, previous, oldest=None, reason=None):
     tool(ROOT, "check")
     for name in (
         "provider", "project", "project_takeover", "setup", "setup_update", "migrate", "setup_finding", "setup_release",
-        "check", "build_wiki_bundle", "docs_lint", "experiment",
+        "check", "build_wiki_bundle", "wiki_check", "docs_lint", "experiment",
         "progress", "reports", "measurements", "context", "agent_report", "routing", "benchmark", "review_yield", "local_status", "workers",
         "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
     ):

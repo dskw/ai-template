@@ -7,7 +7,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from tools._lib import DOCS, PROJECT_FILE, ROOT, fail, load_project, main, read, run as shell, tree_files, write_bytes
+from tools._lib import DOCS, PROJECT_FILE, ROOT, WIKI_OFF, fail, load_project, main, read, run as shell, tree_files, wiki_off, write_bytes
 
 WIKI = DOCS / "wiki"
 ASSETS = WIKI / "assets"
@@ -373,11 +373,21 @@ def ignored(path):
     return shell(["git", "check-ignore", "-q", "--no-index", "--", path.rstrip("/")])[0] == 0
 
 
-def check_errors(with_references=True):
+def check_errors(with_references=True, warnings=None, rules=True):
+    """The errors of the wiki. `warnings` is a list that receives the guidance of the page check. `rules` adds the page plan and the page
+    kinds. A wiki that is off has no error."""
+    from tools import wiki_check
     from tools.wiki_figures import figure_errors
 
+    if wiki_off():
+        return []
     texts = pages()
     errors = bundle(texts)
+    if rules:
+        found, guidance = wiki_check.wiki_check(wiki_names())
+        errors += found
+        if warnings is not None:
+            warnings += guidance
     errors += figure_errors(WIKI, texts, local_links)
     if with_references:
         articles = {name: text for name, text in texts.items() if name != "_sidebar.md"}
@@ -440,8 +450,14 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
-    if args == ["check"]:
-        errors = check_errors()
+    if wiki_off():
+        print(WIKI_OFF)
+        return
+    if args in (["check"], ["check", "bundle"]):
+        warnings = []
+        errors = check_errors(warnings=warnings, rules=len(args) == 1)
+        for line in warnings:
+            print(f"warning: {line}")
         if errors:
             fail("\n".join(errors))
         print("wiki bundle ok")
@@ -456,7 +472,7 @@ def run(args):
         build()
         webbrowser.open((WIKI / "index.html").as_uri())
     else:
-        fail("usage: python -m tools.build_wiki_bundle [open | links | check | selftest]")
+        fail("usage: python -m tools.build_wiki_bundle [open | links | check [bundle] | selftest]. `check bundle` leaves out the page rules")
 
 
 if __name__ == "__main__":

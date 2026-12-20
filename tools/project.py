@@ -10,6 +10,7 @@ from tools._lib import (
     MILESTONES,
     PLANS,
     PROJECT_FILE,
+    WIKI,
     ROOT,
     active_plans,
     branch,
@@ -102,6 +103,8 @@ def errors():
         found.append("tools/project.toml: defer_text_reviews must list exact document or UI paths under D1001")
     if project.get("confirm_step_close", "prompt") not in agent_guard.CONFIRM_STEP_CLOSE:
         found.append("tools/project.toml: confirm_step_close must be 'prompt' or 'agent'")
+    if project.get("wiki", "on") not in WIKI:
+        found.append("tools/project.toml: wiki must be 'on' or 'off'")
     if not is_text_list(project.get("on_demand", [])):
         found.append("tools/project.toml: on_demand must be a list of check names")
     review = project.get("review_commands", [])

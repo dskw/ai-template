@@ -1,15 +1,15 @@
 # Developer wiki
 
-Starter map for a new project. These guides describe the questions to answer before the first release.
+Starter map for a new project. The [glossary](start/glossary.md) explains each project and domain term.
 
-<!-- Introduce the product, its users, parts and key terms. Keep only links to guides with verified instructions. -->
+<!-- Introduce the product, its users and its parts. Keep only links to pages with verified content. -->
 
 ## Page map
 
-| Guide | Developer task |
+| Page | Developer task |
 |---|---|
-| [Setup](start/setup.md) | Learn how to reach the first visible result. |
-| [Repository tour](start/repository-tour.md) | Change a rule in the component that owns it. |
-| [Architecture](architecture/overview.md) | Follow an operation across systems. |
-| [Build and run](working/build-and-run.md) | Diagnose a failed build. |
+| [Glossary](start/glossary.md) | Look up a project or domain term. |
+| [Setup](start/setup.md) | Reach the first visible result. |
+| [Repository tour](start/repository-tour.md) | Find the component that owns a rule. |
+| [Build and run](working/build-and-run.md) | Build each target and diagnose a failed build. |
 | [Testing](working/testing.md) | Verify a change and diagnose a failure. |

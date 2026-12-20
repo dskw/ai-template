@@ -146,6 +146,7 @@
 | `rule_ids` | Checks the rule ids and the range sentences, as D009 names it. |
 | `docs_lint` | Runs Vale and the content check, and checks a text against its word limit. |
 | `build_wiki_bundle` | Writes and checks the offline wiki bundle. |
+| `wiki_check` | Checks the wiki pages against the page plan and the page kinds. |
 | `check_package` | Builds and starts the manual check package of a plan or of the milestone close. |
 | `security` | Prints the security scope of a plan and runs the dependency audit. |
 

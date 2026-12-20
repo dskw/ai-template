@@ -38,6 +38,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
 - `plan-replan`: changes a running plan or an acceptance with an approved edit, or stops the plan. Use it when a step cannot pass, a step is missing or a check is wrong.
 - `plan-close`: closes a plan when no step is open, first in its worktree, then in the main repository.
+- `wiki-write`: writes wiki pages from the source after an approved page plan. `plan-close` calls it for the pages of a plan.
 - `review-plan`: reviews the whole plan. `plan-close` calls it.
 - `audit`: reviews each source file and ends in a milestone draft. Use it in the main repository on user request.
 - `bug-report`: adds a bug to the open milestone.

@@ -14,7 +14,7 @@
 | D009 | A ruleset file states rules only. Each rule has an id. An id is unique in the rule tables of the ruleset files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 | D011 | The writing rules follow ASD-STE100, Simplified Technical English. |
-| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. |
+| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. D001 and D004 skip each page under `docs/wiki/` and `tools/wiki/`. |
 
 ## Lint exclusions
 | Path |
@@ -78,10 +78,12 @@
 /docs/milestones/tmp/logs/                     (logs of the test tool outside a plan and of the timing tool, deleted at the milestone close)
 /docs/milestones/tmp/audit/                    (file list, batches, read records and problems files of an audit, deleted at the milestone close)
 /docs/plans/archive/                           (closed plans)
+/docs/WIKI_PLAN.md                             (approved page plan of the developer wiki)
 /docs/wiki/                                    (developer wiki, project content only)
 /docs/wiki/README.md                           (overview of the product with the page map)
 /docs/wiki/_sidebar.md                         (navigation of the starter viewer)
-/docs/wiki/[GROUP]/[PAGE].md                   (developer guides in the groups of the product)
+/docs/wiki/start/glossary.md                   (the one glossary of the wiki)
+/docs/wiki/[GROUP]/[PAGE].md                   (pages in the groups of the page plan)
 /docs/wiki/assets/                             (local images, viewer files and the offline page data)
 /CHANGELOG.md                                  (versions, written by tools.milestone_close)
 /DEPLOYMENT.md                                 (deployed version and compatible paths, written by the user)

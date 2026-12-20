@@ -498,6 +498,24 @@ def profile_project(strict=False):
         return {}
 
 
+WIKI = ("on", "off")
+WIKI_OFF = 'wiki off: tools/project.toml binds wiki = "off", or the project has no bindings and no page plan'
+
+
+def wiki_off():
+    """Whether the project binds `wiki = "off"`. Each wiki tool then prints one line and passes (D2446). A copy of an
+    older release without bindings and without a page plan counts as off until its initialization. The checkout itself decides, so a plan
+    worktree that switches the wiki on is checked before its merge."""
+    path = ROOT / "tools" / "project.toml"
+    try:
+        project = tomllib.loads(read(path)) if path.is_file() else {}
+    except tomllib.TOMLDecodeError:
+        project = {}
+    if "wiki" in project:
+        return project["wiki"] == "off"
+    return not path.exists() and not (ROOT / "docs" / "WIKI_PLAN.md").is_file()
+
+
 def model_request(table, provider, agent, tier):
     model, effort = model_and_effort(bound_tiers(table, agent).get(tier))
     if provider == "codex" and model and model != "inherit" and not effort:

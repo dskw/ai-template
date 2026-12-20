@@ -9,14 +9,11 @@
 | RV004 | Document review: read a new or changed milestone, plan or extensions file. Check it against `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone. |
 | RV005 | Milestone review: read the design, research and problems files and the list of changed files. Check them against the design and the rules. |
 | RV006 | Audit review: read each file of one batch of `python -m tools.audit next` whole. Check it against the failure, project and audit patterns and the dependency rows. |
-| RV010 | A step review posts no wiki problem. At plan review, use D2400 to D2416. |
-| RV011 | Start the reader check with a reader task from the overview. Use only the rendered guide and its links before the implementation or tests. |
-| RV012 | Predict the next state and an alternative. Explain why and which change would affect the result. |
-| RV013 | For visual decisions, identify the cue with and without images. Check narrow and wide views for legibility. |
-| RV014 | If rendering is unavailable, read the visible text and links. Report which visual checks remain open. |
-| RV015 | Walk through a representative recipe for ownership, constraints, edits, verification, success and failure. Trace a symptom through diagnosis and recovery. |
+| RV010 | A step review posts no wiki problem. At plan review, use `docs/rulesets/WIKI_RULES.md`. With `wiki = "off"`, skip the wiki review. |
+| RV011 | Reader check: answer per changed page whether a new developer can make each listed change with this page and the glossary alone. |
+| RV012 | Predict the result of the worked example from the page alone. Then compare it with the code. |
 | RV016 | Derive coverage independently from behavior, callers, consumers and tests. Include related pages. |
-| RV017 | Repeat the reader check for missed tasks. Verify claims and capture conditions against current sources, even when image paths still resolve. |
+| RV017 | Verify claims and capture conditions against current sources, even when image paths still resolve. |
 | RV018 | Report the first unsupported decision and its effect on the reader. Counts and preferred wording alone give no finding. |
 | RV019 | Recheck corrections before sign-off. |
 
@@ -75,7 +72,7 @@
 2. Which problems came back over the plans?
 3. Which fix hides an effect, under the candidate of C013 and T205?
 4. Which rule of a ruleset file is missing?
-5. Does the page map cover delivered behavior? Follow one task across plans and pages with the reader check under Scopes. Read the relevant guides in depth. Check for contradictions, missing handoffs or pages, repeated advice and retired mechanisms.
+5. Does the page plan cover delivered behavior? Follow one task across pages with the reader check of RV011. With `wiki = "off"`, skip this question.
 6. Read the diff of a file only where a question needs it.
 
 ## Candidates
@@ -146,8 +143,6 @@ Fix: return before the division when points is empty
 | Pattern |
 |---|
 | A step of a plan document rests on a fact that nobody verified, and the plan has no research for it. |
-| A wiki change names a part of the AI setup: an agent, a skill, a hook, a provider, a gate, a plan or a tool. |
-| A wiki recipe names an edit but gives no way to check the result. |
 | A wiki page still names a function, a pass or a mechanism that the plan removed, also in a task or a gotcha paragraph. |
 | A fix makes a check pass and leaves the state that failed it. |
 | A new dependency, asset or copied code pattern has a license outside the free list and no row in the licenses file. |
@@ -188,6 +183,7 @@ Fix: return before the division when points is empty
 | tools/project.toml |
 | docs/ARCHITECTURE.md |
 | docs/rulesets/PROJECT_RULES.md |
+| docs/WIKI_PLAN.md |
 | DEPLOYMENT.md |
 
 | ID | Rule |

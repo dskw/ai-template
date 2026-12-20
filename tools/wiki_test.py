@@ -12,7 +12,7 @@ def check_wiki():
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         root = Path(temp)
         wiki = root / "docs/wiki"
-        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki_figures.py", "tools/wiki/mermaid_parse.js", "vendor/mermaid.min.js", ".gitignore"):
+        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki_check.py", "tools/wiki_figures.py", "tools/wiki/mermaid_parse.js", "vendor/mermaid.min.js", ".gitignore"):
             write_bytes(root / name, (ROOT / name).read_bytes())
         if run(["git", "init", "-q"], cwd=root)[0]:
             fail("wiki selftest: cannot create fixture")
@@ -51,14 +51,14 @@ def check_wiki():
             fail("wiki selftest: wrote before resolving a collision")
         output.unlink()
         command()
-        command("check")
+        command("check", "bundle")
         write(wiki / "README.md", start + "[Storage](catalog/store.md)\n")
         write(wiki / "_sidebar.md", side + "[Storage](/catalog/store.md)\n")
         write(wiki / "catalog/store.md", "# Storage\n\n[Read](ui/load.md?id=read-a-card)\n")
-        command("check", error="missing or stale")
+        command("check", "bundle", error="missing or stale")
         command()
         command()
-        command("check")
+        command("check", "bundle")
         export = json.loads(read(output).removeprefix("window.WIKI_PAGES = ").removesuffix(";\n"))
         if export.get(page) != guide or "catalog/store.md" not in export or "vendor/manual.md" in export:
             fail("wiki selftest: offline export missed a page or included a vendor manual")
@@ -75,7 +75,7 @@ def check_wiki():
             path = wiki / name
             previous = read(path) if path.exists() else ""
             write(path, previous + change + "\n")
-            command("check", error=error)
+            command("check", "bundle", error=error)
             if previous:
                 write(path, previous)
             else:
@@ -89,16 +89,16 @@ def check_wiki():
             (complete + "[Again](/catalog/ui/../ui/load.md)\n", "duplicate navigation"),
         ]:
             write(navigation, value)
-            command("check", error=error)
+            command("check", "bundle", error=error)
         write(navigation, complete)
-        command("check")
+        command("check", "bundle")
         write(wiki / "index.html", read(wiki / "index.html") + '<script src="assets/docsify.min.js"></script>\n')
         write(wiki / "assets/docsify.min.js", "")
         write(root / "docs/spec.md", "# Storage\n\nPrivate material\n")
         outside = "[Contract](../../../spec.md#storage)\n"
         write(wiki / page, guide + outside)
         command()
-        command("check", error="outside the wiki")
+        command("check", "bundle", error="outside the wiki")
         command("links", error=f"{page}: outside the wiki ../../../spec.md#storage -> #/spec?id=storage (offline and HTTP)")
         write(wiki / page, guide + "[Contract][spec]\n\n[spec]: ../../../spec.md#storage\n")
         command("links", error="outside the wiki ../../../spec.md#storage")
@@ -109,7 +109,7 @@ def check_wiki():
         write(wiki / "catalog/ui/read card.md", "# 2 steps\n\n## 2 steps\n\n## \u00dcberblick!\n")
         write(navigation, complete + "[Sibling](/catalog/ui/read%20card.md)\n")
         command()
-        command("check")
+        command("check", "bundle")
         for link in ("../../../spec.md#storage", "%2e%2e/../../spec.md", "../../vendor/manual.md", "read%20card.md#_2-steps-2", "lost.md"):
             write(wiki / page, guide + f"[Broken]({link})\n")
             command("links", error=f"{link} ->")
@@ -118,16 +118,25 @@ def check_wiki():
         write(wiki / "index.html", authored["index.html"])
         write(navigation, "[Load](catalog/ui/load.md)\n")
         command()
-        command("check")
+        command("check", "bundle")
         write(wiki / "index.html", "<title>Custom</title>\n")
         write(output, "custom();\n")
         command()
-        command("check")
+        command("check", "bundle")
         if read(output) != "custom();\n":
             fail("wiki selftest: changed an unrelated export")
         write(wiki / "index.html", authored["index.html"])
         output.unlink()
         check_figures(wiki, page, command)
+        write(wiki / page, guide + "[Missing](../missing.md)\n")
+        command("check", error="missing page plan")
+        (root / "tools/project.toml").unlink()
+        if "wiki off" not in command("check"):
+            fail("wiki selftest: a copy without bindings and without a page plan is not off")
+        write(root / "tools/project.toml", 'wiki = "off"\n')
+        for mode in (["check"], ["links"], []):
+            if "wiki off" not in command(*mode):
+                fail("wiki selftest: a wiki that is off still ran " + " ".join(mode or ["the build"]))
 
 
 def check_figures(wiki, page, command):
@@ -139,12 +148,12 @@ def check_figures(wiki, page, command):
     for name in (capture, "screens/next.svg", "screens/draft.png", "assets/viewer.png", "other/unused.jpg"):
         write(wiki / name, "sample picture")
     command()
-    if "unused figure" in command("check"):
+    if "unused figure" in command("check", "bundle"):
         fail("wiki selftest: warned without figure directories")
     data = json.dumps({"directories": ["screens"], "captures": {capture: details}})
     write(manifest, data)
     command()
-    warnings = command("check")
+    warnings = command("check", "bundle")
     if warnings.count("unused figure") != 1 or "screens/draft.png" not in warnings or read(manifest) != data:
         fail(f"wiki selftest: wrong figure scope or changed metadata: {warnings}")
     if read(wiki / capture) != "sample picture" or "first%20card.png" not in read(wiki / "assets/pages.js"):
@@ -159,6 +168,6 @@ def check_figures(wiki, page, command):
         ({"captures": []}, "captures"),
     ]:
         write(manifest, json.dumps(config))
-        command("check", error=message)
+        command("check", "bundle", error=message)
     write(manifest, "{")
-    command("check", error="figures.json")
+    command("check", "bundle", error="figures.json")

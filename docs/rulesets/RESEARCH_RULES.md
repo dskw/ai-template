@@ -21,7 +21,7 @@
 | D2012 | An experiment starts active. Pause or resume it as needed. Only verified cleanup closes it. Keep the outcome separate from the status. |
 | D2013 | Keep source in `src/`, inputs in `assets/`, local utilities in `tools/` and selected evidence in `results/`. Document each utility and link the evidence. |
 | D2014 | Follow the isolation rules D2016 to D2020 before execution or cleanup. Stop when a program cannot confine temporary work. Keep at most one runnable build. Track it only by explicit choice. |
-| D2015 | Production code and setup tools never depend on an experiment. Adopt code or promote a utility through a project plan with independent tests. Document permanent evaluation tools in the developer wiki. |
+| D2015 | Production code and setup tools never depend on an experiment. Adopt code or promote a utility through a project plan with independent tests. Document permanent evaluation tools in the developer wiki, or in `docs/ARCHITECTURE.md` with `wiki = "off"`. |
 | D2016 | Inspect the program and its children before execution. Run trusted code only. The runner accepts paths under the trial's `src/`, `tools/` and `tmp/`. Arguments follow the program. |
 | D2017 | The runner sets the working directory, home, cache and temporary variables to the trial's `tmp/`. A program reads `EXPERIMENT_ROOT` and `EXPERIMENT_TMP`. Set each additional toolchain output path explicitly. Keep downloads, caches, captures, logs, intermediate builds and disposable variants under `tmp/`. |
 | D2018 | The built-in runner supports trusted Python scripts with standard file operations. A Python child starts with `subprocess.run([sys.executable, script, ...], check=True)` and waits for it. The runner refuses shell commands and unsupported children. |

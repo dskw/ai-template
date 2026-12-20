@@ -150,7 +150,7 @@ def selftest():
         write(code, read(code).replace("\n## Project rules", "| Sample | fmt | lint | snake | src | src |\n\n## Project rules"))
         test = root / "docs/rulesets/TEST_RULES.md"
         write(test, read(test) + "| runner | src |\n")
-        write(root / "tools/project.toml", BINDINGS.replace("[commands]", '[commands]\ndomain = "python domain_check.py"'))
+        write(root / "tools/project.toml", 'wiki = "off"\n' + BINDINGS.replace("[commands]", '[commands]\ndomain = "python domain_check.py"'))
         paths = [line.split(maxsplit=1)[1] for line in command("git", "status", "--porcelain", "--untracked-files=all").splitlines()]
         write(root / "unrelated", "do not commit")
         tool = (sys.executable, "-B", "-m")
