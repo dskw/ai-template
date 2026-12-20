@@ -80,10 +80,19 @@ def selftest():
         write(root / "tools/project.toml", 'wiki = "on"\n')
         migrate.apply(root, "5.1.0", release)
         kept = (root / "tools/project.toml").read_bytes()
+        text = 'note = """\n[not a table]\n"""\n\n[commands]\nrun = "x"\n'
+        write(root / "tools/project.toml", text)
+        try:
+            migrate.apply(root, "5.1.0", release)
+            by_hand = ""
+        except Fail as error:
+            by_hand = str(error)
+        untouched = (root / "tools/project.toml").read_bytes() == text.encode()
     wiki = {
         "version 5.1 binds the wiki off before the first table, once": bindings == b'name = "Atlas"\n\nwiki = "off"\n[commands]\nwiki = "make wiki"\n',
         "version 5.1 adds the section Wiki, once": wiki_rules.count(b"## Wiki") == 1 and wiki_rules.endswith(b"| Page budget | 20 |\n"),
         "version 5.1 keeps a wiki that is on": kept == b'wiki = "on"\n',
+        "version 5.1 leaves bindings that a text edit would damage and asks for a hand": untouched and "by hand" in by_hand,
     }
     cases = {
         **wiki,

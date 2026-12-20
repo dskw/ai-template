@@ -17,10 +17,10 @@ PROCESS = ("milestone", "review round", "plan step", "fix step", "subagent", "su
 MAX_SENTENCES, MAX_ITEMS, MIN_GROUP = 4, 5, 3
 TOPICS, PARAGRAPHS, SYMBOLS = (3, 6), 3, 15
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*(\w*)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*(\w*)")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 ITEM = re.compile(r"^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$")
-CAPTION = re.compile(r"^\*[^*\s](?:.*[^*\s])?\*$")
+CAPTION = re.compile(r"^([*_])[^*_\s](?:.*[^*_\s])?\1$")
 IMAGE = re.compile(r"^!\[([^\]]*)\]\([^)]+\)$")
 LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\(\s*<?([^)\s>]+)>?[^)]*\)")
 CODE = re.compile(r"`[^`\n]+`")
@@ -43,7 +43,7 @@ def blocks(text):
         if fence:
             body = []
             number += 1
-            while number < len(lines) and not lines[number].strip().startswith(fence[1]):
+            while number < len(lines) and not re.fullmatch(re.escape(fence[1][0]) + "{%d,}" % len(fence[1]), lines[number].strip()):
                 body.append(lines[number])
                 number += 1
             found.append(("fence", start, (fence[2], "\n".join(body))))
@@ -71,13 +71,13 @@ def blocks(text):
         item = ITEM.match(line)
         parts = [item[3] if item else plain]
         number += 1
-        while number < len(lines) and lines[number].strip() and not (
+        while number < len(lines) and lines[number].strip() and not IMAGE.match(parts[0]) and not (
                 FENCE.match(lines[number]) or HEADING.match(lines[number].strip()) or lines[number].strip().startswith("|") or ITEM.match(lines[number])):
             parts.append(lines[number].strip())
             number += 1
-        value = " ".join(parts)
+        value = re.sub(r"\s*<!--.*?-->", "", " ".join(parts)).strip()
         if item:
-            found.append(("item", start, (item[2] is not None, value)))
+            found.append(("item", start, (item[2] is not None, value, len(item[1]))))
         elif IMAGE.match(value):
             found.append(("image", start, (IMAGE.match(value)[1], value)))
         elif CAPTION.match(value):
@@ -88,6 +88,7 @@ def blocks(text):
 
 
 def sentences(text):
+    text = re.sub(r"^\*\*[^*]+\*\*\s*", "", text)
     text = re.sub(r"\b(e\.g|i\.e|etc|vs)\.", r"\1", LINK.sub(r"\1", CODE.sub("X", text)))
     return max(1, len(END.findall(text)))
 
@@ -119,18 +120,24 @@ def plan_errors(texts, rows, values):
             errors.append(f"{PLAN}: {page} needs a kind of {', '.join(KINDS)} (D2417)")
         if page not in texts and kind in ("overview", "glossary"):
             errors.append(f"{PLAN}: no page docs/wiki/{page}. The overview and the glossary come first (D2417)")
+        group = page.split("/")[0] if "/" in page else ""
+        if group in ("start", "working") and kind not in ("how-to", "glossary"):
+            errors.append(f"{PLAN}: {page} in {group} is a how-to page or the glossary (D2447)")
+        if group and group not in ("start", "working") and kind not in ("system", "interface"):
+            errors.append(f"{PLAN}: {page} in {group} is a system page or an interface page (D2421)")
         if not questions.strip() and kind not in ("overview", "glossary"):
             errors.append(f"{PLAN}: {page} names no question that the page answers (D2417)")
-    errors += [f"{PLAN}: {page} has two rows" for page in sorted({page for page in pages if pages.count(page) > 1})]
+    errors += [f"{PLAN}: {page} has two rows (D2417)" for page in sorted({page for page in pages if pages.count(page) > 1})]
     errors += [f"docs/wiki/{name}: the page plan has no row for this page. Change the approved plan first (D2418)"
-               for name in sorted(texts.keys() - set(pages) - {"_sidebar.md"})]
+               for name in sorted(texts.keys() - set(pages)) if not name.rsplit("/", 1)[-1].startswith("_")]
     kinds = {page: kind for page, kind, _ in rows}
     if kinds.get("README.md") != "overview" or list(kinds.values()).count("overview") != 1:
         errors.append(f"{PLAN}: README.md is the one page of the kind overview (D2407)")
     if kinds.get(GLOSSARY) != "glossary" or list(kinds.values()).count("glossary") != 1:
         errors.append(f"{PLAN}: {GLOSSARY} is the one page of the kind glossary (D2419)")
+    errors += [f"{RULES}: the section Wiki needs the setting {name} (D2418)" for name in SETTINGS if name not in values]
     budget = values.get("Page budget", "")
-    if not budget.isdigit():
+    if "Page budget" in values and not budget.isdigit():
         errors.append(f"{RULES}: the section Wiki needs a number for Page budget (D2418)")
     elif len(rows) > int(budget):
         errors.append(f"{PLAN}: {len(rows)} pages exceed the page budget of {budget} in {RULES} (D2418)")
@@ -141,7 +148,8 @@ def plan_errors(texts, rows, values):
             errors.append(f"{PLAN}: the group {group} needs an entry in Extra groups of {RULES} (D2402)")
         if groups.count(group) < MIN_GROUP:
             errors.append(f"{PLAN}: the group {group} has {groups.count(group)} pages, an own group needs {MIN_GROUP} (D2402)")
-    side = [link.lstrip("/") for _, link in LINK.findall(texts.get("_sidebar.md", ""))]
+    side = [link.split("#")[0].split("?")[0].removeprefix("./").lstrip("/") for _, link in LINK.findall(texts.get("_sidebar.md", ""))]
+    side = [link for link in side if link.endswith(".md") and "://" not in link]
     if "_sidebar.md" in texts and side != [page for page in pages if page in texts]:
         errors.append(f"docs/wiki/_sidebar.md: list the pages in the order of {PLAN} (D2408)")
     return errors
@@ -177,9 +185,9 @@ def text_errors(name, found, allowed):
             text = value[1]
         elif kind == "table":
             text = " ".join(cell for row in value for cell in row)
-        low = text.lower()
+        low = re.sub(r"\]\([^)]*\)", "]", text).lower()
         for word in PROCESS:
-            if word.lower() in low and word not in allowed and word.lower() not in allowed:
+            if re.search(rf"(?<![\w/.-]){re.escape(word.lower())}", low) and word not in allowed and word.lower() not in allowed:
                 errors.append(f"{name}:{line}: '{word}' is a word of the development process. List a product word in wiki_names (D2443)")
     return errors
 
@@ -219,11 +227,13 @@ def system_errors(name, found):
                 count += 1
                 if count == PARAGRAPHS + 1 and not topics[-1][0].startswith("Worked example"):
                     warnings.append(f"{name}:{topics[-1][1]}: the topic {topics[-1][0]} has more than {PARAGRAPHS} paragraphs (D2424)")
-            if kind == "item" and not value[0]:
+            if kind == "item" and not value[0] and value[2] < 2:
                 items += 1
                 if items == MAX_ITEMS + 1:
                     errors.append(f"{name}:{at}: a list under How it works has max {MAX_ITEMS} items. Use prose or a table (D2438)")
             elif kind != "item":
+                items = 0
+            elif value[0]:
                 items = 0
         last = topics[-1] if topics else ("", line)
         steps = [block for block in body if block[1] > last[1] and block[0] == "item" and block[2][0]]
@@ -259,7 +269,7 @@ def page_errors(name, text, kind, allowed, glossary):
     errors, warnings = [], []
     heads = [(line, value) for block, line, value in found if block == "heading"]
     if not heads or heads[0][1][0] != 1 or sum(1 for _, value in heads if value[0] == 1) != 1 or found[0][0] != "heading":
-        errors.append(f"{name}: the page starts with its one H1 title (D2421)")
+        errors.append(f"{name}: the page starts with its one H1 title (D2447)")
     errors += figure_errors(name, found) + text_errors(name, found, allowed)
     if kind == "system":
         more, warnings = system_errors(name, found)
@@ -280,7 +290,7 @@ def page_errors(name, text, kind, allowed, glossary):
         for label, target in LINK.findall(CODE.sub(lambda match: match[0].strip("`"), text)):
             if target.split("#")[0].split("?")[0].endswith("glossary.md") and glossary is not None:
                 word = label.strip("*_ ").lower()
-                if "glossary" not in word and not {word, word.removesuffix("s"), word.removesuffix("es")} & glossary:
+                if "glossary" not in word and not {word, word.removesuffix("s"), word.removesuffix("es"), word.removesuffix("ies") + "y"} & glossary:
                     errors.append(f"{name}: the glossary has no entry for the linked term '{label}' (D2420)")
     return errors, warnings
 
@@ -430,6 +440,14 @@ def selftest():
         "eight topics warn": warns("has 8 topics", page=system, old="### Sending", new=topics + "### Sending"),
         "four paragraphs in a topic warn": warns("more than 3 paragraphs", page=system, old="A second send would cook the meal twice.", new="A.\n\nB.\n\nC.\n\nD."),
         "many symbols warn": warns("17 symbol names", page=system, old="A second send would", new=" ".join(f"`name_{number}`" for number in range(16)) + " would"),
+        "a caption on the line below its image passes": not fails("caption in italics", page=system, old="## Invariants", new="![The list](../assets/a.svg)\n_The list._\n\n## Invariants"),
+        "a word that only holds a process word passes": not fails("word of the development process", page=system, old="A second send", new="The prefix step and [docs](https://example.org/milestone) of a second send"),
+        "nested items count once": not fails("max 5 items", page=system, old="### Worked example", new="- a\n  - b\n  - c\n- d\n  - e\n  - f\n- g\n\n### Worked example"),
+        "a fence inside a longer fence stays text": len(blocks("````\n```python\nx\n```\n````\n\nText.")) == 2,
+        "a bold label is no sentence": sentences("**Add a dish.** Edit the menu. Run the test.") == 2,
+        "a how-to page in systems fails": fails("is a system page or an interface page", plan=SAMPLE_PLAN.replace("| systems/orders.md | system |", "| systems/orders.md | how-to |")),
+        "a missing setting fails": fails("needs the setting Reader", rules=SAMPLE_RULES.replace("| Reader | A junior developer. |\n", "")),
+        "a plural in ies passes": not fails("no entry", page=system, old="[order]", new="[tickets]") and "enemy" in {"enemies".removesuffix("ies") + "y"},
         "abbreviations end no sentence": sentences("Use a table, e.g. for states. It is short (0.1 s) here.") == 2,
     }
     example = ROOT / EXAMPLE
@@ -447,11 +465,11 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
-    if len(args) == 2 and args[0] == "page":
-        errors, warnings = page_errors(args[1], read(Path(args[1])), "system", set(), None)
+    if len(args) in (2, 3) and args[0] == "page" and args[-1] in (*KINDS, args[1]):
+        errors, warnings = page_errors(args[1], read(Path(args[1])), args[2] if len(args) == 3 else "system", set(), None)
         print("\n".join([f"warning: {line}" for line in warnings] + errors) or "ok")
         return
-    fail("usage: python -m tools.wiki_check selftest | page FILE")
+    fail("usage: python -m tools.wiki_check selftest | page FILE [KIND]. Without a kind the page is a system page")
 
 
 if __name__ == "__main__":

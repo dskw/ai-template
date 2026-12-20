@@ -30,6 +30,7 @@
 | D2431 | Gotchas: a short list of failures that are not obvious, each with its cause. |
 | D2432 | An interface page has these H2 sections in this order: Purpose, Screens and flow, Rules, Where the code is. |
 | D2433 | A how-to page has one H2 section per task, two or more. Each task ends with a command or a result that the reader can check. |
+| D2447 | Each page starts with its one H1 title. A page of `start` or `working` is a how-to page or the glossary. |
 | D2434 | A page can end with one plain `Sources:` line that cites design sections or contracts by path. |
 | D2435 | When a system needs more than 6 topics, cover its lifecycle and add a second page to the page plan. |
 
@@ -55,9 +56,10 @@
 | ID | Rule |
 |---|---|
 | D2411 | Show one screenshot per major screen of each surface in Screenshot surfaces. Give it an alternative text and name the commit of the capture in its caption. |
+| D2448 | A figure never carries its meaning by color alone. Check it in a narrow and a wide view. |
 | D2413 | Capture the actual build with the capture command of the project rules. Label a mockup or a staged state. Exclude sensitive data. |
 | D2416 | The optional `docs/wiki/figures.json` declares captures and image folders. `python -m tools.build_wiki_bundle check` prints its format errors. |
 | D2412 | Link wiki pages and assets relative to the page. Name a repository file as a path in a code span. Link only local targets inside the wiki or web URLs. |
-| D2414 | `python -m tools.build_wiki_bundle` refreshes the offline page data, and its `check` verifies the rules of this file that a tool can test. It warns for the topic, paragraph and symbol guidance of D2423, D2424 and D2441. |
+| D2414 | `python -m tools.build_wiki_bundle` refreshes the offline page data, and its `check` verifies the rules of this file that a tool can test. It warns for the guidance of D2423, D2424 and D2441. Use `links` for a link repair. |
 | D2415 | Preview the wiki with `python -m tools.build_wiki_bundle open`, or with `python -m http.server 8000 --directory docs/wiki`. |
 | D2440 | The model for a system page is `tools/wiki/example-system-page.md`. |

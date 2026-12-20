@@ -398,7 +398,7 @@ def run(args):
         checks.append(("memory lint", memory_lint.lint))
     if touches(files, [".agents/**", "AGENTS.md"]):
         checks.append(("provider", lambda: (provider.check_errors(), [])))
-    if touches(files, ["docs/wiki/**"]) or (documents_only and not git_ok("diff", "--cached", "--quiet", "--", "docs/wiki")):
+    if touches(files, ["docs/wiki/**", "docs/WIKI_PLAN.md", "docs/rulesets/PROJECT_RULES.md"]) or (documents_only and not git_ok("diff", "--cached", "--quiet", "--", "docs/wiki")):
         references = not staged or touches(files if files is not None else staged_files(), ["docs/wiki/**"]) or bool(build_wiki_bundle.staged_removals())
         checks.append(("wiki bundle", wiki_bundle(references)))
     if touches(files, ["docs/milestones/**", "docs/plans/**"]):

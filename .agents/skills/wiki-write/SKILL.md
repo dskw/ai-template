@@ -8,7 +8,7 @@ The rules are in `docs/rulesets/WIKI_RULES.md`. The model page is `tools/wiki/ex
 With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on.
 
 ## Page plan
-1. Read the section Wiki of `docs/rulesets/PROJECT_RULES.md`, `docs/WIKI_PLAN.md` and the source tree.
+1. Read the section Wiki of `docs/rulesets/PROJECT_RULES.md`, `docs/WIKI_PLAN.md`, an existing reader brief of the design and the source tree.
 2. Propose the settings of the section Wiki: reader, extra groups, long pages, screenshot surfaces, capture command and page budget.
 3. Propose the page plan under D2402, D2403 and D2417. Give each page its kind and the questions that a new developer asks. Stay within the page budget.
 4. Ask the user to approve the settings and the page plan. Write both files only after the approval. In a plan, both are approval paths.
@@ -17,14 +17,14 @@ With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on.
 1. At a plan close, run `python -m tools.step_close diff plan`. Trace each changed behavior through its callers and consumers. Search for removed names too.
 2. Name the sections of the planned pages that the change affects. For a new page, follow Page plan first.
 3. Start a fresh `implementor` on the tier `deep` with the worktree, the pages and their sections. Use `light` only for a link or name repair.
-4. The agent reads the code of each affected section and rewrites the section from it under D2401 to D2445. It appends no change note.
-5. The agent adds each new term to the glossary and rechecks the figures and captions of the changed sections.
-6. Run `python -m tools.build_wiki_bundle`, then `python -m tools.build_wiki_bundle check`. Fix each error. Read each warning and decide it under D2414.
+4. The agent reads the code of each affected section and rewrites the section from it under D2400 to D2448. It appends no change note.
+5. The agent adds each new term to the glossary and each new page to the page map of `README.md`. It rechecks the figures and captions of the changed sections.
+6. Run `python -m tools.build_wiki_bundle`, then `python -m tools.build_wiki_bundle check`. Fix each error. Read each warning and decide it under D2414. Run each wiki command of `[commands]`.
 7. Commit the pages, or report why no page needs a change. At initialization, leave the commit to `project-init`.
 
 ## Full rewrite
 1. Follow Page plan. Continue only with an approved page plan.
-2. First step: set `wiki = "on"` in `tools/project.toml`. Remove each old page from `docs/wiki/` and from `_sidebar.md`. Write `README.md` and `start/glossary.md`, and commit.
+2. First step: set `wiki = "on"` in `tools/project.toml`. Remove each old page from `docs/wiki/`, from `_sidebar.md` and its captures from `figures.json`. Write `README.md` and `start/glossary.md`, and commit.
 3. Each later step adds pages of the page plan: add each to the sidebar, and write it from the source with one `implementor` on the tier `deep`.
 4. The writer can read an old page from the Git history as a hint. It verifies each statement in the source.
 5. Keep-or-delete pass: for each old page, decide with the page plan whether its content moves into a planned page or goes. Report each deleted topic to the user.

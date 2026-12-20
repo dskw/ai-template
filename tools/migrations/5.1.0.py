@@ -1,4 +1,5 @@
 import re
+import tomllib
 from pathlib import Path
 
 MOVED = {}
@@ -24,20 +25,30 @@ The settings of the developer wiki under D2402, D2411 and D2418. `none` means no
 """
 
 
+def parsed(data):
+    try:
+        return tomllib.loads(data.decode("utf-8-sig"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return None
+
+
 def bound(root):
-    """The bindings with the wiki key, or None when the project has none or holds the key."""
+    """The bindings with the wiki key. None when the project has no bindings or holds the key. False when the edit
+    would change another value, so the key needs a hand."""
     path = Path(root) / BINDINGS
     if not path.is_file():
         return None
     data = path.read_bytes()
+    old = parsed(data)
+    if old is None or "wiki" in old:
+        return None
     table = re.search(rb"^\[", data, re.M)
     head = data[:table.start()] if table else data
-    if KEY.search(head):
-        return None
     end = b"\r\n" if b"\r\n" in data else b"\n"
     if head and not head.endswith(b"\n"):
         head += end
-    return head + OFF.replace(b"\n", end) + (data[table.start():] if table else b"")
+    new = head + OFF.replace(b"\n", end) + (data[table.start():] if table else b"")
+    return new if parsed(new) == {**old, "wiki": "off"} else False
 
 
 def ruled(root):
@@ -54,7 +65,10 @@ def ruled(root):
 
 def check(root):
     found = []
-    if bound(root) is not None:
+    edit = bound(root)
+    if edit is False:
+        found.append(f'add the top-level line wiki = "off" to {BINDINGS} by hand, then repeat the update')
+    elif edit is not None:
         found.append(f'bind wiki = "off" in {BINDINGS}')
     if ruled(root) is not None:
         found.append(f"add the section Wiki to {RULES}")
@@ -63,5 +77,5 @@ def check(root):
 
 def apply(root):
     for name, data in ((BINDINGS, bound(root)), (RULES, ruled(root))):
-        if data is not None:
+        if data:
             (Path(root) / name).write_bytes(data)

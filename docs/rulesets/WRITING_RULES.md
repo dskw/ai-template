@@ -14,7 +14,7 @@
 | D009 | A ruleset file states rules only. Each rule has an id. An id is unique in the rule tables of the ruleset files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 | D011 | The writing rules follow ASD-STE100, Simplified Technical English. |
-| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. |
+| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. D001 and D004 skip each page under `docs/wiki/` and `tools/wiki/`. |
 
 ## Lint exclusions
 | Path |
