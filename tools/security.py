@@ -14,7 +14,14 @@ from tools._lib import PROJECT_FILE, ROOT, any_match, fail, git_dir, load_projec
 EXCLUDED = ("denial of service", "rate limits", "resource exhaustion")
 DEPENDENCY_LIST = "dependency list"
 DEPENDENCY_INSTRUCTIONS = "Check the source, version and known advisories of each new or changed dependency."
-USAGE = "usage: python -m tools.security <scope <commit> | audit [--due] | audit-status | selftest>"
+USAGE = """usage: python -m tools.security <scope <commit> | audit [--due] | audit-status | selftest>
+scope: run it with the start commit of the step or plan. A boundary applies when a path glob or a pattern matches
+  a changed file or line, or with match = "all" when both match in one file. A manifest glob match applies alone.
+  Moves and indentation changes cancel. Both names of a renamed file count. The report omits the source text.
+audit: always run the audit command. audit --due: run it unless a current pass exists.
+audit-status: report the state without a run. Only passed returns zero.
+states: unconfigured (no command), failed (inspect the result locally), stale (no valid result, age at the limit,
+  clock behind the result or inputs changed), passed (current inputs within the age limit)"""
 AUDIT_RECORD = "setup-dependency-audit.json"
 DEFAULT_DAYS = 7
 

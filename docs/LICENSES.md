@@ -1,7 +1,7 @@
 # Licenses
 
 Record outside libraries, assets, copied code and generator inputs here.
-Use [the inventory guide](../tools/LICENSES.md) for the columns, coverage checks and draft game notices.
+Rules D1900 to D1913 of `docs/rulesets/LICENSE_RULES.md` set the columns and the checks.
 
 | Item | Source | License | Author | Attribution | Condition | Version | Scope | Use | Paid |
 |---|---|---|---|---|---|---|---|---|---|

@@ -70,7 +70,7 @@ Exclude it from the count and import file. Skip existing entries and unsolicited
 9. Post the problems that remain. Start the summary with the count. `0 problems` is a valid result.
 
 ## Security review
-1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that `python -m tools.security scope <commit>` prints. The output names the matching paths and patterns. See `tools/SECURITY.md` for the trigger rules.
+1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that `python -m tools.security scope <commit>` prints. The output names the matching paths and patterns. Run `python -m tools.security` for the trigger rules.
 2. First pass: collect candidates in these categories: injection, authentication and authorization, data exposure, cryptography, and the validation of untrusted input. Collect logic races, insecure configuration, the supply chain and code execution through deserialization too.
 3. Second pass: try to prove each candidate false. Keep a candidate only when a concrete exploit path exists: the untrusted input, the code path and the effect.
 4. Drop denial of service, rate limits and resource exhaustion, unless `include` of `[security]` names the category. For each included category, check the limits on work, memory and requests per client and across clients. Drop a candidate that needs an attacker who already controls the machine of the player or the repository.
