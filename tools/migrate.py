@@ -90,8 +90,9 @@ def steps(number, data):
 
 
 def paths(found, old_rules, new_rules):
-    """The moves and removals of a chain: the first source of each target that it moves, and each path that leaves its place."""
-    origin, gone = {}, set()
+    """The moves and removals of a chain: the first source of each target that it moves, each path that leaves its
+    place, and the first source of each path that it removes."""
+    origin, gone, dropped = {}, set(), {}
     for number, script, _ in found:
         if not script:
             continue
@@ -102,9 +103,9 @@ def paths(found, old_rules, new_rules):
         for source, target in moved.items():
             origin[target] = origin.pop(source, source)
         for path in removed:
-            origin.pop(path, None)
+            dropped[path] = origin.pop(path, path)
         gone.update(moved, removed)
-    return origin, gone - origin.keys()
+    return origin, gone - origin.keys(), dropped
 
 
 def load(number, data):
@@ -149,16 +150,34 @@ def apply(root, number, data):
         fail(f"migration {number} left open changes:\n" + "\n".join(left))
 
 
-def preview(root, found, trusted):
-    """The lines of `diff`: each declared change, each script change of a trusted ZIP and each instruction step."""
-    lines = []
+def preview(root, found, trusted, edited=()):
+    """The lines of `diff`: each declared change on the tree that the earlier versions leave, each script change of a
+    trusted ZIP and each instruction step. `edited` names each path to remove that holds local content."""
+    lines, added, taken = [], {}, set()
+
+    def source(path):
+        """The file of today that stands at `path` when this version runs, or None."""
+        return added.get(path) or (path if path not in taken and (root / path).is_file() else None)
+
     for number, script, text in found:
-        if script and trusted:
-            lines += [f"migration {number}: {line}" for line in open_changes(root, number, script)]
-        elif script:
+        if script:
             moved, removed = declared(number, script)
-            lines += [f"migration {number}: move {source} -> {target}" for source, target in moved.items() if (root / source).is_file()]
-            lines += [f"migration {number}: remove {path}" for path in removed if (root / path).is_file()]
+            for old, new in moved.items():
+                first, other = source(old), source(new)
+                if first:
+                    differs = other and (root / other).read_bytes() != (root / first).read_bytes()
+                    lines.append(f"migration {number}: move {old} -> {new}" + (" (conflict: the target exists)" if differs else ""))
+                    taken.add(old)
+                    added.pop(old, None)
+                    added[new] = first
+            for path in removed:
+                first = source(path)
+                if first:
+                    lines.append(f"migration {number}: remove {path}" + (" (local content)" if first in edited else ""))
+                    taken.add(path)
+                    added.pop(path, None)
+            if trusted:
+                lines += [f"migration {number}: {line}" for line in load(number, script)["check"](root)]
         if text:
             lines += [f"instructions {number} step {step}: {condition} {action}" for step, condition, action, _ in steps(number, text)]
     return lines

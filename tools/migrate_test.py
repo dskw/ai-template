@@ -45,6 +45,7 @@ def selftest():
         write(root / "CHANGELOG.md", "old\n")
         write(root / "docs/notes.md", "See docs/IDEAS.md.\n")
         untrusted = migrate.preview(root, [("4.5.0", b"raise RuntimeError\n" + script, TABLE.encode() + ROW.encode())], False)
+        hops = migrate.preview(root, found, False, {"CHANGELOG.md"})
         before = migrate.open_changes(root, "4.5.0", script)
         migrate.apply(root, "4.5.0", script)
         state = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
@@ -52,6 +53,7 @@ def selftest():
         again = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
         write(root / "docs/IDEAS.md", "other\n")
         both = refused(migrate.apply, root, "4.5.0", script)
+        clash = migrate.preview(root, found[:1], False)
         outside = [path.name for path in Path(folder).iterdir()]
     cases = {
         "versions sort by number": list(migrate.versions(files)) == [(3, 0, 0), (4, 5, 0), (4, 10, 0), (5, 0, 0)],
@@ -82,7 +84,12 @@ def selftest():
             "instructions 4.5.0 step 1: The wiki has a dead link. Repair the link.",
         ],
         "a chain follows a path through two moves": migrate.paths(found, rules, rules)
-        == ({"docs/research/IDEAS.md": "docs/IDEAS.md"}, {"docs/IDEAS.md", "docs/design/IDEAS.md", "CHANGELOG.md"}),
+        == ({"docs/research/IDEAS.md": "docs/IDEAS.md"}, {"docs/IDEAS.md", "docs/design/IDEAS.md", "CHANGELOG.md"}, {"CHANGELOG.md": "CHANGELOG.md"}),
+        "a preview follows a path through two moves": hops == [
+            "migration 4.5.0: move docs/IDEAS.md -> docs/design/IDEAS.md", "migration 4.5.0: remove CHANGELOG.md (local content)",
+            "migration 4.6.0: move docs/design/IDEAS.md -> docs/research/IDEAS.md",
+        ],
+        "a preview marks a move onto a different file": clash == ["migration 4.5.0: move docs/IDEAS.md -> docs/design/IDEAS.md (conflict: the target exists)"],
         "a move of a setup file fails": "no project file" in refused(
             migrate.paths, [("4.5.0", script.replace(b"docs/IDEAS.md", b"tools/check.py"), None)], rules, rules),
         "the pending field": migrate.with_pending(b'schema = 2\npending = "4.3.0"\n', "4.5.0") == b'schema = 2\npending = "4.5.0"\n'

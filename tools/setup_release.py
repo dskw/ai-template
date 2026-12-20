@@ -193,7 +193,7 @@ def migration_errors(files, published, number, reason):
                    if not name.startswith(f"{migrate.FOLDER}{number}.")]
     if not errors:
         rules = manifest((ROOT / MANIFEST).read_bytes())
-        gone = migrate.paths(migrate.chain(found, migrate.OLDEST, number), rules, rules)[1]
+        _, gone, _ = migrate.paths(migrate.chain(found, migrate.OLDEST, number), rules, rules)
         errors += [f"{name}: a migration takes this path away, so the release ships no file there" for name in sorted(gone & files.keys())]
     own = any(name.startswith(f"{migrate.FOLDER}{number}.") for name in found)
     if number.endswith(".0.0") and not own and not reason:

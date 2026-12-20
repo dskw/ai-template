@@ -199,6 +199,11 @@ def migrations():
             fail(f"setup_update selftest: unexpected migration preview {diff}")
         if "migration 4.6.0: rewrite docs/notes.md" not in update("diff", "", "--trust-preview"):
             fail("setup_update selftest: a trusted preview shows the script changes")
+        removal = SCRIPT.replace('REMOVED = ["CHANGELOG.md"]', f'REMOVED = ["CHANGELOG.md", "{rules}"]')
+        package(new, "4.6.0", {"AGENTS.md": "base\n", migrate.FOLDER + "4.6.0.py": removal}, 2, owners)
+        for action in ("diff", "apply"):
+            if rules not in update(action, "setup conflicts") or dirty_files(root):
+                fail("setup_update selftest: a migration removed an edited mixed file")
         broken = files | {migrate.FOLDER + "4.6.0.py": script.replace('return ["rewrite docs/notes.md"] if', 'return ["open"] if True or')}
         package(new, "4.6.0", broken, 2, owners)
         update("apply", "migration 4.6.0 left open changes")

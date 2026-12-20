@@ -346,7 +346,12 @@ def update(args):
         fail(f"{LOCK} changed during the update")
     old_rules, rules = manifest(base[MANIFEST]), manifest(new[MANIFEST])
     found = migrate.chain(new, lock(base[LOCK])["version"], number)
-    origin, gone = migrate.paths(found, old_rules, rules)
+    origin, gone, dropped = migrate.paths(found, old_rules, rules)
+    # a removal takes a file with local content: a mixed file stops like a merge conflict, a project file shows in the preview
+    edited = {name for name in dropped.values() if base.get(name) is not None and local(root, name, tracked) not in (None, base[name])}
+    conflicts = sorted(name for name in edited if owner(old_rules, name) == "mixed")
+    if conflicts:
+        fail("setup conflicts, no changes written:\n" + "\n".join(conflicts))
     edits = changes(root, tracked, base, new, current is None, origin, gone)
     old_outputs = generated(root, tracked, old_rules, {})
     modified = [name for name, data in old_outputs.items() if local(root, name, tracked) != data]
@@ -354,7 +359,7 @@ def update(args):
         fail("provider files differ from the installed sources, no changes written:\n" + "\n".join(sorted(modified)))
     preview = args.command == "diff"
     if preview:
-        for line in migrate.preview(root, found, args.trust_preview):
+        for line in migrate.preview(root, found, args.trust_preview, edited):
             print(line)
         return finish(root, revision, args, base, new, installed, tracked, edits, old_outputs, found)
     scripts = True
