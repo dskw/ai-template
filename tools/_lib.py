@@ -566,7 +566,8 @@ def expected_branch():
     milestone = open_milestone()
     if milestone:
         return milestone_branch(milestone)
-    branches = milestone_branches()
+    # the branch of a parked milestone waits for its reopening and is no working branch
+    branches = [b for b in milestone_branches() if not git("log", "-1", "--format=%s", b, "--", check=False).startswith("Milestone parked: ")]
     return branches[0] if branches else load_project()["main_branch"]
 
 

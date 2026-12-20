@@ -22,8 +22,8 @@ flowchart TD
 | D202 | A bug is one behavior that differs from the design or from a feature acceptance. |
 | D203 | A plan implements features, or one part of a feature, or a list of bugs, or a refactor. |
 | D204 | One milestone is open at a time. More than one plan can be active. A feature or a bug belongs to max one active plan. |
-| D205 | Any number of milestones can have the status `draft`. A draft holds a later milestone. It has no branch and no plan, and it takes no bug report. |
-| D206 | A draft gets the next free milestone id. The drafts open in the order of their ids. Only the user changes this order. |
+| D205 | Any number of milestones can have the status `draft`. A draft holds a later milestone. It has no plan and takes no bug report. It has no branch, unless the user parked its milestone. |
+| D206 | A draft gets the next free milestone id. The drafts open in the stored order of the draft rows of `PROGRESS.md`. `python -m tools.milestone_create order` sets it and a parked milestone becomes first. Only the user changes this order. |
 | D207 | Each active plan has the branch `plan/<plan id>` and the worktree `.worktrees/<plan id>/`. `python -m tools.plan_create commit` creates both. |
 | D208 | The main repository holds the milestone branch. The milestone skills, the plan creation and the plan close run there, one at a time. |
 | D209 | Each step, its reviews and the plan review run in the worktree of the plan. One agent writes in one worktree. One session can run the agents of several plans. |

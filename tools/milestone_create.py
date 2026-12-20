@@ -6,6 +6,7 @@ from tools._lib import (
     TEXT_LIMITS,
     commit,
     fail,
+    find_milestone,
     git,
     git_ok,
     load_project,
@@ -16,6 +17,7 @@ from tools._lib import (
     next_id,
     open_milestone,
     parse_check,
+    plans,
     rel,
     require_branch,
     require_main,
@@ -92,7 +94,8 @@ def validate(milestone, all_milestones, draft=True):
 
 
 def drafts():
-    return [m for m in milestones() if m["meta"]["status"] == "draft" and not m["archived"]]
+    """The drafts in the order in which they open: the draft rows of PROGRESS.md, top to bottom."""
+    return progress.draft_order(milestones())
 
 
 def find_draft(milestone_id):
@@ -134,24 +137,109 @@ def save(milestone_id):
         print(f"no change in the draft {milestone_id}")
 
 
-def open_draft(milestone_id):
-    """Opens a committed draft: creates the milestone branch from the main branch and sets the status `open`."""
+def sync_milestones(source):
+    """Makes the milestone files of the checked out branch equal to the ones of another branch."""
+    for line in git("diff", "--name-status", "--no-renames", "HEAD", source, "--", rel(MILESTONES)).splitlines():
+        state, path = line.split("\t", 1)
+        if state == "D":
+            git("rm", "-q", "--", path)
+        else:
+            git("checkout", source, "--", path)
+
+
+def parked_branch(name):
+    """Whether a branch of that name exists and its last commit parked a milestone."""
+    if not git_ok("rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+        return False
+    if not git("log", "-1", "--format=%s", name, "--").startswith("Milestone parked: "):
+        fail(f"the branch {name} exists and holds no parked milestone. Check it, then delete or rename it")
+    return True
+
+
+def open_draft(milestone_id=None):
+    """Opens a committed draft, by default the first draft in the order of PROGRESS.md. It creates the milestone
+    branch from the main branch and sets the status `open`. A parked milestone returns on its kept branch."""
+    if milestone_id is None:
+        if not drafts():
+            fail("no draft milestone")
+        milestone_id = drafts()[0]["id"]
     milestone = find_draft(milestone_id)
     current = open_milestone()
     if current:
         fail(f"milestone {current['id']} is open. One milestone is open at a time")
-    require_branch(load_project()["main_branch"])
+    main_branch = load_project()["main_branch"]
+    require_branch(main_branch)
     if not git_ok("cat-file", "-e", f"HEAD:{milestone['rel']}") or git("status", "--porcelain", "--", milestone["rel"]):
         fail(f"the draft has changes without a commit, run python -m tools.milestone_create commit {milestone_id}")
-    errors = validate(milestone, milestones())
+    name = milestone_branch(milestone)
+    parked = parked_branch(name)
+    errors = validate(milestone, milestones(), draft=not parked)
     if errors:
         fail("\n".join(errors))
-    git("checkout", "-b", milestone_branch(milestone))
+    if parked:
+        git("checkout", name)
+        sync_milestones(main_branch)
+        milestone = find_milestone(milestone_id)
+    else:
+        git("checkout", "-b", name)
     milestone["meta"]["status"] = "open"
     save_milestone(milestone)
     progress.regenerate()
     commit(f"Milestone created: {milestone_id}")
     print(f"Milestone created: {milestone_id}")
+
+
+def park(milestone_id):
+    """Returns the open milestone to `draft`. It needs no plan of the milestone, active or archived. The branch and
+    its commits stay, the main branch gets the milestone files, and the parked milestone becomes the first draft."""
+    milestone = open_milestone()
+    if not milestone or milestone["id"] != milestone_id:
+        fail(f"{milestone_id} is not the open milestone")
+    name = milestone_branch(milestone)
+    require_branch(name)
+    if git("status", "--porcelain"):
+        fail("the work tree has changes without a commit, commit or discard them first")
+    held = [plan["id"] for plan in plans() if plan["meta"]["milestone"] == milestone_id]
+    if held:
+        fail(f"the plans {' '.join(held)} belong to {milestone_id}. Only a milestone without any plan, active or archived, can park")
+    order = [milestone_id] + [item for item in progress.stored_order() if item != milestone_id]
+    milestone["meta"]["status"] = "draft"
+    save_milestone(milestone)
+    progress.regenerate(order)
+    commit(f"Milestone parked: {milestone_id}")
+    main_branch = load_project()["main_branch"]
+    git("checkout", main_branch)
+    sync_milestones(name)
+    progress.regenerate(order)
+    commit(f"Milestone parked: {milestone_id}")
+    print(f"Milestone parked: {milestone_id}. It is the first draft and opens next. The branch {name} stays. Now on {main_branch}")
+
+
+def order(ids):
+    """Sets the opening order of all drafts: the order of their rows in PROGRESS.md."""
+    require_branch()
+    everything = {m["id"]: m for m in milestones()}
+    for item in ids:
+        found = everything.get(item)
+        if not found:
+            fail(f"{item} is no milestone")
+        if found["archived"] or found["meta"]["status"] != "draft":
+            fail(f"{item} is {'archived' if found['archived'] else found['meta']['status']}. Only drafts have an order")
+    duplicates = sorted({item for item in ids if ids.count(item) > 1})
+    if duplicates:
+        fail(f"duplicate id: {' '.join(duplicates)}")
+    missing = [m["id"] for m in drafts() if m["id"] not in ids]
+    if missing:
+        fail(f"the list lacks the drafts {' '.join(missing)}. Name all drafts: {' '.join(m['id'] for m in drafts())}")
+    tracked = set(git("ls-files", "--", rel(MILESTONES)).splitlines())
+    loose = [item for item in ids if everything[item]["rel"] not in tracked]
+    if loose:
+        fail(f"the drafts {' '.join(loose)} have no commit, run python -m tools.milestone_create commit <id>")
+    progress.regenerate(ids)
+    if commit(f"Milestone order set: {' '.join(ids)}", [progress.PROGRESS]):
+        print(f"drafts open in this order: {' '.join(ids)}")
+    else:
+        print("the order is unchanged")
 
 
 def remove(milestone_id):
@@ -167,17 +255,25 @@ def remove(milestone_id):
 
 
 def run(args):
+    if args == ["selftest"]:
+        from tools.milestone_create_test import selftest
+
+        return selftest()
     require_main()
     if args[:1] == ["draft"] and len(args) == 2:
         draft(args[1])
     elif args[:1] == ["commit"] and len(args) == 2:
         save(args[1])
-    elif args[:1] == ["open"] and len(args) == 2:
-        open_draft(args[1])
+    elif args[:1] == ["open"] and len(args) <= 2:
+        open_draft(args[1] if len(args) == 2 else None)
+    elif args[:1] == ["park"] and len(args) == 2:
+        park(args[1])
+    elif args[:1] == ["order"] and len(args) >= 2:
+        order(args[1:])
     elif args[:1] == ["remove"] and len(args) == 2:
         remove(args[1])
     else:
-        fail("usage: python -m tools.milestone_create <draft <name> | commit <id> | open <id> | remove <id>>")
+        fail("usage: python -m tools.milestone_create <draft <name> | commit <id> | open [<id>] | park <id> | order <id> ... | remove <id>>")
 
 
 if __name__ == "__main__":

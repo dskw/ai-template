@@ -59,6 +59,8 @@ from tools._lib import (
     required_steps,
     run as shell,
     save_milestone,
+    plain_state,
+    split_row,
     stopped_ids,
     table_lines,
     take_option,
@@ -90,10 +92,32 @@ def derive(milestone, all_plans):
             row["State"] = "in progress" if references else "open"
 
 
-def progress_text(all_milestones):
+def stored_order():
+    """The ids of the draft rows of PROGRESS.md, in row order. This is the order in which the drafts open."""
+    if not PROGRESS.exists():
+        return []
+    found = []
+    for line in read(PROGRESS).splitlines():
+        cells = split_row(line) if line.startswith("|") else []
+        if len(cells) == len(MILESTONE_HEADER) and plain_state(cells[-1]) == "draft":
+            found.append(cells[0].split(" ")[0])
+    return found
+
+
+def draft_order(all_milestones, order=None):
+    """The drafts in opening order: the given or stored order first, a draft without a row after them by id."""
+    stored = stored_order() if order is None else order
+    found = [m for m in all_milestones if m["meta"]["status"] == "draft" and not m["archived"]]
+    return sorted(found, key=lambda m: (stored.index(m["id"]) if m["id"] in stored else len(stored), m["id"]))
+
+
+def progress_text(all_milestones, order=None):
     # a draft counts from its first commit on, so the table never names a file that the repository does not hold
     tracked = set(git("ls-files", "--", rel(MILESTONES)).splitlines())
     rows = []
+    # the drafts fill the places of the drafts in id order, so the table of a project without an order does not change
+    queue = iter(draft_order(all_milestones, order))
+    all_milestones = [next(queue) if m["meta"]["status"] == "draft" and not m["archived"] else m for m in all_milestones]
     for milestone in all_milestones:
         if milestone["meta"]["status"] == "draft" and milestone["rel"] not in tracked:
             continue
@@ -109,7 +133,7 @@ def progress_text(all_milestones):
     return "\n".join(table_lines(MILESTONE_HEADER, rows)) + "\n"
 
 
-def regenerate():
+def regenerate(order=None):
     # the tables of the milestone belong to the main repository; a worktree of a plan never writes them
     if in_worktree():
         return
@@ -122,7 +146,7 @@ def regenerate():
         derive(milestone, all_plans)
         if before != milestone["features"]:
             save_milestone(milestone)
-    text = progress_text(all_milestones)
+    text = progress_text(all_milestones, order)
     if not PROGRESS.exists() or read(PROGRESS) != text:
         write(PROGRESS, text)
 
@@ -306,9 +330,8 @@ def main_status(milestone):
         for line in holders:
             print(f"  {line}")
     open_status(milestone, found)
-    for draft in milestones():
-        if draft["meta"]["status"] == "draft" and not draft["archived"]:
-            print(f"draft milestone {draft['id']} {draft['name']}")
+    for draft in draft_order(milestones()):
+        print(f"draft milestone {draft['id']} {draft['name']}")
 
 
 def open_status(milestone, found):
