@@ -99,7 +99,7 @@ def review_cases(mode):
         write(root / "docs/milestones/M001-route.md", milestone.replace("draft", "open").replace("\n\n## Bugs", "\n| F01 | Route | new | TEST route passes | M001-P001 | in progress |\n\n## Bugs"))
         plan = Path("docs/plans/M001-P001-route")
         text = plan_create.TEMPLATE.format(id="M001-P001", title="Route", milestone="M001", type="feature", field="features")
-        write(root / plan / "plan.md", text.replace("draft", "in progress").replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Route | TEST route passes | | deep |\n\n## Fix"))
+        write(root / plan / "plan.md", text.replace("draft", "in progress").replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Route | TEST route passes | | deep | |\n\n## Fix"))
         write(root / plan / "plan.md", read(root / plan / "plan.md") + "- COMMAND docs_lint passes\n")
         plan_create.skeleton(root / plan)
         row = dict(zip(PROGRESS_HEADER, ("S01", "F01", "open", "", "")))

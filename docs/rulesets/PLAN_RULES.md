@@ -29,10 +29,10 @@ closed:
 # M003-P002 Save and delete
 
 ## Steps
-| Step | Feature | Text | Verification | Dependencies | Tier |
-|---|---|---|---|---|---|
-| S01 | F02 | Save the route from the route menu in the format of the design | TEST route_save passes | DEP-02 | deep |
-| S02 | F04 | Remove a waypoint on right click | TEST route_delete passes | none | deep |
+| Step | Feature | Text | Verification | Dependencies | Tier | Implements |
+|---|---|---|---|---|---|---|
+| S01 | F02 | Save the route from the route menu in the format of the design | TEST route_save passes | DEP-02 | deep | I01 B01 M01 |
+| S02 | F04 | Remove a waypoint on right click | TEST route_delete passes | none | deep | I02 |
 
 ## Fix steps
 | Step | Feature | Problem | Text | Verification |
@@ -84,6 +84,45 @@ stateDiagram-v2
     progress --> closed: plan_close
     closed --> [*]
 ```
+
+## Implementation file
+```
+# Implementation
+
+## Changes
+| ID | Module or file | Change |
+|---|---|---|
+| I01 | src/route_store.py | Save and load a route in the format of the design |
+| I02 | src/route_menu.py | Remove a waypoint on right click |
+
+## Boundaries
+| ID | Module | Owns | May call |
+|---|---|---|---|
+| B01 | route_store | The route file format | none |
+
+## Messages
+| ID | From | To | Message or event | When |
+|---|---|---|---|---|
+| M01 | route_menu | route_store | save_route | The user picks Save |
+
+## Later changes
+| ID | A developer must be able to change | Where |
+|---|---|---|
+| L01 | The route file format | route_store |
+```
+
+| ID | Rule |
+|---|---|
+| D3100 | `plan-create` writes `implementation.md` into the plan folder before the steps. `python -m tools.plan_create start` creates it with empty tables. |
+| D3101 | The file holds the tables `Changes`, `Boundaries`, `Messages` and `Later changes` as above and no prose. Ids are `I01`, `B01`, `M01` and `L01`, unique in the file. No cell is empty. |
+| D3102 | `Changes` names where each change lives. `Boundaries` names the modules, what each owns and what it may call. `Messages` names the messages or events between modules. `Messages` can hold no row. |
+| D3103 | `Later changes` names what a developer must be able to change later, and the place of that change. |
+| D3104 | A fix plan and a plan whose steps all have the docs check need the table `Changes` only. Each other plan needs all four tables. |
+| D3105 | A step names the ids that it implements in its `Implements` cell, separated by spaces. A research step can leave it empty. The column is optional in a plan file from before it. |
+| D3106 | The plan check refuses an id in `Implements` that the file does not hold, and an id of `Changes` that no step names. |
+| D3107 | The plan check refuses a missing file for a plan that is not running. A running or archived plan without the file passes. |
+| D3108 | The document review of the plan covers the file. The plan review checks the code against it. |
+| D3109 | The file is no research file. It stays in the plan folder and goes to the archive with it. |
 
 ## Plan progress file
 ```

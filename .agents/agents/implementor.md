@@ -29,7 +29,7 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 ## Procedure
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it.
-3. Follow Conventions in `AGENTS.md` with `--role implementor --step <step>`. Read the step row in `plan.md`. Outside a step, use `--goal` with `--trigger wiki`, `--trigger plan` or both `--trigger research` and `--trigger code` for a spike.
+3. Follow Conventions in `AGENTS.md` with `--role implementor --step <step>`. Read the step row in `plan.md` and the rows of `implementation.md` that it names. Outside a step, use `--goal` with `--trigger wiki`, `--trigger plan` or both `--trigger research` and `--trigger code` for a spike.
 4. Read the design sections that the plan names for the step, and the code that the step touches. Before any edit for a review problem, follow `.agents/cases/problem-fix.md`. Before the first write, find each place that the change reaches: callers, tests, fixtures, bindings and data files.
 5. Do the `Action` of each dependency row of the step. The step can meet the trigger of a row that it does not name. Then do the action of that row too and name the row in your notes.
 6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Record needs outside the step in `extensions.md` with their original source under D803. Leave them for plan close.

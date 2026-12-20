@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import project
+from tools import plan_create, project
 from tools._lib import MILESTONES, ROOT, fail, read, run, write, write_bytes
 from tools.environment_test import TOOLS
 from tools.progress import progress_text
@@ -112,8 +112,9 @@ sys.setprofile(profile)
         command(*python, "tools.milestone_create", "open", "M001")
         command(*python, "tools.plan_create", "start", "feature", "route")
         path = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(path).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Draw route | TEST route passes | none | deep |\n\n## Fix")
+        text = read(path).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Draw route | TEST route passes | none | deep | I01 |\n\n## Fix")
         write(path, text + "- TEST route passes\n")
+        write(path.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
         command(*python, "tools.plan_create", "commit")
         command(*python, "tools.step_close", "start", "S01", cwd=root / ".worktrees/M001-P001")
     print("project selftest passed")

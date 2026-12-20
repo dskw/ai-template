@@ -434,7 +434,7 @@ def insert_refactor(feature_id, text, verification, answer):
     step_id = next_id("S", [step["Step"] for step in all_steps(plan)])
     before = plan["progress"][position]["Step"]
     index = next(index for index, step in enumerate(plan["steps"]) if step["Step"] == before)
-    plan["steps"].insert(index, {"Step": step_id, "Feature": feature_id, "Text": text, "Verification": verification, "Dependencies": "none", "Tier": "standard"})
+    plan["steps"].insert(index, {"Step": step_id, "Feature": feature_id, "Text": text, "Verification": verification, "Dependencies": "none", "Tier": "standard", "Implements": ""})
     plan["progress"].insert(position, {"Step": step_id, "Feature": feature_id, "State": "open", "Evidence": "", "Round": ""})
     if feature_id not in plan["ids"]:
         plan["ids"].append(feature_id)
