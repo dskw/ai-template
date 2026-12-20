@@ -1,12 +1,40 @@
 import json
+import re
 import shutil
 import subprocess
 import time
 
-from tools._lib import ROOT, milestone_logs
+from tools._lib import ROOT, milestone_logs, profile_project
 from tools.antigravity_hook import ASK, ASK_REASON
 
-LOCAL_MODEL = "strata/qwen4-35b-a3b-custom-qwen4-abliterated-iq3-xxs"
+LOCAL_DEFAULT = {"endpoint": "http://127.0.0.1:8080", "model": "strata/qwen4-35b-a3b-custom-qwen4-abliterated-iq3-xxs", "context": 262144}
+
+
+def local_errors(project):
+    """The errors of the optional [local] binding: the loopback endpoint, the model as provider/id and the context."""
+    table = project.get("local", {})
+    if not isinstance(table, dict) or set(table) - set(LOCAL_DEFAULT):
+        return ["tools/project.toml: [local] holds only endpoint, model and context"]
+    found = []
+    endpoint, model, context = (table.get(key, LOCAL_DEFAULT[key]) for key in LOCAL_DEFAULT)
+    if not isinstance(endpoint, str) or not re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}", endpoint):
+        found.append("tools/project.toml: [local] endpoint must be a loopback HTTP address with a port and no path")
+    if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.:-]+", model):
+        found.append("tools/project.toml: [local] model must have the form provider/id")
+    if type(context) is not int or context <= 0:
+        found.append("tools/project.toml: [local] context must be a positive integer")
+    return found
+
+
+def local_values(project=None):
+    """The endpoint, the model and the context of the local session: the [local] binding over the defaults."""
+    project = profile_project() if project is None else project
+    if local_errors(project):
+        return dict(LOCAL_DEFAULT)
+    return {**LOCAL_DEFAULT, **project.get("local", {})}
+
+
+LOCAL_ENDPOINT, LOCAL_MODEL, LOCAL_CONTEXT = local_values().values()
 EXTENSION = ".pi/extensions/setup-hooks.ts"
 SETTINGS = ".pi/settings.json"
 MCP = ".pi/mcp.json"
@@ -21,11 +49,12 @@ import { resolve } from "node:path"
 
 const hooks = HOOKS
 const localModel = MODEL
-const refusal = "Use the local Strata model " + localModel + " on http://127.0.0.1:8080/v1."
+const endpoint = ENDPOINT + "/v1"
+const refusal = "Use the local Strata model " + localModel + " on " + endpoint + "."
 
 function local(model) {
   return model?.provider + "/" + model?.id === localModel &&
-    model.api === "openai-completions" && model.baseUrl === "http://127.0.0.1:8080/v1"
+    model.api === "openai-completions" && model.baseUrl === endpoint
 }
 
 export default function setup(pi) {
@@ -189,7 +218,7 @@ def generate(source, matcher):
         for hook in source["hooks"]
         if hook["event"] == "session_start" or matcher(hook, "pi") is not None
     ]
-    text = PLUGIN.replace("MODEL", json.dumps(LOCAL_MODEL)).replace("ASK_PATTERN", json.dumps(ASK.pattern)).replace("ASK_MESSAGE", json.dumps(ASK_REASON))
+    text = PLUGIN.replace("MODEL", json.dumps(LOCAL_MODEL)).replace("ENDPOINT", json.dumps(LOCAL_ENDPOINT)).replace("ASK_PATTERN", json.dumps(ASK.pattern)).replace("ASK_MESSAGE", json.dumps(ASK_REASON))
     return {
         EXTENSION: text.replace("HOOKS", json.dumps(hooks, indent=2)),
         SETTINGS: settings(),
@@ -207,7 +236,7 @@ const [provider, id] = localModel.split("/")
 let aborted = false
 const ctx = {
   cwd: process.cwd(), sessionManager: { getSessionId: () => process.argv[2], getBranch: () => [], getSessionFile: () => "" },
-  model: { provider, id, baseUrl: "http://127.0.0.1:8080/v1", api: "openai-completions" },
+  model: { provider, id, baseUrl: endpoint, api: "openai-completions" },
   ui: { notify() {} }, abort() { aborted = true },
 }
 await handlers.session_start({}, ctx)

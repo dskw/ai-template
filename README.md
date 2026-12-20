@@ -24,7 +24,7 @@ Use Claude Code, Codex, Antigravity or Pi with local Strata. Each session uses o
 - Node.js, for the Mermaid check of the wiki
 - Claude Code, Codex, Antigravity or Pi with local Strata
 
-Pi runs one local task at a time. Use a provider with independent agents for steps that require them. See [Pi with Strata](tools/PROVIDER.md#pi-with-strata).
+Pi runs one local task at a time. Use a provider with independent agents for steps that require them. See [local Pi session](docs/rulesets/SETUP_RULES.md).
 
 ## Use the template
 1. Download the project ZIP and checksum from [Releases](https://github.com/dskw/ai-template/releases/latest). Verify and extract the ZIP per [Setup](tools/SETUP.md).

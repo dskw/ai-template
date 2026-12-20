@@ -26,7 +26,7 @@ When the tool prints `deferred to plan review`, return to step 9 of `step-run` f
 13. Report the count of problems to the caller.
 
 ## Review agents
-For each step review, plan review or short check, follow Routing in `tools/PROVIDER.md` with the printed tier as the minimum.
+For each step review, plan review or short check, follow the routing rules D2527 to D2533 in `docs/rulesets/SETUP_RULES.md` with the printed tier as the minimum.
 Use `--task review` for deep or high-risk reviews only. Otherwise omit `--task`.
 Start each `reviewer` in a fresh context under D2500. Never forward the index.
 For a security review, route a separate `reviewer` with `--task security` on the tier `deep`. Give it the start commit and security scope output.

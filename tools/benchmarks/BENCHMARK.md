@@ -272,7 +272,7 @@ Use labels of 1 to 128 ASCII letters, digits or characters from `._:/@+-`. Keep 
 | Field | Value |
 |---|---|
 | `task`, `checkout` | Unique case ID and full lowercase Git commit hash. Adjust the hash for each case with a separate fixture commit. |
-| `provider`, `profile` | Names from [Routing](../PROVIDER.md#routing). Use one configuration per file. |
+| `provider`, `profile` | Names from routing (rules D2527 to D2533 of `docs/rulesets/SETUP_RULES.md`). Use one configuration per file. |
 | `model` | Observed model label. For multiple tiers use an identifier for the exact observed set. Never infer observations from requested bindings. |
 | `strategy` | Label for the execution procedure, such as `standard` or `bounded-context`. |
 | `controls` | Stable label for the same fixture set, prompts, tests, evaluator, client version, hardware, pricing and token accounting procedure. |
@@ -305,7 +305,7 @@ The candidate profile selects the goal unless both templates specify `--goal`. R
 ### Local Pi
 
 Use `template CHECKOUT pi local standard` and `template CHECKOUT pi local bounded-context` for a local strategy comparison.
-Follow [Pi with Strata](../PROVIDER.md#pi-with-strata) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
+Follow the local Pi session (rules D2537 to D2541 of `docs/rulesets/SETUP_RULES.md`) before the sessions. Verify the pinned Strata service and loaded Qwen weights independently.
 Record the exact model name from Strata in both files. Leave `effort` at `null` for Pi.
 Run sequentially with one model. Stop if the service or model changes. Never send local work to a cloud provider.
 Record zero premium tokens only when the verified run used no premium model. Unknown cost still blocks a recommendation.
