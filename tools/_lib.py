@@ -557,6 +557,18 @@ def asked(plan_dir, agent, tier):
     return [*bound, f"python -m tools.routing request{option} --agent {agent} --tier {tier}"]
 
 
+def asked_review(target, tier, short=False, scope=None):
+    """The lines that a review start or a short check prints: the bound model and the routing command of the target."""
+    provider = os.environ.get("SETUP_PROVIDER")
+    bound = asked_lines("reviewer", tier, profile_project(), provider) if provider else []
+    option = "" if provider else " --provider <session-provider>"
+    command = f"python -m tools.routing review {target}{option}"
+    lines = [*bound, command + (" --short-check" if short else "")]
+    if scope and scope.startswith("security review: yes"):
+        lines.append(command + " --scope security")
+    return lines
+
+
 def require_main():
     if in_worktree():
         fail(f"run this command in the main repository: {main_root()}")

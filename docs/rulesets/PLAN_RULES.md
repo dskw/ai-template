@@ -203,9 +203,9 @@ stateDiagram-v2
 | Record | Writer |
 |---|---|
 | `step started <step> <hash>` | `step_close start` |
-| `step reviewed <step> <prior row count> <scopes>` | `step_close review` |
+| `step reviewed <step> <prior row count> <scopes> tier=<tier>` | `step_close review` |
 | `review deferred <step> <revision> <reason>` | `step_close review` |
-| `review restarted <target> <round> <prior row count> <scopes>` | `step_close review`, `plan_close reviewed` |
+| `review restarted <target> <round> <prior row count> <scopes> tier=<tier>` | `step_close review`, `plan_close reviewed` |
 | `review completed <target> <round> <revision> <scope> <count> <problem ids>` | `step_close complete-review` |
 | `step reverted <step>` | `step_close revert` |
 | `step blocked <step> <problems>` | `step_close block` |
@@ -221,7 +221,7 @@ stateDiagram-v2
 | `bug verified <bug>` | `plan_close verify-bug` |
 | `bug verified withdrawn <bug>` | `plan_close unblock`, `progress drop-bug` |
 | `tuning done` | `plan_close tuning` |
-| `plan reviewed <prior row count> <scopes>` | `plan_close reviewed` |
+| `plan reviewed <prior row count> <scopes> tier=<tier>` | `plan_close reviewed` |
 | `document reviewed` | `plan_create reviewed` |
 | `review passed <hash> <revision>` | `plan_close review-passed` |
 | `plan blocked <problems>` | `plan_close block` |

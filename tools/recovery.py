@@ -6,7 +6,7 @@ from tools._lib import (
     RESEARCH_CHECK,
     ROOT,
     Fail,
-    asked,
+    asked_review,
     find_step,
     git,
     git_ok,
@@ -60,7 +60,7 @@ def review_inputs(plan, step_id, count, base, history, missing):
     tier = "deep" if not step_id and count == 1 else step_close.review_tier(names, step_close.code_folders(), count == 1)
     path = f"{plan['rel']}/evidence" + (f"/{step_id}-test.txt" if step_id else "")
     scope = f"check security scope: python -m tools.security scope {base}" if "security" in missing else None
-    print("\n".join(step_close.review_lines(tier, base, path, project.source_path(), scope) + asked(plan["dir"], "reviewer", tier)))
+    print("\n".join(step_close.review_lines(tier, base, path, project.source_path(), scope) + asked_review(step_id or "plan", tier, scope="security review: yes" if "security" in missing else None)))
 
 
 def step_action(plan, problems, step_id, dirty, history):
