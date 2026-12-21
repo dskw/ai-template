@@ -68,8 +68,10 @@ def inherited_style(history, name, item, excluded, baseline):
                for prior in baseline(old))
 
 
-def vale_alerts(binary, files):
-    code, output = shell([binary, "--output=JSON", "--no-exit", "--config", str(ROOT / ".vale.ini"), *files])
+def vale_alerts(binary, files, cwd=None):
+    """The alerts of Vale per file. Vale matches the globs of its configuration against each path as given, so a relative
+    path counts from `cwd`."""
+    code, output = shell([binary, "--output=JSON", "--no-exit", "--config", str(ROOT / ".vale.ini"), *files], cwd=cwd)
     try:
         if not code:
             return json.loads(output[output.index("{") :])
@@ -227,6 +229,13 @@ def selftest():
             found = vale([str(path)])[0]
             if found:
                 errors.append(f"a long sentence in {name}: {found}")
+        binary = shutil.which("vale")
+        for name, wanted in (("docs/wiki/page.md", 0), ("docs/wiki/group/page.md", 0), ("docs/wiki/group/part/page.md", 0), ("docs/notes/page.md", 1)):
+            write(Path(folder) / name, f"# Case\n\nThe tool writes {TWENTY} and then {TWENTY}.\n")
+            alerts = vale_alerts(binary, [name], cwd=folder) if binary else {}
+            found = [item for items in alerts.values() for item in items if item["Check"] == "Project.SentenceLength"]
+            if len(found) != wanted:
+                errors.append(f"a long sentence in {name}: {len(found)} alerts, expected {wanted}")
     for title, text, wanted in CONTENT_CASES:
         found = content_errors(".agents/skills/case/SKILL.md", f"# Case\n\n{text}\n")
         if len(found) != wanted:

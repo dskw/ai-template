@@ -137,6 +137,16 @@ def check_wiki():
         for mode in (["check"], ["links"], []):
             if "wiki off" not in command(*mode):
                 fail("wiki selftest: a wiki that is off still ran " + " ".join(mode or ["the build"]))
+        write(wiki / page, guide + "Changed while off.\n")
+        command("check")
+        if "Changed while off." in read(output):
+            fail("wiki selftest: a check wrote the offline copy with the wiki off")
+        command()
+        if "Changed while off." not in read(output):
+            fail("wiki selftest: the offline copy is stale after a page change with the wiki off")
+        (wiki / "broken.md").write_bytes("# Broken\n".encode("utf-16"))
+        if "wiki off" not in command():
+            fail("wiki selftest: a page that the build cannot read fails the build with the wiki off")
 
 
 def check_figures(wiki, page, command):

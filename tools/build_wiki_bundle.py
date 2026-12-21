@@ -7,7 +7,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from tools._lib import DOCS, PROJECT_FILE, ROOT, WIKI_OFF, fail, load_project, main, read, run as shell, tree_files, wiki_off, write_bytes
+from tools._lib import DOCS, PROJECT_FILE, ROOT, WIKI_OFF, Fail, fail, load_project, main, read, run as shell, tree_files, wiki_off, write_bytes
 
 WIKI = DOCS / "wiki"
 ASSETS = WIKI / "assets"
@@ -451,6 +451,12 @@ def run(args):
     if args == ["selftest"]:
         return selftest()
     if wiki_off():
+        if not args:
+            # a migration or a hand edit changes a page also while the wiki is off, so the offline copy follows the pages
+            try:
+                bundle(pages(), refresh=True)
+            except (Fail, OSError, UnicodeDecodeError):
+                pass  # a wiki that is off passes (D2446), also with a page that the build cannot read
         print(WIKI_OFF)
         return
     if args in (["check"], ["check", "bundle"]):

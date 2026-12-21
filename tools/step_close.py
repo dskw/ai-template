@@ -216,7 +216,9 @@ def review(step_id, full=False):
     tier = review_tier(changed_since(base if count == 0 else last_commit(subject) or base), code_folders(), count == 0)
     if restart:
         tier = reviews.restart_tier(problems, step_id, tier)
-    if error := missing_evidence_error(plan, step_id, find_step(plan, step_id)["Verification"]):
+    verification = find_step(plan, step_id)["Verification"]
+    manual_note(plan, step_id, verification)
+    if error := missing_evidence_error(plan, step_id, verification):
         fail(error)
     scope = security.scope(base) if count == 0 or restart else None
     paths = step_commit_paths(plan, step_id, [problems.path])
@@ -237,6 +239,15 @@ def review(step_id, full=False):
     reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths, tier)
     print(f"review round {count + 1} of step {step_id}")
     print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked_review(step_id, tier, scope=scope)))
+
+
+def manual_note(plan, step_id, verification):
+    """Writes the evidence file of a step with a MANUAL check that has no run yet. The step gate records the answer of
+    that check after the review, and the test tool runs no MANUAL check, so the review start has no run to commit."""
+    check = parse_check(verification)
+    path = test.evidence_path(plan, step_id)
+    if check and check[0] == "MANUAL" and not path.is_file():
+        write(path, f"manual check {check[1]}: the step gate records the answer after the review\n")
 
 
 def missing_evidence_error(plan, step_id, verification):
@@ -1273,6 +1284,19 @@ def commit_cases():
         path.write_text("run", encoding="utf-8")
         if missing_evidence_error(sample, "S01", RESEARCH_CHECK):
             errors.append("a review start with the evidence file is refused")
+    with tempfile.TemporaryDirectory() as folder:
+        sample = {"dir": Path(folder)}
+        manual_note(sample, "S01", "TEST sample passes")
+        if test.evidence_path(sample, "S01").exists():
+            errors.append("a step with a TEST check gets an evidence file without a run")
+        manual_note(sample, "S01", "MANUAL look")
+        if missing_evidence_error(sample, "S01", "MANUAL look") or test.evidence_runs(sample, "S01"):
+            errors.append("a review start of a step with only a MANUAL check is refused, or its note counts as a run")
+        test.append_evidence(sample, "S01", "probe", "TEST", 0, "ok")
+        before = read(test.evidence_path(sample, "S01"))
+        manual_note(sample, "S01", "MANUAL look")
+        if read(test.evidence_path(sample, "S01")) != before:
+            errors.append("the note of a MANUAL check replaces the runs of the evidence file")
     diagnosis, fix = {"Verification": RESEARCH_CHECK}, {"Verification": "TEST sample passes"}
     bugs = {"field": "bugs", "steps": [diagnosis, fix]}
     for name, plan, step, wanted in (
