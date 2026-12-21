@@ -45,8 +45,8 @@ ESCALATIONS = {
 
 
 def known_roles():
-    """The roles of a request: the worker, the excerpt roles and each agent definition."""
-    return {"worker", *ROLES.values(), *(path.stem for path in (ROOT / ".agents" / "source" / "agents").glob("*.md"))}
+    """The roles of a request: the worker, the roles of the template and each agent definition of the project."""
+    return {"worker", "implementor", "reviewer", "researcher", LEAD, *ROLES.values(), *(path.stem for path in (ROOT / ".agents" / "source" / "agents").glob("*.md"))}
 
 
 def teams(provider, project):
