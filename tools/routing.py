@@ -107,7 +107,7 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         if agent not in ("worker", required):
             fail(f"Use the full {required} for {task}")
         agent = required
-    tier = max(tier, TASKS.get(task, "light"), "standard" if agent == LEAD else "light", key=MODEL_TIERS.index)
+    tier = max(tier, TASKS.get(task, "light"), "deep" if agent == LEAD else "light", key=MODEL_TIERS.index)
     excerpt = agent in ROLES.values()
     if excerpt and tier != "light":
         fail("Excerpt workers run on light. Select the responsible full agent.")
@@ -450,8 +450,7 @@ def selftest():
         "independent review": choose("codex", task="review", free_slots=0).get("blocked"),
         "client facts": gravity["client"]["native"] is None and gravity["client"]["free_slots"] is None,
         "unknown role": rejected("codex", agent="another"),
-        "lead team": (lead["agent"], lead["tier"], lead["teams"], lead["depth"]) == ("lead", "standard", True, 2) and "blocked" not in lead,
-        "lead for a structure": choose("claude", agent=LEAD, task="architecture")["tier"] == "deep",
+        "lead team": (lead["agent"], lead["tier"], lead["teams"], lead["depth"]) == ("lead", "deep", True, 2) and "blocked" not in lead,
         "no lead without layers": choose("pi", agent=LEAD).get("blocked") and not choose("pi")["teams"],
         "no lead without a slot": choose("codex", agent=LEAD, free_slots=0)["blocked"] == NO_TEAM,
         "teams off": route("claude", project={"teams": "off"}, environment={}, agent=LEAD)["blocked"] == NO_TEAM,

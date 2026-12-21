@@ -21,6 +21,7 @@ from tools._lib import (
     lifted_files,
     main,
     main_root,
+    merging,
     outside,
     read,
     read_meta,
@@ -30,7 +31,7 @@ from tools._lib import (
 GENERATED_MESSAGE = "Generated file. Edit the source and run the generator."
 OUTSIDE_MESSAGE = "Outside the repository. An agent writes only inside the repository, a temporary file into its tmp folders."
 TOOL_MESSAGE = "Write protected. Every write to this file goes through a tool, see docs/rulesets/ACCESS_RULES.md."
-ORCHESTRATOR_MESSAGE = "The main session orchestrates and writes no source or test file. Start a lead for this work, see the skill team-run."
+ORCHESTRATOR_MESSAGE = "The main session orchestrates and writes no source or test file, see D2552 and D2557 of docs/rulesets/SETUP_RULES.md. Start a lead for this work with the skill team-run."
 # a provider whose hook input names no agent, or that runs no lead team: its main session keeps its writes
 NO_TEAM_HOOKS = ("antigravity", "pi")
 # the first write of an agent binds it to the root of that write; a binding older than this many seconds goes away
@@ -107,15 +108,16 @@ def orchestrator_reason(name, data, project, provider=None, worktree=False):
     """The refusal of a source or test write of the main session that orchestrates lead teams, or None. The session
     of the main repository writes such a file in no checkout, so the path can lie in a worktree. An agent, a session
     that started in a worktree and a project with `teams = "off"` keep their writes."""
-    if data.get("agent_id") or worktree or provider in NO_TEAM_HOOKS or project.get("teams", "on") == "off":
+    if data.get("agent_id") or data.get("agent_type") or worktree or provider in NO_TEAM_HOOKS or project.get("teams", "on") == "off":
         return None
-    roots = tuple(root.rstrip("/") + "/" for entry in project.get("language", []) for root in entry["source"] + entry["tests"])
-    path = re.sub(r"^\.worktrees/[^/]+/", "", name)
+    roots = tuple(root.removeprefix("./").rstrip("/").lower() + "/" for entry in project.get("language", []) for root in entry["source"] + entry["tests"])
+    path = re.sub(r"^\.worktrees/[^/]+/", "", name).lower()
     return ORCHESTRATOR_MESSAGE if roots and path.startswith(roots) else None
 
 
 def session_reason(name, data):
-    if data.get("agent_id") or in_worktree() or not PROJECT_FILE.exists():
+    # a skill gives the main session the conflicts of an unfinished merge in the main repository
+    if data.get("agent_id") or data.get("agent_type") or in_worktree() or not PROJECT_FILE.exists() or merging():
         return None
     try:
         project = tomllib.loads(read(PROJECT_FILE))
@@ -139,6 +141,9 @@ def selftest():
         ("a provider with one session", orchestrator_reason("src/a.ts", {}, project, "pi"), False),
         ("a provider with lead teams", orchestrator_reason("src/a.ts", {}, project, "codex"), True),
         ("a project without language bindings", orchestrator_reason("src/a.ts", {}, {}), False),
+        ("an agent that the hook input names by its type alone", orchestrator_reason("src/a.ts", {"agent_type": "lead"}, project), False),
+        ("another case of a source root", orchestrator_reason("SRC/a.ts", {}, project), True),
+        ("a source root with a leading dot", orchestrator_reason("src/a.ts", {}, {"language": [{"source": ["./src"], "tests": []}]}), True),
     ]
     failed = [title for title, found, wanted in cases if bool(found) != wanted]
     if failed:

@@ -25,14 +25,14 @@ The task names nothing that this procedure reads itself.
 5. For a goal without a plan, follow Conventions in `AGENTS.md` with `--role main --goal "<goal>"`. Divide the goal into parts, do them and verify the result with the checks of the project.
 6. Finish a part that you understand yourself. Start an `implementor` for an independent part of larger work, and keep the integration. One agent writes in the worktree at a time. Give each agent the lowest tier that fits its part.
 7. Start each agent as the section Delegation of `docs/rulesets/SETUP_RULES.md` names it. Stay within your number of agents. Never start a lead.
-8. A review runs in a fresh `reviewer`. Never review a change yourself that you wrote or integrated.
+8. A review runs in a fresh `reviewer`. Never check a change yourself that you wrote or integrated. Start a fresh `reviewer` also for a check that a rule gives the main session.
 9. When the session cannot start an agent, end with the launch that you need: the role, the tier and the task.
-10. Never ask the user and never pass an answer of the user. When a command needs `--answer`, `--confirmed` or an approval, end with the question and that command.
-11. Commit the work before you end. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
+10. Never ask the user and never pass an answer of the user. When a command needs `--answer`, `--confirmed` or an approval, end with the question and that command. Never run a step of a skill that belongs to the main repository. End with that step and its folder.
+11. Wait for the report of each agent that you started. Commit the work before you end. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
 
 ## Output
 Max 20 lines:
 1. The state: done, a question for the user, a launch that you need, or blocked with its cause.
 2. What changed since your start: the closed steps, the commits and each check with its result.
-3. For a question, the exact text for the user, its options and the command that takes the answer.
+3. For a question, the exact text for the user, its options, and the command that takes the answer with its folder.
 4. In one or two lines, what you skipped or left unchecked, and each risk.

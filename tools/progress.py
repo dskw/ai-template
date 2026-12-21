@@ -326,6 +326,10 @@ def main_status(milestone):
             print(f"plan {plan['id']}: {plan['meta']['status']} in the worktree {worktree_path(plan['id'])}")
     if not found:
         print("no active plan")
+    from tools import team
+
+    for name, path, _ in team.opened(main_root()):
+        print(f"team work {name}: no plan binds it, in the worktree {path}")
     if len(found) > 1:
         print("each agent starts in the worktree of its plan: change the directory right before each agent start")
     bindings = load_project()

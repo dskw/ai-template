@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools._lib import TOOL_COMMIT, Fail, dirty_files, fail, in_worktree, main, main_root, run as shell
+from tools._lib import PROJECT_FILE, TOOL_COMMIT, Fail, active_plans, dirty_files, fail, in_worktree, main, main_root, merged, run as shell
 
 NAME = r"[a-z][a-z0-9-]{0,39}"
 USAGE = "usage: python -m tools.team open NAME | close NAME | drop NAME | list | selftest"
@@ -59,12 +59,19 @@ def opened(home):
     return found
 
 
+def base_of(home, name):
+    """The branch that the team work started on, or None for a work without that record."""
+    return git(home, "config", "--get", f"team.{name}.base", check=False)[1] or None
+
+
 def open_work(home, name):
-    """Creates the branch and the worktree from HEAD. A second call changes nothing."""
+    """Creates the branch and the worktree from HEAD and records the current branch as the base. A second call
+    changes nothing."""
     branch, path = place(home, name)
     require_clean(home)
     if not exists(home, branch):
         git(home, "branch", branch, "HEAD")
+        git(home, "config", f"team.{name}.base", current(home))
     if not path.exists():
         git(home, "worktree", "add", str(path), branch)
     print(f"team worktree: {path}")
@@ -80,6 +87,7 @@ def remove(home, name):
     git(home, "worktree", "prune")
     if exists(home, branch):
         git(home, "branch", "-D", branch)
+    git(home, "config", "--remove-section", f"team.{name}", check=False)
 
 
 def drop(home, name):
@@ -118,6 +126,9 @@ def close(home, name, run_checks=checks):
     require_clean(home)
     if not exists(home, branch):
         fail(f"no team work {name}")
+    base = base_of(home, name)
+    if base and base != current(home):
+        fail(f"the team work {name} started on {base}: check out {base} first, or drop the work when that branch is gone")
     if path.exists() and dirty_files(path):
         fail(f"the team worktree {path} has uncommitted changes: commit or undo them first")
     if ahead(home, branch) == 0:
@@ -126,11 +137,18 @@ def close(home, name, run_checks=checks):
         return
     if not path.exists():
         fail(f"the team worktree {path} is missing")
+    start = git(home, "rev-parse", "HEAD")[1]
     catch_up(home, branch, path)
     failure = run_checks(path)
     if failure:
         fail(f"team close stopped before the merge:\n{failure}")
-    git(home, "merge", "--no-ff", "-m", f"Team work merged: {name}", branch, tool=True)
+    # the checks ran on the tree of this commit: a later commit of the main repository needs a new run
+    if git(home, "rev-parse", "HEAD")[1] != start or dirty_files(home):
+        fail("the main repository changed during the checks: run close again")
+    code, output = git(home, "merge", "--no-ff", "-m", f"Team work merged: {name}", branch, check=False, tool=True)
+    if code != 0:
+        git(home, "merge", "--abort", check=False)
+        fail(f"the merge of {branch} failed, the main repository is unchanged:\n{output}")
     remove(home, name)
     print(f"team work {name} merged")
 
@@ -141,7 +159,7 @@ def show(home):
     if not works:
         print("no team work")
     for name, path, branch in works:
-        state = "dirty" if dirty_files(path) else "clean"
+        state = "missing" if not path.exists() else "dirty" if dirty_files(path) else "clean"
         print(f"{name} {path} {ahead(home, branch)} ahead {state}")
 
 
@@ -212,6 +230,19 @@ def selftest():
         refused("a conflict", close, home, "clash", text="resolve the conflict", run_checks=lambda p: None)
         if merging(home) or merging(clash) or git_(home, "rev-parse", "HEAD") != before or dirty_files(clash) or dirty_files(home):
             errors.append("a conflict must leave both checkouts without a merge in progress")
+        open_work(home, "moved")
+        moved = home / ".worktrees" / "team-moved"
+        save(moved, "e.txt", "team\n", "team file")
+        refused("a main repository that moves during the checks", close, home, "moved", text="changed during the checks",
+                run_checks=lambda p: save(home, "f.txt", "main\n", "main moves"))
+        if (home / "e.txt").exists() or merging(home):
+            errors.append("a moved main repository must stay without the merge")
+        git_(home, "checkout", "-q", "-b", "other")
+        refused("a close on another branch", close, home, "moved", text="started on main", run_checks=lambda p: None)
+        git_(home, "checkout", "-q", "main")
+        close(home, "moved", run_checks=lambda p: None)
+        if not (home / "e.txt").exists() or base_of(home, "moved"):
+            errors.append("a second close must merge the work and remove the record of its base")
         show(home)
         drop(home, "clash")
         if clash.exists() or exists(home, "team/clash"):
@@ -223,6 +254,16 @@ def selftest():
     print("team selftest passed")
 
 
+def plan_in_close():
+    """The plan whose merge waits for the end of its close in the main repository, or None."""
+    if not PROJECT_FILE.exists():
+        return None
+    try:
+        return next((plan["id"] for plan in active_plans() if merged(plan["id"])), None)
+    except Fail:
+        return None
+
+
 def run(args):
     if args == ["selftest"]:
         return selftest()
@@ -231,6 +272,8 @@ def run(args):
     if len(args) == 2 and args[0] in ("open", "close", "drop"):
         if in_worktree():
             fail(f"run this command in the main repository: {main_root()}")
+        if args[0] == "close" and (plan := plan_in_close()):
+            fail(f"plan {plan} is in close. Finish plan-close first: its gate refuses a change after the merge of the plan")
         function = {"open": open_work, "close": close, "drop": drop}[args[0]]
         return function(main_root(), args[1])
     fail(USAGE)
