@@ -587,6 +587,8 @@ def require_worktree(plan_id=None):
 
 def expected_branch():
     if in_worktree():
+        if ROOT.name.startswith("team-"):
+            return f"team/{ROOT.name.removeprefix('team-')}"
         return plan_branch(ROOT.name)
     milestone = open_milestone()
     if milestone:

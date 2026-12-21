@@ -5,6 +5,7 @@ from pathlib import Path
 
 from tools import check_package, project, test
 from tools._lib import (
+    ROOT,
     BUG_HEADER,
     BUG_ID,
     OLD_BUG_HEADERS,
@@ -45,6 +46,7 @@ from tools._lib import (
     git_dir,
     merging,
     main,
+    main_root,
     milestones,
     next_id,
     open_milestone,
@@ -264,6 +266,10 @@ def status():
     if not in_worktree():
         return main_status(milestone)
     plan = active_plan()
+    if not plan and ROOT.name.startswith("team-"):
+        name = ROOT.name.removeprefix("team-")
+        print(f"team work {name}: no plan binds it. Close it in the main repository with python -m tools.team close {name}")
+        return
     if not plan:
         print(f"the branch {branch()} has no active plan, work in the main repository")
         return
@@ -321,6 +327,10 @@ def main_status(milestone):
             print(f"plan {plan['id']}: {plan['meta']['status']} in the worktree {worktree_path(plan['id'])}")
     if not found:
         print("no active plan")
+    from tools import team
+
+    for name, path, _ in team.opened(main_root()):
+        print(f"team work {name}: no plan binds it, in the worktree {path}")
     if len(found) > 1:
         print("each agent starts in the worktree of its plan: change the directory right before each agent start")
     bindings = load_project()

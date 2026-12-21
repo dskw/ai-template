@@ -2,7 +2,7 @@ import datetime
 import os
 import shutil
 
-from tools import licenses, milestone_create, progress, reports, security, test
+from tools import licenses, milestone_create, progress, reports, security, team, test
 from tools._lib import (
     CHANGELOG,
     Fail,
@@ -25,6 +25,7 @@ from tools._lib import (
     git_dir,
     load_project,
     main,
+    main_root,
     milestone_branch,
     milestones,
     open_milestone,
@@ -308,6 +309,9 @@ def close():
     milestone = open_milestone()
     if milestone:
         require_branch(milestone_branch(milestone))
+        works = [name for name, *_ in team.opened(main_root())]
+        if works:
+            fail(f"close or drop each team work first: {', '.join(works)}. The close of the milestone squashes its branch")
         gate(milestone, False)
         archive(milestone)
     elif not closed_branch():

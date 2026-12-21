@@ -30,6 +30,7 @@ def mapped(data):
             values["limit"] = last - first + 1
     return {
         "hook_event_name": data.get("hookEventName"),
+        "provider": "antigravity",
         "session_id": data.get("conversationId"),
         "cwd": data.get("cwd"),
         "tool_use_id": call.get("id"),

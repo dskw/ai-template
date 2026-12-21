@@ -107,6 +107,8 @@ def errors():
     found += reviews.binding_errors(project)
     if project.get("wiki", "on") not in WIKI:
         found.append("tools/project.toml: wiki must be 'on' or 'off'")
+    if project.get("teams", "on") not in ("on", "off"):
+        found.append("tools/project.toml: teams must be 'on' or 'off'")
     if not is_text_list(project.get("on_demand", [])):
         found.append("tools/project.toml: on_demand must be a list of check names")
     review = project.get("review_commands", [])

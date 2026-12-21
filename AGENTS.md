@@ -13,8 +13,10 @@ Run `python -m tools.progress status` at session start when no hook injected its
 ## Skills
 - The main session orchestrates: it runs the tools, asks the user and reads the agent reports.
 - The `implementor` agent writes the code, the `reviewer` agent reviews it and the `researcher` agent writes a research file.
+- With lead teams, the main session writes no source and no test file. It starts one `lead` per worktree with `team-run`. A lead takes the part of the main session there.
 - Delegate by the section Delegation of `docs/rulesets/SETUP_RULES.md`. Read it before a launch or a GPU job.
 - `worker-batch`: split independent read-only work across light agents. Keep one writer per worktree.
+- `team-run`: orchestrates one lead per plan worktree and per work that no plan binds. Use it in the main repository when the provider runs lead teams.
 - Before each command with `--answer`, ask the user in the chat and wait for the answer. A request for a change is not its approval. Run that command alone.
 - An agent task holds the goal and only what the agent cannot read itself. It holds no implementation step, no test instruction, no memory, no step row and no dependency row. See `docs/rulesets/SETUP_RULES.md`, section Agent tasks.
 - `setup-finding`: classify by cause. Keep local needs private. File shared findings on GitHub automatically. A plan hands them to the main session at close.

@@ -275,7 +275,7 @@ sequenceDiagram
 | D1009 | A delegated agent first compares its directory with the worktree of its task, then reads the memory index. It follows each memory whose readers name it or `all`, like the main session. |
 | D1010 | A memory of the types user and feedback adds its conditions to each skill step that it touches. A skill step never overrides such a memory. |
 | D1011 | Tuning requests of a manual check belong to the step of the check, also when they touch an earlier step of the feature. |
-| D1012 | The `implementor` agent writes the code and the documents of a step in a fresh context. The main session runs the tools and reads the reports. |
+| D1012 | The `implementor` agent writes the code and the documents of a step in a fresh context, or the lead of the worktree under D2554. The main session runs the tools and reads the reports. |
 | D1013 | In a research step the `researcher` agent takes the place of the implementor. The document review of the research file is the review of the step. |
 | D1014 | A step revert keeps the commits outside the step: memories, setup findings, milestone files and other plans. It names each kept commit. |
 | D1015 | A bug that sits in a test has a mutation run as its failing run. `python -m tools.test <name> --mutation <patch> --step <step>` is the only way of a mutation run. The patch breaks the behavior that the test guards. No commit holds it. |

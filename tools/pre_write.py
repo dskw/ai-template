@@ -1,11 +1,14 @@
 import os
+import re
 import sys
 import time
+import tomllib
 
 from tools._lib import (
     DRAFT_ONLY,
     GENERATED,
     PARK_BRANCH,
+    PROJECT_FILE,
     ROOT,
     SHARED,
     TOOL_OWNED,
@@ -18,6 +21,7 @@ from tools._lib import (
     lifted_files,
     main,
     main_root,
+    merging,
     outside,
     read,
     read_meta,
@@ -27,6 +31,9 @@ from tools._lib import (
 GENERATED_MESSAGE = "Generated file. Edit the source and run the generator."
 OUTSIDE_MESSAGE = "Outside the repository. An agent writes only inside the repository, a temporary file into its tmp folders."
 TOOL_MESSAGE = "Write protected. Every write to this file goes through a tool, see docs/rulesets/ACCESS_RULES.md."
+ORCHESTRATOR_MESSAGE = "The main session orchestrates and writes no source or test file, see D2552 and D2557 of docs/rulesets/SETUP_RULES.md. Start a lead for this work with the skill team-run."
+# a provider whose hook input names no agent, or that runs no lead team: its main session keeps its writes
+NO_TEAM_HOOKS = ("antigravity", "pi")
 # the first write of an agent binds it to the root of that write; a binding older than this many seconds goes away
 BINDING_AGE = 7 * 24 * 3600
 
@@ -97,13 +104,62 @@ def agent_reason(data):
     return f"The agent writes in {bound}. One agent writes in one worktree: start a new agent for this worktree."
 
 
+def orchestrator_reason(name, data, project, provider=None, worktree=False):
+    """The refusal of a source or test write of the main session that orchestrates lead teams, or None. The session
+    of the main repository writes such a file in no checkout, so the path can lie in a worktree. An agent, a session
+    that started in a worktree and a project with `teams = "off"` keep their writes."""
+    if data.get("agent_id") or data.get("agent_type") or worktree or provider in NO_TEAM_HOOKS or project.get("teams", "on") == "off":
+        return None
+    roots = tuple(root.removeprefix("./").rstrip("/").lower() + "/" for entry in project.get("language", []) for root in entry["source"] + entry["tests"])
+    path = re.sub(r"^\.worktrees/[^/]+/", "", name).lower()
+    return ORCHESTRATOR_MESSAGE if roots and path.startswith(roots) else None
+
+
+def session_reason(name, data):
+    # a skill gives the main session the conflicts of an unfinished merge in the main repository
+    if data.get("agent_id") or data.get("agent_type") or in_worktree() or not PROJECT_FILE.exists() or merging():
+        return None
+    try:
+        project = tomllib.loads(read(PROJECT_FILE))
+    except tomllib.TOMLDecodeError:
+        return None
+    return orchestrator_reason(name, data, project, os.environ.get("SETUP_PROVIDER") or data.get("provider"))
+
+
+def selftest():
+    project = {"language": [{"source": ["src"], "tests": ["tests/"]}]}
+    agent = {"agent_id": "a1", "agent_type": "lead"}
+    cases = [
+        ("the main session writes a source file", orchestrator_reason("src/a.ts", {}, project), True),
+        ("the main session writes a test file of a worktree", orchestrator_reason(".worktrees/M001-P001/tests/a.ts", {}, project), True),
+        ("the main session writes a document", orchestrator_reason("docs/design/a.md", {}, project), False),
+        ("a folder with the start of a source root", orchestrator_reason("srcs/a.ts", {}, project), False),
+        ("an agent writes a source file", orchestrator_reason("src/a.ts", agent, project), False),
+        ("a session of a worktree writes a source file", orchestrator_reason("src/a.ts", {}, project, worktree=True), False),
+        ("a project with teams off", orchestrator_reason("src/a.ts", {}, {**project, "teams": "off"}), False),
+        ("a provider without agents in its hook input", orchestrator_reason("src/a.ts", {}, project, "antigravity"), False),
+        ("a provider with one session", orchestrator_reason("src/a.ts", {}, project, "pi"), False),
+        ("a provider with lead teams", orchestrator_reason("src/a.ts", {}, project, "codex"), True),
+        ("a project without language bindings", orchestrator_reason("src/a.ts", {}, {}), False),
+        ("an agent that the hook input names by its type alone", orchestrator_reason("src/a.ts", {"agent_type": "lead"}, project), False),
+        ("another case of a source root", orchestrator_reason("SRC/a.ts", {}, project), True),
+        ("a source root with a leading dot", orchestrator_reason("src/a.ts", {}, {"language": [{"source": ["./src"], "tests": []}]}), True),
+    ]
+    failed = [title for title, found, wanted in cases if bool(found) != wanted]
+    if failed:
+        raise Fail("pre_write selftest failed:\n" + "\n".join(failed))
+    print(f"pre_write selftest passed: {len(cases)} checks")
+
+
 def run(args):
+    if args == ["selftest"]:
+        return selftest()
     data = {} if args else hook_input()
     code, paths = split_hook("pre_write", [], data, args)
     lifted = lifted_files()[1] if any(any_match(name, TOOL_OWNED + DRAFT_ONLY) for name, _ in paths) else []
     reviewer = data.get("agent_type") == "reviewer" and bool(data.get("agent_id"))
     for name, kind in paths:
-        reason = block_reason(name, kind, lifted, reviewer) or (None if outside(name) else agent_reason(data))
+        reason = block_reason(name, kind, lifted, reviewer) or (None if outside(name) else agent_reason(data) or session_reason(name, data))
         if reason:
             print(f"{name}: {reason}", file=sys.stderr)
             code = 2
