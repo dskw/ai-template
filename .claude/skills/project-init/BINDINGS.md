@@ -72,7 +72,7 @@ deep = "opus"
 [models.codex]
 light = { model = "gpt-6-luna", effort = "high" }
 standard = { model = "gpt-6.2-sol", effort = "medium" }
-deep = { model = "gpt-6.3-astra", effort = "high" }
+deep = { model = "gpt-6.3-astra", effort = "medium" }
 
 [security]
 audit = "pip-audit"

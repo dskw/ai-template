@@ -10,8 +10,8 @@ The rules are in `docs/rulesets/SETUP_RULES.md`, section Delegation, D2551 to D2
 1. Run `python -m tools.progress status` in the main repository. Run `python -m tools.routing capabilities --provider NAME --free-slots N`. Stop this skill when `teams` is false. One session per worktree runs the work then.
 2. List the work: each active plan with its worktree, and each goal of the user that no plan binds. For such a goal, run `python -m tools.team open NAME` and take the printed worktree.
 3. Divide the free slots. Each lead takes one slot, and the rest are the agents of the leads. Queue the work that gets no slot.
-4. For each lead, run `python -m tools.routing request --agent lead` in its worktree. Resolve each `blocked` condition first.
-5. Start the leads together. The task of a lead holds its worktree, the plan folder or the goal, its number of agents and the marker of the request. Follow D2500 to D2506 and the title rule D2524.
+4. For each lead, run `python -m tools.routing request --agent lead` in its worktree. It selects `standard`. Add `--task architecture` only for a structural decision. Resolve each `blocked` condition first.
+5. Start the leads together. The task of a lead holds its worktree and the plan folder or the goal. It also holds its tier, its number of agents and the marker of the request. Follow D2500 to D2506 and the title rule D2524.
 6. When a lead ends with a question, ask the user in the chat and wait. Run the named command with the answer alone, as `cd <folder> && <command>` in the folder that the lead names. Run each step that the lead returns for the main repository there. Resume the lead with the answer and the output. Start a fresh lead for the worktree when the client cannot resume one.
 7. When a lead ends with a launch that it needs, run the routing request in its worktree and start that agent. Give its report to the lead.
 8. When a lead ends blocked, report the cause to the user with the options that the status of its worktree prints.
