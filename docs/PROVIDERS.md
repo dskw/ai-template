@@ -54,7 +54,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Antigravity: provider memory | Not verified. The documentation names no configuration key. |
 | Antigravity: question tool | `ask_question` with questions, options and multiple select. |
 | Claude Code: an agent that starts agents | Three layers below the main session. A probe of December 2026 started an agent of a defined role at the second layer. The agent of the third layer had no `Agent` tool. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` changes the depth, read in the documentation. |
-| Claude Code: hook input at the second layer | `agent_type` names the role there. The command guard refused a command of a reviewer that a subagent started. The write refusal at that layer has no run yet. |
+| Claude Code: hook input at the second layer | `agent_type` names the role there. A probe of December 2026 ran a native `lead` that started an implementor and a reviewer. The command guard and the edit guard refused the reviewer there by its own lists. |
 | Claude Code: question tool in a subagent | Not available, read in the documentation. A parent resumes a finished subagent with `SendMessage`. |
 | Codex: an agent that starts agents | Two layers, reported from project work of December 2026. The documentation names no depth. `agents.max_concurrent_threads_per_session` caps the open agent threads without the primary. |
 | Antigravity: an agent that starts agents | Ten layers in the documentation, no run. The tool `agent` maps to `invoke_subagent`. The hook input names no sub agent, so the orchestrator write guard stays off there. |
