@@ -21,9 +21,9 @@ The task names nothing that this procedure reads itself.
 1. Run the worktree check of the section Agents of `AGENTS.md`.
 2. Read the memories as the section Agents of `AGENTS.md` names it. Follow also each entry whose readers name `main`.
 3. Run `python -m tools.progress status` in the worktree and follow its `resume:` guidance.
-4. For a plan, run the skill that the status names. In each skill and each rule, you take the part of the main session in this worktree. Read the file of a skill in `.agents/skills/` when the session offers no skill tool.
+4. For a plan, run the skill that the status names. In each skill and each rule, you take the part of the main session in this worktree. Where a skill starts an `implementor`, you can do that work yourself under step 6. Read the file of a skill in `.agents/skills/` when the session offers no skill tool.
 5. For a goal without a plan, follow Conventions in `AGENTS.md` with `--role main --goal "<goal>"`. Divide the goal into parts, do them and verify the result with the checks of the project.
-6. Finish a part that you understand yourself. Start an `implementor` for an independent part of larger work, and keep the integration. Give each agent the lowest tier that fits its part.
+6. Finish a part that you understand yourself. Start an `implementor` for an independent part of larger work, and keep the integration. One agent writes in the worktree at a time. Give each agent the lowest tier that fits its part.
 7. Start each agent as the section Delegation of `docs/rulesets/SETUP_RULES.md` names it. Stay within your number of agents. Never start a lead.
 8. A review runs in a fresh `reviewer`. Never review a change yourself that you wrote or integrated.
 9. When the session cannot start an agent, end with the launch that you need: the role, the tier and the task.

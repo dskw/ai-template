@@ -1,5 +1,5 @@
 {
-  "source_hash": "a655c0ebc166207d6883c9bb39613cbc8d64599c29f611a69bde1bd3a663355c",
+  "source_hash": "670fd167421a82eba58a1e18467b82aa74b13ab3710094becce0bf0ee80db9b0",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/lead.md",
@@ -53,6 +53,7 @@
     ".claude/skills/step-manual/SKILL.md",
     ".claude/skills/step-retry/SKILL.md",
     ".claude/skills/step-run/SKILL.md",
+    ".claude/skills/team-run/SKILL.md",
     ".claude/skills/wiki-write/SKILL.md",
     ".claude/skills/worker-batch/SKILL.md",
     ".codex/agents/implementor.toml",

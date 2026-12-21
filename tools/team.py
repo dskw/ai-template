@@ -2,6 +2,7 @@
 from HEAD. The close merges it into the current branch after the checks on the merged tree. The drop deletes it."""
 
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -90,13 +91,13 @@ def drop(home, name):
 def checks(path):
     """The checks on the merged tree: the full check, and the whole suite when the project has tools/project.toml.
     Returns the output of the first failure, or None."""
-    commands = [["python", "-m", "tools.check"]]
+    commands = [[sys.executable, "-m", "tools.check"]]
     if (path / "tools" / "project.toml").exists():
-        commands.append(["python", "-m", "tools.test"])
+        commands.append([sys.executable, "-m", "tools.test"])
     for command in commands:
         code, output = shell(command, cwd=path)
         if code != 0:
-            return f"{' '.join(command)} failed in {path}:\n{output.strip()}"
+            return f"python {' '.join(command[1:])} failed in {path}:\n{output.strip()}"
     return None
 
 

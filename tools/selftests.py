@@ -14,7 +14,7 @@ USAGE = """usage: python -m tools.selftests [--changed [BASE]] [--jobs N] [NAME 
 # the selftest of each tool; a tool that another selftest runs whole has no entry
 NAMES = (
     "agent_report", "architecture", "audit", "benchmark", "build_wiki_bundle", "check", "context", "docs_lint", "experiment", "licenses",
-    "local_status", "measurements", "migrate", "milestone_create", "plan_close", "progress", "project", "project_takeover", "provider", "reports", "review_yield",
+    "local_status", "measurements", "migrate", "milestone_create", "plan_close", "pre_write", "progress", "project", "project_takeover", "provider", "reports", "review_yield",
     "routing", "rule_ids", "security", "setup", "setup_finding", "setup_release", "setup_update", "step_close", "team", "wiki_check", "workers",
     "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
 )
