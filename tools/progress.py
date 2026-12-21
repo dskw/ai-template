@@ -46,6 +46,7 @@ from tools._lib import (
     git_dir,
     merging,
     main,
+    main_root,
     milestones,
     next_id,
     open_milestone,

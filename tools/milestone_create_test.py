@@ -79,6 +79,12 @@ def selftest():
         tool("milestone_create", "open")
         check("open takes the first of the order, not the lowest id", git("branch", "--show-current") == "milestone/M003-gamma")
         tool("milestone_create", "order", "M003", "M001", "M002", refused="M003 is open")
+        write(root / ".git/info/exclude", ".worktrees/\n")
+        tool("team", "open", "side")
+        check("the status of the main repository lists an open team work", "team work side: no plan binds it" in tool("progress", "status"))
+        tool("milestone_close", refused="close or drop each team work first: side")
+        tool("team", "drop", "side")
+        check("the status has no team work after its drop", "team work" not in tool("progress", "status"))
         branch_head = git("rev-parse", "HEAD")
         plan = root / "docs/plans/M003-P001-route/plan.md"
         write(plan, plan_create.TEMPLATE.format(id="M003-P001", title="Route", milestone="M003", type="feature", field="features").replace("draft", "in progress"))

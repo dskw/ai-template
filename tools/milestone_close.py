@@ -25,6 +25,7 @@ from tools._lib import (
     git_dir,
     load_project,
     main,
+    main_root,
     milestone_branch,
     milestones,
     open_milestone,
