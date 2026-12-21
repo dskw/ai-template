@@ -1,4 +1,8 @@
 import fnmatch
+import hashlib
+import tempfile
+import time
+from pathlib import Path
 import json
 import os
 import re
@@ -136,19 +140,25 @@ def work_root(command):
     return None, command
 
 
-ANSWER = re.compile(r"(?:^|\s)--answer(?:\s|=|$)")
+ANSWER = re.compile(r"--answer(?![\w-])")
 CONFIRMED = re.compile(r"--confirmed(?![\w-])")
-APPROVAL = re.compile(r"-m\s+tools\.approve\b")
+INLINE = re.compile(r"\b(?:from|import)\s+tools\b")
+SEARCH = re.compile(r"\s*(?:rg|grep|git\s+grep|Select-String)\s+[^;&|$()\x60\r\n]+", re.I)
 # the variable of a tool commit in each form: VAR=1 cmd, export VAR, set VAR, $env:VAR, also inside quotes
 TOOL_COMMIT_NAME = re.compile(rf"(?<!\w){re.escape(TOOL_COMMIT)}(?!\w)", re.IGNORECASE)
 # the values of the binding `confirm_step_close`; the guard below acts the same for each of them
 CONFIRM_STEP_CLOSE = ("prompt", "agent")
 
 
+def inline_import(command):
+    """Exclude plain searches for Python imports from the approval guard."""
+    return INLINE.search(command) and not SEARCH.fullmatch(command)
+
+
 def answer_chain(command):
     """Whether a command holds `--answer` and a second command. A leading change into a folder is no second command."""
     plain = re.sub(r""""(?:\\.|[^"\\])*"|'[^']*'""", '""', command.strip())
-    if not ANSWER.search(plain):
+    if not ANSWER.search(command):
         return False
     plain = re.sub(r"\d*>&\d+", " ", plain)
     if plain.startswith("(") and plain.endswith(")"):
@@ -170,7 +180,7 @@ def answer_refusal(agent, command):
         )
     if agent and CONFIRMED.search(command):
         return f"The agent {agent} never passes --confirmed. Only the main session passes the yes of the user"
-    if agent and APPROVAL.search(command) and ANSWER.search(command):
+    if agent and (ANSWER.search(command) or inline_import(command) or re.search(r"tools\.agent_guard\s+grant", command)):
         return f"The agent {agent} never runs an approval. Only the main session passes the answer of the user"
     if agent and TOOL_COMMIT_NAME.search(command):
         return (
@@ -257,9 +267,38 @@ ANSWER_CASES = [
 ]
 
 
+def permission(command, session, folder):
+    """Consume one short-lived chat decision for this exact session, directory and command."""
+    if not (ANSWER.search(command) or CONFIRMED.search(command) or TOOL_COMMIT_NAME.search(command) or inline_import(command)):
+        return None
+    token = hashlib.sha256(json.dumps([session, command]).encode()).hexdigest()
+    path = folder / token
+    try:
+        age = time.time() - path.stat().st_mtime
+        path.unlink()
+        if 0 <= age < 300:
+            return None
+    except FileNotFoundError:
+        pass
+    return f"Only after the user agrees in chat, run python -m tools.agent_guard grant {token} alone. Then repeat the exact command."
+
+
 def selftest():
     """Checks the answer rules; the guard reads no binding, so each case holds the same result for both values."""
     errors = []
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        search = "rg 'from tools import' tools"
+        if permission(search, "session", folder) or answer_refusal("reviewer", search):
+            errors.append("a search for imports must pass")
+        for command in ("python -m tools.test --answer yes", "python -c 'from tools import audit'", search + " | python", f"{TOOL_COMMIT}=1 git commit"):
+            message = permission(command, "session", folder)
+            if not message or not answer_refusal("implementor", command):
+                errors.append("missing decision guard")
+                continue
+            (folder / message.split(" grant ")[1].split()[0]).touch()
+            if not permission(command, "other", folder) or permission(command, "session", folder) or not permission(command, "session", folder):
+                errors.append("a decision must apply once to one session")
     for title, agent, command, wanted in ANSWER_CASES:
         for confirm, refused in wanted.items():
             if (answer_refusal(agent, command) is not None) != refused:
@@ -286,13 +325,26 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    folder = ROOT / "docs" / "milestones" / "tmp" / "decisions"
+    if len(args) == 2 and args[0] == "grant" and re.fullmatch("[a-f0-9]{64}", args[1]):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / args[1]).touch()
+        return 0
+    codex = args[-2:] == ["--provider", "codex"]
+    if codex:
+        args = args[:-2]
     if len(args) not in (1, 2) or args[-1] not in ("bash", "edit"):
         fail("usage: python -m tools.agent_guard [<agent>] <bash|edit> | selftest")
     data = hook_input()
     tool_type = args[-1]
     agent = args[0] if len(args) == 2 else data.get("agent_type")
-    command = str((data.get("tool_input") or data.get("args") or {}).get("command", "")).strip()
+    values = data.get("tool_input") or data.get("args") or {}
+    command = str(values.get("command") or values.get("cmd") or "").strip()
+    if not agent and data.get("agent_id"):
+        agent = "subagent"
     refusal = answer_refusal(agent, command) if tool_type == "bash" else None
+    if codex and not refusal and tool_type == "bash":
+        refusal = permission(command, [data.get("session_id"), data.get("cwd"), values.get("workdir")], folder)
     if refusal:
         print(refusal, file=sys.stderr)
         return 2

@@ -31,7 +31,7 @@
 - event: pre_tool_use
   matcher:
     claude: Bash
-    codex: Bash
+    codex: Bash|exec_command
     pi: bash
     antigravity: run_command
   command: python -m tools.agent_guard bash
@@ -62,8 +62,13 @@
 - event: pre_tool_use
   matcher:
     claude: Bash
-    codex: Bash
+    codex: Bash|exec_command
   command: python -m tools.agent_report background
+  timeout: 10
+- event: post_tool_use
+  matcher:
+    codex: Bash|exec_command
+  command: python -m tools.audit delivered
   timeout: 10
 - event: subagent_stop
   matcher:

@@ -2,6 +2,7 @@
 research gets its own branch and worktree, which the end of the spike deletes."""
 
 import re
+import shutil
 
 from tools._lib import (
     DOCS,
@@ -125,6 +126,12 @@ def save(item):
     if errors:
         fail("\n".join(errors))
     commit(f"Research added: {item}", [path])
+    if "-P" not in item:
+        scratch = RESEARCH / "tmp" / item
+        if scratch.exists():
+            if scratch.resolve() != DOCS.parent.resolve() / "docs" / "research" / "tmp" / item:
+                fail(f"refusing linked research folder {scratch}")
+            shutil.rmtree(scratch)
     print(f"committed {rel(path)}")
 
 

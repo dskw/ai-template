@@ -47,6 +47,7 @@
 | D2531 | Put the returned `marker` alone on a line of the task. Without a transcript, ask the full agent to repeat it on its own final line. Keep it out of repository records. |
 | D2532 | Apply the route through the current provider only. Never send a task to a different provider and never delegate between local and cloud models. When a binding cannot run, report it and keep the current session. |
 | D2533 | In Antigravity, finish a full agent with `python -m tools.agent_report finish ID --provider NAME --agent ROLE --status completed`. Use `failed` or `incomplete` where applicable. The batch tool handles workers. |
+| D2599 | For a task outside a plan with no open milestone, keep each invocation id through recovery. After collecting the report and consuming the measurements and worker results, run `python -m tools.agent_report retire ID` for each invocation in its assigned worktree. Repeat after interruption. Keep unfinished requests. |
 
 | Situation | Option or action |
 |---|---|

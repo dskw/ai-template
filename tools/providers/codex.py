@@ -61,7 +61,7 @@ def generate(source, matcher):
     hooks = {}
     for hook in source["hooks"]:
         module, *arguments = hook["command"].split()[2:]
-        if module == "tools.agent_report":
+        if module == "tools.agent_report" or (module == "tools.agent_guard" and arguments == ["bash"]):
             arguments += ["--provider", "codex"]
         command = (
             "import os,runpy,subprocess,sys; "

@@ -145,12 +145,14 @@ class Audit:
         write(self.folder / "batches" / f"{batch}.txt", "".join(f"{name}\n" for name in names))
         return batch, names, total
 
-    def record(self, name, first=1, last=None):
+    def record(self, name, first=1, last=None, digest=None):
         """Adds the lines from `first` to `last` of a handed out file to its record. A record of an older state of the
         file starts again. False for a file that no batch holds."""
         if name not in self.handed() or not (self.root / name).is_file():
             return False
         state = self.state(name)
+        if digest and digest != state["hash"]:
+            return False
         record = self.stored(name) or {}
         ranges = record.get("ranges", []) if record.get("hash") == state["hash"] else []
         last = state["lines"] if last is None else min(last, state["lines"])
@@ -251,6 +253,41 @@ def hand_out(args):
         print(f"- {pattern}")
 
 
+def delivery(audit, name):
+    relative = audit.relative(name)
+    if relative not in audit.handed():
+        fail("Read a file of the current audit batch")
+    raw = (audit.root / relative).read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    return digest, f"BEGIN {digest} {relative}\n{raw.decode('utf-8')}\nEND {digest}"
+
+
+def show_file(args):
+    if len(args) != 1:
+        fail("Pass one file of the current batch")
+    print(delivery(Audit(main_root()), args[0])[1])
+
+
+def delivered(args):
+    record_delivery(Audit(main_root()), hook_input())
+
+
+def record_delivery(audit, data):
+    if data.get("agent_type") != "reviewer":
+        return
+    response = data.get("tool_response")
+    if not isinstance(response, dict) or response.get("exit_code") != 0 or response.get("truncated") or response.get("session_id") is not None:
+        return
+    output = response.get("output") or response.get("stdout")
+    if not isinstance(output, str) or not output.startswith("BEGIN "):
+        return
+    name = output.split("\n", 1)[0].split(" ", 2)[-1]
+    if name in audit.handed():
+        digest, expected = delivery(audit, name)
+        if output in (expected, expected + "\n"):
+            audit.record(name, digest=digest)
+
+
 def record(args):
     if not args:
         return record_hook()
@@ -315,7 +352,12 @@ def selftest():
         expect("a missing record fails the check", "src/a.rs: no read is recorded" in found and "src/b.rs: no read is recorded" in found)
         name, first, last = read_range({"tool_name": "Read", "tool_input": {"file_path": str(root / "src" / "b.rs"), "offset": 1, "limit": 4}})
         audit.record(audit.relative(name), first, last)
-        audit.record("src/a.rs")
+        output = delivery(audit, "src/a.rs")[1]
+        for response in ({"output": output[:-1]}, {"output": output, "truncated": True}, {"output": output, "exit_code": 1}):
+            record_delivery(audit, {"agent_type": "reviewer", "tool_response": {"exit_code": 0, **response}})
+            expect("incomplete delivery gets no record", audit.stored("src/a.rs") is None)
+        record_delivery(audit, {"agent_type": "reviewer", "tool_response": {"exit_code": 0, "output": output}})
+        expect("complete output counts", audit.stored("src/a.rs") is not None)
         expect("a read of a part fails the check", "src/b.rs: only a part of the file is read" in audit.open_items())
         name, first, last = read_range({"tool_name": "read", "tool_input": {"filePath": "src/b.rs", "offset": 5}})
         audit.record(audit.relative(name), first, last)
@@ -347,11 +389,11 @@ def selftest():
 
 def run(args):
     command, rest = (args[0], args[1:]) if args else ("", [])
-    commands = {"start": start, "next": hand_out, "record": record, "check": check}
+    commands = {"start": start, "next": hand_out, "record": record, "read": show_file, "delivered": delivered, "check": check}
     if command == "selftest" and not rest:
         return selftest()
     if command not in commands:
-        fail("usage: python -m tools.audit <start [--new]|next [--missing]|record [<file> ...]|check|selftest>")
+        fail("usage: python -m tools.audit <start [--new]|next [--missing]|read <file>|record [<file> ...]|check|selftest>")
     return commands[command](rest)
 
 

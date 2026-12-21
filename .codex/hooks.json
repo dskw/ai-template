@@ -42,11 +42,11 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|exec_command",
         "hooks": [
           {
             "type": "command",
-            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_guard', 'bash']; runpy.run_module('tools.agent_guard',run_name='__main__')\"",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.agent_guard', 'bash', '--provider', 'codex']; runpy.run_module('tools.agent_guard',run_name='__main__')\"",
             "timeout": 30
           }
         ]
@@ -62,7 +62,7 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|exec_command",
         "hooks": [
           {
             "type": "command",
@@ -90,6 +90,16 @@
             "type": "command",
             "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.post_write']; runpy.run_module('tools.post_write',run_name='__main__')\"",
             "timeout": 300
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|exec_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os,runpy,subprocess,sys; root=subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip(); os.chdir(root); sys.path.insert(0,root); sys.argv=['tools.audit', 'delivered']; runpy.run_module('tools.audit',run_name='__main__')\"",
+            "timeout": 10
           }
         ]
       }

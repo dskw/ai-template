@@ -3,7 +3,8 @@ import json
 import re
 import subprocess
 import tempfile
-import time
+import shutil
+import os
 import tomllib
 from pathlib import Path
 
@@ -427,14 +428,22 @@ def selftest():
         payload = {"agent_type": "implementor", "tool_input": {"command": "python -m tools.test", "run_in_background": True}}
         result = subprocess.run(guards[2]["hooks"][0]["command"], shell=True, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
         expect("the generated background hook refuses a test without a project-specific command", result.returncode == 2 and "foreground" in result.stderr)
-        agent_id = f"provider-selftest-{time.time_ns()}"
-        payload = {"agent_type": "reviewer", "agent_id": agent_id, "cwd": str(ROOT), "last_assistant_message": "Codex generated hook report"}
+        checkout = Path(folder) / "checkout"
+        checkout.mkdir()
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q"], cwd=checkout, env=env, check=True)
+        shutil.copytree(ROOT / "tools", checkout / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / ".agents/source", checkout / ".agents/source")
+        (checkout / "docs").mkdir()
         command = generated_hooks["SubagentStop"][0]["hooks"][0]["command"]
-        result = subprocess.run(command, shell=True, cwd=ROOT / "docs", input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
-        reports = list((ROOT / "docs/milestones/tmp/reports").glob(f"*-reviewer-{agent_id[:24]}.md"))
-        expect("the generated Codex stop hook saves its final report", result.returncode == 0 and len(reports) == 1 and read(reports[0]) == "Codex generated hook report\n")
-        for path in reports:
-            path.unlink()
+        tmp = checkout / "docs/milestones/tmp"
+        for cwd in (checkout, checkout / "docs"):
+            agent_id = "selftest-" + cwd.name
+            payload = {"agent_type": "reviewer", "agent_id": agent_id, "cwd": str(checkout), "last_assistant_message": "Codex generated hook report"}
+            result = subprocess.run(command, shell=True, cwd=cwd, env=env, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+            reports = list((tmp / "reports").glob(f"*-reviewer-{agent_id}.md"))
+            expect(f"the generated Codex stop hook saves its final report from {cwd.name}", result.returncode == 0 and len(reports) == 1 and read(reports[0]) == "Codex generated hook report\n")
+        expect("both stops use isolated logs", len(read(tmp / "logs/agent-runs.jsonl").splitlines()) == 2 and (tmp / "logs/agent-requests.sqlite3").is_file())
     expect("a local binding passes", binding_errors({"local": {"endpoint": "http://127.0.0.1:9000", "model": "a/b", "context": 4096}}) == [])
     expect("a bad local binding fails", all(binding_errors({"local": value}) for value in (
         {"endpoint": "https://example.org"}, {"endpoint": "http://127.0.0.1:80/x"}, {"endpoint": "http://127.0.0.1:0"}, {"endpoint": "http://127.0.0.1:70000"}, {"model": "plain"}, {"context": 0}, {"context": "big"}, {"other": 1})))

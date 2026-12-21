@@ -18,6 +18,7 @@ The caller gives you:
 - For a document review, the path of the document or its text.
 - For a security review, the start commit of the diff and the output of `python -m tools.security scope` with the touched trust boundaries.
 - For a milestone review, the design sections, the research files, the problems files of the plans and the list of changed files.
+- In Codex use `python -m tools.audit read <file>` for each audit file. If the hook lacks the whole output, read all remaining lines before the manual record.
 - For an audit review, the output of `python -m tools.audit next` with the batch, its files and the audit patterns. The caller also says whether the provider has a read hook.
 
 ## Procedure

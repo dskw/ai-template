@@ -19,6 +19,8 @@ TOOLS = {
 # the harness asks the user before a command that passes an answer of the user, or that reaches a guarded write
 # without one: through the variable of a tool commit, or through a module of the tools in a line of code
 ASK_RULES = [
+    "Bash(*--answer*)",
+    "Bash(*--confirmed*)",
     "Bash(* --answer yes)",
     "Bash(* --answer no)",
     "Bash(* --answer y)",

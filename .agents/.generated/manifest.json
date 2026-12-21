@@ -1,5 +1,5 @@
 {
-  "source_hash": "a229ea949d33e9901ef7c70c7e66003111976f27358c8d2dac22f60f4f6693e1",
+  "source_hash": "741200648f5f8298287903ee5f85b54f632b22fa8760d02e66d4d5c1916a6ffb",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/lead.md",
@@ -76,7 +76,7 @@
     ".codex/config.toml": "98f50893922e266159ec5bcb372629741d23d58dcc305c18e8c0b0338492ffe1",
     ".mcp.json": "d8e397af03b5b032f21d0aa967086f0c78b33c87b76f2e9898ae0a144df7de02",
     ".agents/mcp_config.json": "d8e397af03b5b032f21d0aa967086f0c78b33c87b76f2e9898ae0a144df7de02",
-    ".claude/settings.json": "c10c8dd100cb77f8a1bcd53fcb1dc72e0afd0cb7b7b16682b9bbcbc3feacec17",
+    ".claude/settings.json": "bd43ba235741a25318c27a540181509955fc9440887802c1677d30fc02495311",
     ".pi/settings.json": "44ff62f263ab23871512b55ae67d4cf1ecdd2385ba0c91b00cb8c1744d662da2",
     ".pi/mcp.json": "d8e397af03b5b032f21d0aa967086f0c78b33c87b76f2e9898ae0a144df7de02"
   }

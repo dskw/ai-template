@@ -12,6 +12,9 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Claude Code: hook of a subagent stop | `SubagentStop` with `agent_type`, `agent_transcript_path` and `stop_hook_active`. Exit code 2 keeps the subagent working with the error text. Read in the documentation, not run. |
 | Claude Code: effort of an agent | The field `effort` of the agent definition, with `low`, `medium`, `high`, `xhigh` or `max`. An effort of the agent start overrides it since 2.1.292. The variable `CLAUDE_CODE_EFFORT_LEVEL` overrides both. Read in the documentation of December 2026. |
 | Claude Code and Codex run log | The stop hook records available transcript measurements in `agent-runs.jsonl` of the milestone logs. It matches requests by invocation id. |
+| Agent timing | Compare `request_to_record_ms` in the benchmark for matched requests. The setup clock includes queue time and delays before recording. Unmatched runs lack this interval. |
+| Transcript timing | Codex sums task durations. Claude and Pi sum the intervals from the preceding event to each assistant message. Compare these within one provider only. Coverage counts observed intervals and cannot detect events absent from the transcript without a trace. Partial totals appear only in `partial_ms`. Older records have unknown coverage. |
+| Billing | Null cost and quota mean unknown. Rate limits show snapshots. They do not measure subscription charges. |
 | Codex: run measurements | The rollout file names model and effort in each `turn_context` record and `duration_ms` in each `task_complete` event. Checked in a rollout file of December 2026. |
 | Pi: run measurements | The reader takes the field `usage` of each assistant message of the session file. No Pi session file was available for a check. A run without tokens records the gap. |
 | Claude Code: environment variable in `.mcp.json` | `${NAME}` in `command`, `args`, `env`, `url` and `headers`. |

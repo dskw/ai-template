@@ -111,11 +111,15 @@ def report(path):
             "runs": len(group),
             "statuses": Counter(label(row.get("status")) or "unknown" for row in group),
             "observed_models": Counter(label(row.get("observed_model", row.get("model"))) or "unknown" for row in group),
+            "timing_statuses": Counter(label(row.get("timing_status")) or "unknown" for row in group),
+            "timing_sources": Counter(label(row.get("timing_source")) or "unknown" for row in group),
+            "timing_intervals": Counter(label(row.get("timing_interval")) or "unknown" for row in group),
             "usage_sources": Counter(label(row.get("usage_source")) or "unknown" for row in group),
             "rate_limit_snapshots": sum(bool(row.get("rate_limits")) for row in group),
             "model": mismatches(group, "model"),
             "effort": mismatches(group, "effort"),
-            **{key: measure(group, key) for key in ("duration_ms", "seconds", "input", "output", "cache_read", "cache_write",
+            **{key: measure(group, key) for key in ("request_to_record_ms", "intervals", "timed_intervals", "partial_ms",
+                                                  "duration_ms", "seconds", "input", "output", "cache_read", "cache_write",
                                                   "reasoning_output", "tokens", "cost_usd", "quota_units")},
         })
     return result

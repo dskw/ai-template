@@ -4,6 +4,7 @@ At a stop that passes, the final text of the agent is its report, and the hook s
 
 import argparse
 import datetime
+import time
 import hashlib
 import json
 import os
@@ -19,7 +20,7 @@ from pathlib import Path
 from tools._lib import PARK_BRANCH, PROJECT_FILE, ROOT, STEP_EVIDENCE, bound_tiers, model_and_effort, profile_in_use, dirty_files, fail, glob_match, hook_input, load_project, main, main_root, milestone_logs, read, read_meta, run as shell, setup_root, write
 from tools.routing import INVOCATION, REPLY_KEYS, ROLES, request_store, unique
 
-USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex|pi] | finish INVOCATION --provider antigravity --agent AGENT [--status STATUS] | selftest"
+USAGE = "usage: python -m tools.agent_report <background | stop> [--provider claude|codex|pi] | retire INVOCATION | finish INVOCATION --provider antigravity --agent AGENT [--status STATUS] | selftest"
 REPORTS = "reports"
 # the research files that the caller of a researcher commits
 RESEARCH = "docs/research/**"
@@ -116,7 +117,7 @@ def background_refusal(data, names, project=None):
         return None
     if project is None:
         project = load_project() if PROJECT_FILE.exists() else {}
-    if not build_or_test(values.get("command", ""), project):
+    if not build_or_test(values.get("command") or values.get("cmd", ""), project):
         return None
     return f"The agent {agent} runs each build and each test in the foreground with the longest timeout of the shell tool. When a tool prints still running, call its wait mode until it prints the result"
 
@@ -201,7 +202,7 @@ def agent_root(data, root_of=setup_root):
     return Path(roots.most_common(1)[0][0]) if roots else root_of(data.get("cwd") or ".")
 
 
-def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None, root=None):
+def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None, root=None, invocation=None):
     """The refusal of the stop of a setup agent: its worktree has an active run or an uncommitted change. An
     uncommitted change does not count for an agent of `temporary`, which writes only in the temporary folders. A stop
     that passes saves the final text of the agent as its report. A stop that a stop hook already held once passes, so
@@ -219,6 +220,8 @@ def stop_refusal(data, names, builds=None, root_of=setup_root, temporary=None, r
     if text and root is not None:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         key = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("agent_id") or "run"))[:24] or "run"
+        if invocation:
+            stamp += "-" + invocation
         write(report_folder(root) / f"{stamp}-{agent}-{key}.md", text + "\n")
     return None
 
@@ -266,9 +269,65 @@ def rate_limits(snapshot, app):
     return result or None
 
 
+def pending_sessions(lines, root, project):
+    """Replay one agent transcript. Each result belongs to one call and each wait to one session."""
+    calls = {}
+    pending = {}
+    for entry in entries(lines):
+        item = entry.get("payload")
+        if entry.get("type") != "response_item" or not isinstance(item, dict):
+            continue
+        key = item.get("call_id")
+        if not isinstance(key, str):
+            continue
+        if item.get("type") == "function_call":
+            try:
+                args = json.loads(item.get("arguments") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(args, dict):
+                continue
+            if item.get("name") == "exec_command":
+                command = str(args.get("cmd") or "")
+                workdir = Path(str(args.get("workdir") or root))
+                if not build_or_test(command, project):
+                    continue
+                target = re.search(r"""(?:^|\s)--worktree(?:\s+|=)("[^"]+"|'[^']+'|[^\s;&|]+)""", command)
+                if target:
+                    workdir = (workdir / target[1].strip("\"'")).resolve()
+                if workdir == root or setup_root(workdir) == root:
+                    calls[key] = key
+            elif item.get("name") == "write_stdin":
+                session = str(args.get("session_id"))
+                if session in pending:
+                    calls[key] = pending[session]
+        elif item.get("type") == "function_call_output" and key in calls:
+            initial = calls.pop(key)
+            output = str(item.get("output") or "")
+            try:
+                result = json.loads(output)
+            except ValueError:
+                result = None
+            if isinstance(result, dict):
+                session = result.get("session_id")
+                done = result.get("exit_code") is not None or result.get("status") in ("completed", "failed", "cancelled", "canceled")
+            else:
+                header = output.split("Output:", 1)[0]
+                match = re.search(r"(?im)^Process running with session ID (\d+)", header)
+                session = match[1] if match else None
+                done = re.search(r"(?im)^Process (?:exited with code|cancelled|canceled|failed)", header)
+            if done or session is not None:
+                pending = {sid: call for sid, call in pending.items() if call != initial}
+                if not done:
+                    pending[str(session)] = initial
+    return pending
+
+
 def run_usage(lines, provider="claude", thread=None):
     models, efforts, usage = set(), set(), {}
     seconds = before = duration = None
+    expected = measured = 0
+    pending = False
     limits = limits_source = app_total = None
     threads = set()
     read_entries = 0
@@ -302,10 +361,16 @@ def run_usage(lines, provider="claude", thread=None):
                     if isinstance(message.get("rate_limits"), dict):
                         limits = rate_limits(message["rate_limits"], False)
                         limits_source = "transcript" if limits else None
+                elif message.get("type") == "task_started":
+                    expected += 1
+                    pending = True
                 elif message.get("type") == "task_complete":
+                    expected += int(not pending)
+                    pending = False
                     # a run holds one task per turn, and its time is their sum
                     spent = count(message.get("duration_ms"))
                     if spent is not None:
+                        measured += 1
                         duration = spent if duration is None else duration + spent
             # the turn context of the rollout file names the model and the effort of the turn
             if entry.get("type") != "turn_context" and (entry.get("type") != "response_item" or message.get("role") != "assistant"):
@@ -317,7 +382,9 @@ def run_usage(lines, provider="claude", thread=None):
                 stamp = None
             message = entry.get("message")
             own = isinstance(message, dict) and message.get("role") == "assistant"
-            if own and stamp is not None and before is not None:
+            expected += int(own)
+            if own and stamp is not None and before is not None and stamp >= before:
+                measured += 1
                 seconds = (seconds or 0) + max(stamp - before, 0)
             before = stamp
             if not own:
@@ -341,6 +408,7 @@ def run_usage(lines, provider="claude", thread=None):
         models.clear()
         efforts.clear()
         duration = source = None
+        measured = expected = 0
     elif app_total is not None:
         source = "app_server"
         usage = {"total": {
@@ -379,8 +447,14 @@ def run_usage(lines, provider="claude", thread=None):
         "threads": len(threads) or None,
         "cost_usd": None,
         "quota_units": None,
-        "seconds": int(seconds) if seconds is not None else None,
-        "duration_ms": duration,
+        "timing_source": "task_complete" if provider == "codex" else "message_timestamp" if provider in ("claude", "pi") else None,
+        "timing_interval": "task" if provider == "codex" else "previous_to_assistant" if provider in ("claude", "pi") else None,
+        "timing_status": "missing" if not measured else "complete" if measured == expected else "partial",
+        "intervals": expected,
+        "timed_intervals": measured,
+        "seconds": int(seconds) if seconds is not None and measured == expected else None,
+        "duration_ms": duration if measured == expected else None,
+        "partial_ms": (duration if seconds is None else round(seconds * 1000)) if measured < expected else None,
     }
     if provider == "claude" or (provider == "pi" and combined is None):
         result["tokens"] = claude_total(result)
@@ -482,13 +556,60 @@ def matching_request(database, invocation, provider, agent, tracked=True):
     return None
 
 
+def retire(invocation, root=ROOT, logs=None):
+    """Remove a collected standalone result under the same lock as the stop hook."""
+    if not INVOCATION.fullmatch(invocation):
+        fail("expected a routing invocation id")
+    logs = logs or milestone_logs()
+    path = logs / RUN_LOG
+    if not path.exists():
+        return
+
+    def remaining_runs():
+        original = read(path)
+        kept = []
+        for line in original.splitlines(keepends=True):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                row = None
+            if not isinstance(row, dict) or row.get("invocation") != invocation:
+                kept.append(line)
+                continue
+            if row.get("standalone") != str(root.resolve()):
+                fail("retire only standalone runs from their assigned worktree")
+        remaining = "".join(kept)
+        return remaining if remaining != original else None
+
+    # Keep the worktree evidence until the database cleanup commits.
+    with request_store(logs) as database:
+        if remaining_runs() is None:
+            return
+        reports = root / "docs/milestones/tmp/reports"
+        if reports.resolve() != root.resolve() / "docs/milestones/tmp/reports":
+            fail("refusing linked report folder")
+        for report in reports.glob(f"????????-??????-??????-{invocation}-*.md"):
+            report.unlink()
+        database.execute("DELETE FROM requests WHERE id = ? AND metadata IS NULL", (invocation,))
+        if database.execute("SELECT 1 FROM sqlite_master WHERE name='worker_outcomes'").fetchone():
+            database.execute("DELETE FROM worker_outcomes WHERE invocation = ?", (invocation,))
+    # A stop hook or another retirement may have changed the log between locks.
+    with request_store(logs):
+        remaining = remaining_runs()
+        if remaining is not None:
+            write(path, remaining)
+
+
 def save_run(logs, invocation, provider, agent, status, root, usage, tracked=True):
     plan, step, label, _ = run_place(root) if root is not None else ("", "", "", None)
     with request_store(logs) as database:
         selected = matching_request(database, invocation, provider, agent, tracked)
         if selected is None:
             return False
+        started = count(selected.get("requested_ms"))
+        stopped = time.time_ns() // 1_000_000
         row = {
+            "request_to_record_ms": stopped - started if started is not None and stopped >= started else None,
             "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "invocation": invocation,
             "provider": provider,
@@ -510,6 +631,11 @@ def save_run(logs, invocation, provider, agent, status, root, usage, tracked=Tru
             "effort_source": "transcript" if usage["effort"] else "unknown",
             **usage,
         }
+        if not plan and root is not None and tracked:
+            from tools._lib import open_milestone
+
+            if not open_milestone():
+                row["standalone"] = str(root.resolve())
         database.execute("INSERT OR REPLACE INTO requests VALUES (?, NULL)", (invocation,))
         with open(logs / RUN_LOG, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(row) + "\n")
@@ -585,7 +711,13 @@ def hook(refusal, provider="claude"):
     agent = data.get("agent_type")
     if refusal is stop_refusal and agent in names:
         context = stop_context(data, agent, provider)
-        message = refusal(data, names, root=context[2])
+        if provider == "codex" and context[2]:
+            project = load_project() if PROJECT_FILE.exists() else {}
+            pending = pending_sessions(context[0], context[2], project)
+            if pending:
+                print("Wait for build or test sessions " + ", ".join(pending), file=sys.stderr)
+                return 2
+        message = refusal(data, names, root=context[2], invocation=context[1])
         if not message:
             record_run(data, agent, provider, context=context)
     else:
@@ -620,6 +752,25 @@ def selftest():
         found = background_refusal(data, names, project)
         if (found is not None) != refused:
             errors.append(f"{title}: {found}")
+    def event(key, tool=None, **args):
+        payload = {"type": "function_call", "name": tool, "arguments": json.dumps(args)} if tool else {"type": "function_call_output", "output": json.dumps(args)}
+        return {"type": "response_item", "payload": dict(payload, call_id=key)}
+
+    checks += 1
+    command = f'python -m tools.test --review --worktree "{ROOT}" sample'
+    review = [event("r", "exec_command", cmd=command, workdir=str(ROOT.parent)), event("r", session_id=4)]
+    if pending_sessions(review, ROOT, project) != {"4": "r"} or pending_sessions(review, ROOT.parent, project):
+        errors.append("a review must hold the stop in its target worktree")
+    timeline = [event("a", "exec_command", cmd="python -m tools.test"), event("a", session_id=3),
+                event("b", "write_stdin", session_id=3), event("b", session_id=3)]
+    checks += 1
+    if pending_sessions(timeline, ROOT, project) != {"3": "a"}:
+        errors.append("a second yield must still hold the stop")
+    for result in ({"exit_code": 0}, {"exit_code": 1}, {"status": "cancelled"}):
+        checks += 1
+        end = [event("c", "write_stdin", session_id=3), event("c", **result)]
+        if pending_sessions(timeline + end + end, ROOT, project):
+            errors.append("a finished session still holds the stop")
     wrapper = call("python -m tools.wrapper build")
     checks += 2
     if background_refusal(wrapper, names, {**project, "build_tools": ["wrapper"]}) is None:
@@ -686,6 +837,43 @@ def selftest():
             other.wait()
         transcript = root.parent / "transcript.jsonl"
         reports = root / "docs" / "milestones" / "tmp" / REPORTS
+        logs = reports.parent / "logs"
+        first_id, second_id = "a" * 32, "b" * 32
+        pending = root / "docs/research/tmp/setup-findings/pending.toml"
+        write(pending, "draft")
+        for key in (first_id, second_id):
+            write(reports / f"20260101-120000-000000-{key}-researcher-test.md", key)
+        write(logs / RUN_LOG, "".join(json.dumps({"invocation": key, "standalone": str(root.resolve())}) + "\n"
+                                      for key in (first_id, second_id)))
+        from unittest.mock import patch
+
+        with request_store(logs) as database:
+            database.execute("INSERT INTO requests VALUES (?, NULL)", (first_id,))
+            database.execute("CREATE TABLE worker_outcomes (invocation TEXT PRIMARY KEY, status TEXT NOT NULL)")
+            database.execute("INSERT INTO worker_outcomes VALUES (?, 'completed')", (first_id,))
+        replace = os.replace
+
+        def interrupted_replace(source, destination):
+            replace(source, destination)
+            raise InterruptedError
+
+        with patch.object(os, "replace", interrupted_replace):
+            try:
+                retire(first_id, root, logs)
+            except InterruptedError:
+                pass
+            else:
+                errors.append("retirement did not replace the log")
+        retire(first_id, root, logs)
+        with request_store(logs) as database:
+            checks += 1
+            if (database.execute("SELECT id FROM requests WHERE id = ?", (first_id,)).fetchone()
+                    or database.execute("SELECT invocation FROM worker_outcomes WHERE invocation = ?", (first_id,)).fetchone()):
+                errors.append("interrupted retirement must clear consumed requests and worker outcomes")
+        checks += 1
+        if (list(reports.glob(f"*-{first_id}-*")) or not list(reports.glob(f"*-{second_id}-*"))
+                or json.loads(read(logs / RUN_LOG))["invocation"] != second_id or read(pending) != "draft"):
+            errors.append("retiring a collected result twice must preserve other tasks and drafts")
         stop = {"agent_type": "implementor", "agent_id": "a1", "cwd": str(root), "agent_transcript_path": str(transcript)}
         assistant = {"message": {"role": "assistant", "content": [{"type": "text", "text": "step done"}]}}
         write(transcript, json.dumps({"message": {"role": "user", "content": "task"}}) + "\n" + json.dumps(assistant) + "\n")
@@ -824,8 +1012,23 @@ def selftest():
             errors.append("a run without tokens names the gap")
         binding = {"models": {"codex": {"light": "small", "standard": "base", "deep": "base"}}}
         family = {"models": {"claude": {"light": "haiku", "standard": "sonnet", "deep": "opus"}}}
-        if inferred_tier("claude", "reviewer", "claude-sonnet-5-5", family) != "standard" or run_usage([done, {"type": "event_msg", "payload": {"type": "task_complete"}}, done], "codex")["duration_ms"] != 1200:
-            errors.append("a Claude alias names its tier, and a Codex task without a time keeps the time of the others")
+        start = {"timestamp": "2026-01-01T10:00:00Z"}
+        reply = {"message": {"role": "assistant"}}
+        timed = {**reply, "timestamp": "2026-01-01T10:00:02Z"}
+        for events, status, seconds, partial_ms in [([start, timed], "complete", 2, None), ([start, timed, reply], "partial", None, 2000), ([start, reply], "missing", None, None)]:
+            timing = run_usage(events, "claude")
+            if [timing[k] for k in ("timing_status", "seconds", "partial_ms")] != [status, seconds, partial_ms]:
+                errors.append(f"Claude timing coverage: {status}")
+        missing = {"type": "event_msg", "payload": {"type": "task_complete"}}
+        partial = run_usage([done, missing, done], "codex")
+        if [partial[k] for k in ("timing_status", "duration_ms", "partial_ms", "timed_intervals", "intervals")] != ["partial", None, 1200, 2, 3]:
+            errors.append("partial task intervals stay separate")
+        if run_usage([missing], "codex")["timing_status"] != "missing" or turns["timing_status"] != "complete":
+            errors.append("missing and complete timing differ")
+        if rows[0]["request_to_record_ms"] is None or rows[0]["cost_usd"] is not None or rows[0]["quota_units"] is not None:
+            errors.append("request timing is independent of billing")
+        if inferred_tier("claude", "reviewer", "claude-sonnet-5-5", family) != "standard":
+            errors.append("a Claude alias names its tier")
         if inferred_tier("codex", "reviewer", "small", binding) != "light" or inferred_tier("codex", "reviewer", "base", binding) or inferred_tier("codex", "reviewer", None, binding):
             errors.append("a run without a request takes its tier from the one tier that binds the observed model")
         if not temporary_only({"tools": ["read", "grep"], "edit_allow": []}) or temporary_only({"tools": ["read", "write"], "edit_allow": []}):
@@ -889,6 +1092,9 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
+    if len(args) == 2 and args[0] == "retire":
+        retire(args[1])
+        return 0
     if args[:1] == ["finish"]:
         parser = argparse.ArgumentParser(prog="python -m tools.agent_report finish")
         parser.add_argument("invocation")

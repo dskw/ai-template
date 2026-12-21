@@ -31,7 +31,7 @@ The caller gives you:
 4. Read the other files of `docs/research/` that touch the question. Do not repeat a fact that still holds: name the file.
 5. Collect the facts from the documentation, from the code of the repository and from the web. Note the source of each fact.
 6. Verify each fact that decides the recommendation yourself. Use a small experiment when a source cannot show it.
-7. Keep an experiment in `docs/plans/<plan>/tmp/research/` of the worktree, or in `docs/research/tmp/` for research outside a plan. Never work in a folder outside the repository.
+7. Keep an experiment in `docs/plans/<plan>/tmp/research/` of the worktree, or in `docs/research/tmp/<research-id>/` for research outside a plan. Use the full id. Keep only disposable files there. Never work in a folder outside the repository.
 8. An experiment project of a build tool marks itself as its own root, so the build of the project ignores it. Delete the experiment after the research.
 9. Mark each fact as `run` when your experiment or a spike showed it, or as `read` when only a source states it. Mark each statement that you did not verify as not verified. Mark your own assessment as such.
 10. Write the scope into the line under the title. Write the body in the shape that fits the subject.

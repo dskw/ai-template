@@ -6,6 +6,7 @@ import secrets
 import shutil
 import sqlite3
 import tempfile
+import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -215,8 +216,10 @@ def capabilities(selected, free_slots=None, no_native=False):
         client["executor"] = "Check Hydrogen in the client."
         client["agent_class"] = selected["model"]
     elif provider == "codex":
+        client["verify"].append("Codex lacks hook prompts. Verify the chat decision guard, agent transcripts for waits and complete audit output. Use manual records when output is missing.")
         client["verify"].append("Check /status and /hooks in a trusted session. Start agents in fresh contexts.")
     elif provider == "claude":
+        client["verify"].append("Check native permission prompts and Read hooks. Require a separate chat decision even when prompts are disabled.")
         client["verify"].append("Check model and effort overrides in the active session.")
     elif provider == "pi":
         client["verify"] = ["Check the portable Pi launcher, the trusted project extension and the runtime extensions agent, AskUserQuestion and web."]
@@ -244,6 +247,7 @@ def request(selected, logs=None, extra=None):
             metadata = {key: selected[key] for key in ("provider", "profile", "binding_profile", "agent", "tier", "model", "effort")}
             metadata["worktree"] = str(ROOT.resolve())
             metadata.update(extra or {})
+            metadata['requested_ms'] = time.time_ns() // 1_000_000
             database.execute("INSERT INTO requests VALUES (?, ?)", (invocation, json.dumps(metadata)))
     except (OSError, sqlite3.Error):
         result["telemetry"] = "unavailable"

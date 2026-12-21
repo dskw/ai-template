@@ -59,3 +59,20 @@ The tools need Python 3.11 or later and Git, for a project in any language. The 
 | 4 | Sets `PYTHONUTF8=1` for the user on Windows. |
 | 5 | Runs `git add --renormalize .` when `.gitattributes` changed. |
 | 6 | Runs `python -m tools.build_wiki_bundle` and `python -m tools.provider`. |
+
+## Command decisions and audit reads
+
+Claude uses native permission prompts. Codex lacks an equivalent hook prompt.
+Ask in chat before passing a decision. On refusal or silence, stop.
+After consent, only the main session may run the grant command printed by the Codex guard.
+Run it alone and repeat the exact command within five minutes in the same folder and session.
+The grant records one decision. The hook cannot verify chat consent or protect against a client that skips hooks.
+
+Codex checks the transcript of the stopping agent for build calls and waits.
+This requires recorded calls, session ids and terminal results. Keep waiting until the tool returns a result.
+Claude checks explicit background requests. Both providers also check active runs.
+
+Claude records Read ranges. In Codex use `python -m tools.audit read <file>`.
+Only a successful response with the entire framed file in the hook output earns an automatic record.
+If the client omits the output or limits delivery, read every remaining line first.
+Then use `python -m tools.audit record <file>`.
