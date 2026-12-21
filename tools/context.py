@@ -150,8 +150,8 @@ def changes(base, plan_scope):
 def evidence(specs):
     if not specs:
         return []
-    if len(specs) > workers.MAX_JOBS or any(not re.fullmatch(r"[^:]+:[0-9]+-[0-9]+", spec) for spec in specs):
-        fail(f"use up to {workers.MAX_JOBS} explicit FILE:START-END ranges")
+    if len(specs) > 12 or any(not re.fullmatch(r"[^:]+:[0-9]+-[0-9]+", spec) for spec in specs):
+        fail("use up to 12 explicit FILE:START-END ranges")
     _, scopes = workers.snapshot([[spec] for spec in sorted(set(specs))])
     paths = set()
     for (source,), _ in scopes:

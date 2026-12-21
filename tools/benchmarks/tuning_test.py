@@ -61,8 +61,7 @@ def selftest():
 
         command("one", refused="usage: python -m tools.benchmarks.tuning")
         command("../outside", "B", refused="unsafe report path")
-        for config in ({"provider": "codex", "workers": 4}, {"provider": "claude", "workers": 5},
-                       {"provider": "antigravity", "workers": 4}, {"profile": "economy", "workers": 2},
+        for config in ({"provider": "codex", "workers": 0}, {"profile": "economy", "workers": 2},
                        {"provider": "pi", "profile": "local", "model": PI_MODEL, "effort": None, "billing": "metered", "workers": 2}):
             command(*trials({"strategy": "split"}, **config), refused="worker")
         command(*trials({"model": "other", "workers": 2}), refused="Change exactly one")
@@ -74,8 +73,8 @@ def selftest():
                 or first["B"]["missing"]["tokens"] != ["Case 1"] or first["delta"]["tokens"] is not None
                 or not all(word in " ".join(pilot["next_steps"]) for word in ("five", "tokens", "follow-up"))):
             fail("a pilot needs complete measurements and independent repeats")
-        repeated = report(*trials({"workers": 3, "tokens": 60}))
-        if (repeated["blocked"] or "workers 3" not in repeated["recommendation"]
+        repeated = report(*trials({"workers": 15, "tokens": 60}))
+        if (repeated["blocked"] or "workers 15" not in repeated["recommendation"]
                 or repeated["rounds"][1]["tradeoffs"] != ["tokens"]
                 or repeated["rounds"][1]["delta"]["cost_usd"] is not None):
             fail("expected a scoped recommendation with measured tradeoffs")

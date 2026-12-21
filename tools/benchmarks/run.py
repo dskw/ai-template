@@ -12,7 +12,7 @@ from tools._lib import fail, git_ok, main, rel
 from tools.benchmarks import claude
 from tools.benchmarks.trials import target
 from tools.reports import save
-from tools.routing import LIMITS, unique
+from tools.routing import unique
 from tools.workers import bounded, digest, temporary
 
 PROVIDER = "claude"
@@ -156,8 +156,8 @@ def run(args, adapter=claude):
     parser.add_argument("--cli", help="Absolute path to the CLI executable for --execute")
     parser.add_argument("--model-a", choices=MODELS, default="sonnet")
     parser.add_argument("--model-b", choices=MODELS, default="haiku")
-    parser.add_argument("--workers-a", type=int, choices=range(1, LIMITS[PROVIDER] + 1), default=1)
-    parser.add_argument("--workers-b", type=int, choices=range(1, LIMITS[PROVIDER] + 1), default=1)
+    parser.add_argument("--workers-a", type=int, default=1)
+    parser.add_argument("--workers-b", type=int, default=1)
     parser.add_argument("--effort", choices=("default", "medium", "high"), default="default")
     parser.add_argument("--pairs", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=120, help="Seconds per session")
@@ -165,6 +165,8 @@ def run(args, adapter=claude):
     options = parser.parse_args(args)
     if not 1 <= options.pairs <= 10 or not 1 <= options.timeout <= 600 or not 1 <= options.max_calls <= 240:
         fail("Use 1 to 10 pairs, 1 to 600 seconds and a limit of 1 to 240 calls")
+    if min(options.workers_a, options.workers_b) < 1:
+        fail("Choose positive worker counts")
     if (options.model_a == options.model_b) == (options.workers_a == options.workers_b):
         fail("Change exactly one of model or workers")
     try:

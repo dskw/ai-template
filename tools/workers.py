@@ -11,7 +11,6 @@ from tools._lib import ROOT, Fail, any_match, fail, git, git_ok, head, main, mil
 from tools.routing import INVOCATION, PROFILES, PROVIDERS, REPLY_KEYS, ROLES, request, request_store, route, unique
 
 TEMP = ("docs/plans/*/tmp/", "docs/milestones/tmp/", "docs/research/tmp/", "experiments/EXP*-*/tmp/")
-MAX_JOBS = 12
 MAX_STATE = 1024 * 1024
 
 
@@ -67,8 +66,8 @@ def excerpt(spec, count):
 
 
 def snapshot(groups):
-    if not 1 <= len(groups) <= MAX_JOBS:
-        fail(f"choose 1 to {MAX_JOBS} independent scopes")
+    if not groups:
+        fail("choose at least one independent scope")
     if Path(git("rev-parse", "--show-toplevel")).resolve() != ROOT:
         fail("wrong worktree")
     revision = head()
@@ -95,8 +94,8 @@ def prepare(provider, profile, kind=None, task=None, groups=None, logs=None, *, 
         fail("use repeated --job or supply --kind, --task and --path")
     if jobs is None:
         jobs = [(kind, task, *group) for group in sorted(groups)]
-    if not 1 <= len(jobs) <= MAX_JOBS or (slots is not None and slots < (0 if no_native else 1)):
-        fail(f"choose 1 to {MAX_JOBS} jobs and a positive slot limit")
+    if not jobs or (slots is not None and slots < (0 if no_native else 1)):
+        fail("choose at least one job and a positive slot limit")
     specs = {}
     for spec in jobs:
         if not 3 <= len(spec) <= 6 or spec[0] not in ROLES:
@@ -108,7 +107,7 @@ def prepare(provider, profile, kind=None, task=None, groups=None, logs=None, *, 
     revision, scopes = snapshot(groups)
     targets = {agent: route(provider, profile, agent=agent, tier="light", project=project, no_native=no_native)
                for agent in {ROLES[kind] for kind, _, _ in specs}}
-    limit = min(slots or MAX_JOBS, *(target["limit"] if target["native"] else 1 for target in targets.values()))
+    limit = min([slots or len(specs)] + [target["limit"] for target in targets.values() if target["limit"] is not None])
     jobs = []
     for index, ((kind, task, _), (sources, _)) in enumerate(zip(specs, scopes)):
         binding = request(targets[ROLES[kind]], logs=logs)
@@ -242,7 +241,7 @@ def check_routes(jobs, provider, batch, project):
             fail(target["blocked"])
         if any(binding[name] != value for name, value in target.items()) or binding["marker"] != "setup-request=" + key:
             fail("worker route changed, prepare a new batch")
-        if not 1 <= batch["limit"] <= (target["limit"] if target["native"] else 1):
+        if batch["limit"] < 1 or (target["limit"] is not None and batch["limit"] > target["limit"]):
             fail("worker limit exceeds route")
     return targets
 
@@ -340,7 +339,7 @@ def selftest():
         cases["parallel"] = [job["wave"] for job in other["jobs"]] == [1, 1]
         cases["scope"] = first["id"] != second["id"] and first["sources"][0]["lines"] == {"1": "first line"}
         cases["traversal"] = rejected(local, "../outside") and rejected(temporary, "docs/test.json")
-        cases["limits"] = rejected(snapshot, specs * 7) and rejected(excerpt, name + ":1-2", 1)
+        cases["limits"] = rejected(snapshot, []) and rejected(excerpt, name + ":1-2", 1)
         files = [rel(logs / f"{i}.json") for i in range(2)]
         finding = {"path": name, "line": 1, "evidence": "first", "finding": "Opening line"}
         reply = {"id": first["id"], "status": "ok", "summary": "Located", "findings": [finding]}
@@ -438,6 +437,9 @@ def selftest():
         cases["premature"] = rejected(advance, mixed, 1, files)
         waiting = advance(mixed, 0)
         cases["wait"] = waiting["status"] == "wait" and not waiting["jobs"] and rejected(advance, waiting, -1)
+        many = [("callers", f"Find use {i}", name) for i in range(15)]
+        large = prepare("codex", "balanced", logs=logs, jobs=many, project={})
+        cases["available slots"] = len(advance(large, 14)["jobs"]) == 14
         wave = advance(waiting, 6)
         cases["slot cap"] = wave["status"] == "dispatch" and len(wave["jobs"]) == 2
         answer(wave["jobs"][0], files[0])
@@ -513,7 +515,7 @@ def run(args):
         elif options.command == "next":
             result = next_wave(load(options.batch, MAX_STATE), options.provider, options.slots, options.results, no_native=options.no_native)
         else:
-            result = merge(load(options.batch, 256 * 1024), options.results, provider=options.provider)
+            result = merge(load(options.batch, MAX_STATE), options.results, provider=options.provider)
         text = json.dumps(result, separators=(",", ":"))
         if len(text) + 1 > MAX_STATE:
             fail("worker output exceeds one MiB")

@@ -10,7 +10,7 @@ from pathlib import Path
 from tools._lib import ROOT, Fail, fail, main, read, read_table, write
 from tools.benchmark import DECIMALS, label, measure, rows, valid
 from tools.provider import PROVIDERS
-from tools.routing import LIMITS, PI_MODEL, PROFILES
+from tools.routing import PI_MODEL, PROFILES
 
 USAGE = ("usage: python -m tools.benchmarks.trials cases | "
          "template CHECKOUT PROVIDER PROFILE [STRATEGY] [--billing metered|subscription] [--goal GOAL] | "
@@ -130,9 +130,8 @@ def trials(path, strict=False, project=False):
                 if any(not value or value.lower() in ("inherit", "unknown") for value in required):
                     fail(f"{path}:{number}: expected observed effort and a run label")
                 workers = row.get("workers")
-                limit = 1 if profile == "economy" else LIMITS[provider]
-                if not valid(workers) or not 1 <= workers <= limit:
-                    fail(f"{path}:{number}: expected 1 to {limit} concurrent workers")
+                if not valid(workers) or workers < 1 or (profile == "economy" and workers != 1):
+                    fail(f"{path}:{number}: expected positive workers and one worker for economy")
                 if not row["elapsed_ms"] or row.get("tokens") == 0:
                     fail(f"{path}:{number}: elapsed_ms and measured tokens must be positive")
                 identity += (effort, run, workers)

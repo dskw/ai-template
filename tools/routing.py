@@ -18,7 +18,6 @@ from tools.setup import PROGRAMS
 STRATA = pi.LOCAL_ENDPOINT
 PI_PROVIDER, PI_MODEL = pi.LOCAL_MODEL.split("/")
 PI_CONTEXT = pi.LOCAL_CONTEXT
-LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "pi": 1}
 # the agent layers that a provider runs below the main session: a lead and its agents need two
 DEPTH = {"claude": 3, "codex": 2, "antigravity": 3, "pi": 0}
 LEAD = "lead"
@@ -26,7 +25,7 @@ NO_TEAM = "This session runs no lead team. Run the work in one session per workt
 PROFILES = {
     "economy": "Run one worker at a time. Skip optional work.",
     "balanced": "Use workers for independent tasks that justify a separate context.",
-    "fast": "Start independent tasks together up to the limit.",
+    "fast": "Start independent tasks together within the available slots.",
     "quality": "Ask a second worker to check high-risk findings independently.",
     "local": "Run in sequence in the verified local Strata session.",
 }
@@ -148,7 +147,7 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
     native = not no_native and free_slots != 0
     if agent == LEAD and not blocked and not (native and teams(provider, project)):
         blocked = NO_TEAM
-    limit = LIMITS[provider] if native and profile != "economy" else 1
+    limit = free_slots if native and profile not in ("economy", "local") else 1
     strategy = PROFILES[profile]
     if local and (tier != "light" or escalate):
         strategy += " Split the task into smaller parts. Check each result in a fresh context with the same model."
@@ -165,7 +164,7 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         "model": model or "inherit",
         "effort": effort,
         "native": native,
-        "limit": min(limit, free_slots) if native and free_slots is not None else limit,
+        "limit": limit,
         "stop_hook": native and provider in SUBAGENT_STOP,
         "depth": DEPTH[provider] if native else 0,
         "teams": native and teams(provider, project),
@@ -431,9 +430,9 @@ def selftest():
         "provider mismatch": rejected("codex", environment=env),
         "local session": rejected("claude", "fast", environment={"SETUP_PROFILE": "local"}),
         "per-agent binding": choose("codex", "quality", "reviewer", "deep")["model"] == "review",
-        "explicit binding": (codex["model"], codex["effort"], codex["limit"]) == ("gpt-6-luna", "high", 3),
-        "class": (choose("antigravity")["model"], choose("antigravity")["limit"]) == ("flash", 3),
-        "economy": choose("claude", "economy")["limit"] == 1 and choose("claude", "fast")["limit"] == 4,
+        "explicit binding": (codex["model"], codex["effort"], codex["limit"]) == ("gpt-6-luna", "high", None),
+        "class": (choose("antigravity")["model"], choose("antigravity")["limit"]) == ("flash", None),
+        "economy": choose("claude", "economy")["limit"] == 1 and choose("claude", "fast")["limit"] is None,
         "unbound": route("codex", project={}, environment={})["model"] == "inherit",
         "lookup": choose("claude", "quality", task="lookup")["model"] == "haiku",
         "printed minimum": choose("codex", "economy", "implementor", "deep", task="lookup")["model"] == "full",
@@ -449,7 +448,7 @@ def selftest():
         "deep ceiling": choose("claude", tier="deep", escalate=mixed)["model"] == "opus",
         "prerequisite": missing["model"] == codex["model"] and missing["blocked"] == missing["actions"][0],
         "valid inputs": rejected("codex", free_slots=-1) and rejected("codex", task="invalid") and rejected("codex", escalate=["invalid"]),
-        "capacity": choose("claude", "fast", free_slots=2)["limit"] == 2 and choose("codex", "fast", free_slots=10)["limit"] == 3,
+        "capacity": choose("claude", "fast", free_slots=2)["limit"] == 2 and choose("codex", "fast", free_slots=10)["limit"] == 10,
         "serial excerpts": all(item["limit"] == 1 and not item["native"] and not item["stop_hook"] for item in (serial, disabled)),
         "independent review": choose("codex", task="review", free_slots=0).get("blocked"),
         "client facts": gravity["client"]["native"] is None and gravity["client"]["free_slots"] is None,

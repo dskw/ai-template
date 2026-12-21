@@ -64,7 +64,7 @@
 | ID | Rule |
 |---|---|
 | D2534 | Use `--profile NAME` per command or `SETUP_PROFILE` for this session only. `SETUP_PROVIDER` is a process-local default. Keep both out of shared configuration. Execution profiles control dispatch, model profiles control model bindings. |
-| D2535 | Stay within the smaller of the free slots and the worker limit across concurrent batches. The limits are four workers for Claude Code, three for Codex or Antigravity and one for Pi. Reduce concurrency for rate limits, shared builds or a busy host. An excerpt worker never starts an agent. A full agent starts agents only within the depth of the provider. |
+| D2535 | Share the available client slots across concurrent batches. Respect user limits. Run Pi and economy workers in sequence. A null routing limit means the client slot count is unknown. Reduce concurrency for rate limits, shared builds or a busy host. An excerpt worker never starts an agent. A full agent starts agents only within the depth of the provider. |
 | D2536 | Select the model per client as the table below states. Never equate the Antigravity classes `inherit`, `flash` and `pro` with a current model. Use the native planner of Antigravity and never repeat its planning in another agent. |
 | D2550 | Promote a review above its derived tier only with `--promote TIER --reason "TEXT"` of `routing review`. The reason has 3 to 30 words. Add the recorded `promoted_from` and `reason` to the run log row. |
 

@@ -11,7 +11,7 @@
 | D2005 | `python -m tools.research check` checks the frame of a research file. |
 | D2006 | A recommendation that changes the design goes to the user. Only the user changes a design document. |
 | D2007 | A feature needs research when a trigger of the section Research of the skill `plan-create` holds. |
-| D2008 | The researcher starts max 4 sub agents per research, each on the cheapest model class, and only for searches that read. |
+| D2008 | The researcher starts subagents only for read-only searches on the cheapest model class within the available slots. |
 
 ## Experiments
 | ID | Rule |
