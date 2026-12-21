@@ -18,6 +18,10 @@ STRATA = pi.LOCAL_ENDPOINT
 PI_PROVIDER, PI_MODEL = pi.LOCAL_MODEL.split("/")
 PI_CONTEXT = pi.LOCAL_CONTEXT
 LIMITS = {"claude": 4, "codex": 3, "antigravity": 3, "pi": 1}
+# the agent layers that a provider runs below the main session: a lead and its agents need two
+DEPTH = {"claude": 3, "codex": 2, "antigravity": 3, "pi": 0}
+LEAD = "lead"
+NO_TEAM = "This session runs no lead team. Run the work in one session per worktree."
 PROFILES = {
     "economy": "Run one worker at a time. Skip optional work.",
     "balanced": "Use workers for independent tasks that justify a separate context.",
@@ -38,6 +42,17 @@ ESCALATIONS = {
     "conflicting-evidence": "Have a full specialist check each disputed input against the original source.",
     "expanded-scope": "Confirm the new scope and its required checks before continuing.",
 }
+
+
+def known_roles():
+    """The roles of a request: the worker, the excerpt roles and each agent definition."""
+    return {"worker", *ROLES.values(), *(path.stem for path in (ROOT / ".agents" / "source" / "agents").glob("*.md"))}
+
+
+def teams(provider, project):
+    """Whether the main session orchestrates lead teams: the provider runs two agent layers and the project keeps
+    `teams` on."""
+    return DEPTH[provider] >= 2 and project.get("teams", "on") != "off"
 
 
 def unique(pairs):
@@ -81,6 +96,8 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         fail("The provider differs from SETUP_PROVIDER. Check the current session.")
     if tier not in MODEL_TIERS or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", agent):
         fail("Invalid agent name or tier")
+    if agent not in known_roles():
+        fail(f"Unknown agent {agent}. Use worker or a definition of .agents/source/agents")
     if free_slots is not None and (type(free_slots) is not int or free_slots < 0):
         fail("Supply a nonnegative number of free slots")
     if (task is not None and task not in TASKS) or set(escalate) - ESCALATIONS.keys():
@@ -90,7 +107,7 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         if agent not in ("worker", required):
             fail(f"Use the full {required} for {task}")
         agent = required
-    tier = max(tier, TASKS.get(task, "light"), key=MODEL_TIERS.index)
+    tier = max(tier, TASKS.get(task, "light"), "standard" if agent == LEAD else "light", key=MODEL_TIERS.index)
     excerpt = agent in ROLES.values()
     if excerpt and tier != "light":
         fail("Excerpt workers run on light. Select the responsible full agent.")
@@ -128,6 +145,8 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
     else:
         model, effort = model_request(table, provider, agent, tier)
     native = not no_native and free_slots != 0
+    if agent == LEAD and not blocked and not (native and teams(provider, project)):
+        blocked = NO_TEAM
     limit = LIMITS[provider] if native and profile != "economy" else 1
     strategy = PROFILES[profile]
     if local and (tier != "light" or escalate):
@@ -147,6 +166,8 @@ def route(provider=None, profile=None, agent="worker", tier="light", *, project=
         "native": native,
         "limit": min(limit, free_slots) if native and free_slots is not None else limit,
         "stop_hook": native and provider in SUBAGENT_STOP,
+        "depth": DEPTH[provider] if native else 0,
+        "teams": native and teams(provider, project),
         "strategy": strategy,
     }
     if task:
@@ -185,6 +206,7 @@ def capabilities(selected, free_slots=None, no_native=False):
         "verify": [
             "Check the active client, including extensions without a CLI.",
             "Confirm available roles, model choices, effort, hooks, tool permissions and free slots.",
+            "Confirm that an agent can start agents before the first lead. The depth names the layers below the main session.",
             "Use native excerpt workers only when the client enforces tool restrictions.",
         ],
     }
@@ -395,6 +417,7 @@ def selftest():
     serial = choose("codex", "fast", "setup-explorer", free_slots=0)
     disabled = choose("claude", "fast", "review-worker", no_native=True, free_slots=4)
     gravity = capabilities(choose("antigravity", task="architecture"))
+    lead = choose("codex", agent=LEAD)
     cases = {
         "missing provider": rejected(),
         "unknown provider": rejected("another"),
@@ -426,6 +449,13 @@ def selftest():
         "serial excerpts": all(item["limit"] == 1 and not item["native"] and not item["stop_hook"] for item in (serial, disabled)),
         "independent review": choose("codex", task="review", free_slots=0).get("blocked"),
         "client facts": gravity["client"]["native"] is None and gravity["client"]["free_slots"] is None,
+        "unknown role": rejected("codex", agent="another"),
+        "lead team": (lead["agent"], lead["tier"], lead["teams"], lead["depth"]) == ("lead", "standard", True, 2) and "blocked" not in lead,
+        "lead for a structure": choose("claude", agent=LEAD, task="architecture")["tier"] == "deep",
+        "no lead without layers": choose("pi", agent=LEAD).get("blocked") and not choose("pi")["teams"],
+        "no lead without a slot": choose("codex", agent=LEAD, free_slots=0)["blocked"] == NO_TEAM,
+        "teams off": route("claude", project={"teams": "off"}, environment={}, agent=LEAD)["blocked"] == NO_TEAM,
+        "teams off keeps agents": "blocked" not in route("claude", project={"teams": "off"}, environment={}, agent="implementor"),
         "agent class": gravity["client"]["agent_class"] == "pro" and "planner" in gravity["client"] and "executor" in gravity["client"],
     }
     for name in PROVIDERS:
