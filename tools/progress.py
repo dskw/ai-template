@@ -414,13 +414,20 @@ def plan_line(name, kind, finished, total, closed):
     return f"{name} {PLAN_MARKS[display_kind]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
 
 
+def milestone_line(milestone):
+    identifier = milestone["id"]
+    heading = re.search(rf"^# {identifier} (.+)$", milestone["text"], re.MULTILINE)
+    title = heading.group(1).strip() if heading else ""
+    return f"Current Milestone: {identifier} {title or milestone['name']}"
+
+
 def overview():
     """Prints the overview of the open milestone."""
     milestone = open_milestone()
     if not milestone:
         print("no open milestone")
         return
-    lines = [f"Current Milestone: {milestone['id']}", *feature_lines(milestone["features"])]
+    lines = [milestone_line(milestone), *feature_lines(milestone["features"])]
     for plan in plans():
         if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
             continue
@@ -857,6 +864,11 @@ def overview_cases():
     errors = [] if lines[0] == "Features:" and lines[1] == wanted else [f"the feature lines of one feature per state: {lines[:2]!r}, expected 'Features:' and {wanted!r}"]
     if any(mark not in lines[2] for mark in FEATURE_MARKS.values()) or lines[2].partition("  ")[2] != "(F) feature (B) fix":
         errors.append(f"the legend line misses a mark: {lines[2]!r}")
+    milestone = {"id": "M003", "name": "route-planning", "text": "# M003 Route planning\n"}
+    if milestone_line(milestone) != "Current Milestone: M003 Route planning":
+        errors.append("the overview must show the milestone id and title")
+    if milestone_line({**milestone, "text": ""}) != "Current Milestone: M003 route-planning":
+        errors.append("the overview must show the milestone name when the title is missing")
     for args, wanted in (
         (("P001", "feature", 2, 3, False), f"P001 (F):  66% {FILLED * 2}{EMPTY}"),
         (("P002", "fix", 4, 4, True), f"P002 (B): 100% {FILLED * 4} (closed)"),
@@ -864,7 +876,7 @@ def overview_cases():
     ):
         if plan_line(*args) != wanted:
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
-    return errors, 5
+    return errors, 7
 
 
 def setup_acceptance_cases():
