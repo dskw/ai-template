@@ -905,7 +905,7 @@ USAGE = (
     'usage: python -m tools.test [<name or "TEST <name> passes"> ...] [--contains] [--step <step>]'
     ' | <command name> or "COMMAND <name> passes" [--step <step>] | <name> --fails [--step <step>]'
     ' | <name> --mutation <patch> [--step <step>] | --worktree <path> [<name or check line> ...] [--contains] [--fails]'
-    ' | --review [--worktree <path>] <exact test name> [...] | --review [--worktree <path>] --encoded <percent-encoded test name>'
+    ' | --review [--worktree <path>] <exact test name> [...] | [--review] [--worktree <path>] --encoded <percent-encoded test name>'
     ' | --review [--worktree <path>] <command of review_commands> | [--review] [--worktree <path>] wait | --selftest'
 )
 
@@ -1106,6 +1106,13 @@ def unknown_names(names, words, contains=False, stems=()):
     return [name for name in names if not valid(name)]
 
 
+def check_selector(name):
+    if not name.strip() or name.startswith("-") or name.endswith(("/", "\\")) or Path(name).is_absolute() or ".." in Path(name).parts:
+        fail(f"invalid test selector: {name!r}")
+    if (ROOT / name).is_dir():
+        fail(f"test selector names a folder: {name!r}")
+
+
 def select_tests(project, names, contains, review, changed=()):
     from tools import agent_guard
 
@@ -1128,25 +1135,20 @@ def select_tests(project, names, contains, review, changed=()):
                 fail(f"test_list has no test for changed file {path}")
             additional.extend(found)
         selected = []
-        functions = None
         for index, name in enumerate([*names, *additional]):
-            if not name.strip() or name.startswith("-") or name.endswith(("/", "\\")) or Path(name).is_absolute() or ".." in Path(name).parts:
-                fail(f"invalid test selector: {name!r}")
+            check_selector(name)
             if not catalogue[name] and name not in project.get("feature_tests", {}):
-                if functions is None:
-                    functions = test_functions(project) or set()
-                if review_refusal("TEST", [name], [], functions):
-                    fail(f"unknown test name in test_list: {name!r}")
                 options = qualified_names(catalogue, name)
-                if len(options) != 1:
-                    fail(f"unknown or ambiguous test name in test_list: {name!r}")
+                if not options:
+                    fail(f"unknown test name in test_list: {name!r}")
+                if len(options) > 1:
+                    fail(f"ambiguous test name in test_list: {name!r} matches {options!r}")
                 name = options[0]
+                check_selector(name)
             if index >= len(names) and name in selected:
                 continue
             if catalogue[name] > 1 or name in selected:
                 fail(f"ambiguous test name in test_list: {name!r}")
-            if (ROOT / name).is_dir():
-                fail(f"test selector names a folder: {name!r}")
             selected.append(name)
         return selected, True
     stems = dict.fromkeys(path.stem for path in changed)
@@ -1722,7 +1724,7 @@ def run(args):
     patch = take_option(args, "--mutation")
     must_fail = "--fails" in args or patch is not None
     contains = "--contains" in args
-    if review and args[:1] == ["--encoded"]:
+    if args[:1] == ["--encoded"]:
         if len(args) != 2:
             fail(USAGE)
         try:

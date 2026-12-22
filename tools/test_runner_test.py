@@ -32,6 +32,12 @@ for name in names:
     if mode == "missing":
         continue
     case = xml.SubElement(suite, "testcase", name=name)
+    if mode == "qualified":
+        group, _, title = name.partition(" ")
+        case.set("classname", group)
+        case.set("name", title)
+    if mode == "mismatch":
+        case.set("classname", "other")
     if mode in ("skipped", "failure", "error"):
         xml.SubElement(case, mode)
     if mode == "mixed":
@@ -107,7 +113,9 @@ extensions = [".py", ".ts"]
                             "-c", "commit.gpgsign=false", *args], cwd=root, check=True)
         title = 'Chapter  1, title: [a+b] (x) "quoted" & $5'
         rule = "chapter_heading"
-        write(tree / "rules.txt", f"{rule}\n{rule}_large\n{title}\nrepeat\nrepeat\ntests\nunit file::test_save\n")
+        label = "saves a route & exits"
+        full = f"tests/routes.test.ts {label}"
+        write(tree / "rules.txt", f"{full}\na shared title\nb shared title\na tools\n{rule}\n{rule}_large\n{title}\nrepeat\nrepeat\ntests\nunit file::test_save\n")
         catalogue = f"test_list = '{runner} --list'\n"
         write(tree / "tools/project.toml", catalogue + bindings)
 
@@ -129,7 +137,11 @@ extensions = [".py", ".ts"]
             check("clean", *review, *chosen, rule, selected=[rule], output="passed 1")
             check("clean", *review, *chosen, "test_save", selected=["unit file::test_save"], output="passed 1")
             check("clean", *review, *chosen, f"TEST {title} passes", selected=[title], output="passed 1")
-            for name in ("repeat", "tests", "chapter*", "chapter", "unknown"):
+            for selector in ((label,), (full,), ("--encoded", quote(full, safe="")), (f"TEST {label} passes",)):
+                check("qualified", *review, *chosen, *selector, selected=[full], output="passed 1")
+            check("mismatch", *review, *chosen, label, selected=[full], code=1, output="unexpected checks")
+            check("clean", *review, *chosen, "shared title", code=1, output="ambiguous")
+            for name in ("repeat", "tests", "tools", "chapter*", "chapter", "unknown"):
                 check("clean", *review, *chosen, name, code=1)
         check("clean", "--review", *chosen, code=1)
         check("clean", "--review", *chosen, "lint")
