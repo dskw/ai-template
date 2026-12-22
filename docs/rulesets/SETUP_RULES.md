@@ -28,17 +28,17 @@
 | D2522 | Previous conversations, agent logs and worker outputs are optional. A provider switch needs no change to the project. |
 | D2523 | A benchmark experiment uses a separate runner in the template checkout with approved historical excerpts. Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context. |
 | D2524 | Set the visible title at each agent launch, including each worker of a batch. Start with the most specific work id when available, with the plan id before a step id. Give the activity and at least two words that describe the subject. |
-| D2525 | For a plan lead, review or close, include the full plan title. For research, use the full research id and the topic. For a worker, name the subject of its question. When the client limits the title, keep a short topic and show the full title in the task list or launch report. |
+| D2525 | For a lead, use (Lead) as the activity. For a plan lead, review or close, include the full plan title. For research, use the full research id and the topic. For a worker, name the subject of its question. When the client limits the title, keep a short topic and show the full title in the task list or launch report. |
 | D2526 | When Codex restricts `task_name`, convert the title to a unique name with lowercase letters, digits and underscores, such as `m016_p003_lead_keyboard_shortcuts`. Keep the agent role, the routing options, the request marker and the task text unchanged. |
 
 | Work | Session titles |
 |---|---|
-| Plan | `M016-P003 Lead Keyboard shortcuts`, `M016-P003 Review Keyboard shortcuts`, `M016-P003 Close Keyboard shortcuts` |
+| Plan | `M016-P003 (Lead) Keyboard shortcuts`, `M016-P003 Review Keyboard shortcuts`, `M016-P003 Close Keyboard shortcuts` |
 | Step | `M016-P003 S03 Implement key bindings`, `M016-P003 S03 Review key bindings`, `M016-P003 S03 Close key bindings` |
-| Research | `M016-P003-R01 Input timing` |
+| Research | `M016-P003-R01 Research input timing` |
 | Milestone | `M016 Review keyboard navigation`, `M016 Close keyboard navigation` |
 | Worker | `M016-P003 S03 Check duplicate bindings` |
-| Work without an id | `Lead agent session naming` |
+| Work without an id | `(Lead) Agent session naming` |
 
 | ID | Rule |
 |---|---|
