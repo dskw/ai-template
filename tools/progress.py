@@ -364,13 +364,15 @@ def open_status(milestone, found):
 
 
 FILLED, EMPTY = "\u25b0", "\u25b1"
+PLAN_MARKS = {"feature": "(F)", "fix": "(B)", "refactor": "(R)"}
 FEATURE_MARKS = {"done": "\u25fc", "in progress": "\u25e9", "open": "\u25a2", "dropped": "\u2612", "migrated": "\u2317"}
 
 
 def feature_lines(features):
     marks = "".join(FEATURE_MARKS[row["State"]] for row in sorted(features, key=lambda row: row["ID"]))
     legend = " ".join(f"{mark} {state}" for state, mark in FEATURE_MARKS.items())
-    return ["Features:", marks, legend]
+    plans_legend = " ".join(f"{mark} {kind}" for kind, mark in PLAN_MARKS.items())
+    return ["Features:", marks, f"{legend}  {plans_legend}"]
 
 
 def branch_text(plan, name):
@@ -404,11 +406,11 @@ def plan_steps(plan, milestone):
     return len(finished), len(steps)
 
 
-def plan_line(name, finished, total, closed):
+def plan_line(name, kind, finished, total, closed):
     """One plan line: the percentage of finished steps, padded to the width of 100%, one bar cell per step and the closed mark."""
     percent = 100 * finished // total if total else 0
     mark = " (closed)" if closed else ""
-    return f"{name}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
+    return f"{name} {PLAN_MARKS[kind]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
 
 
 def overview():
@@ -422,7 +424,7 @@ def overview():
         if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
             continue
         finished, total = plan_steps(plan, milestone)
-        lines.append(plan_line(plan["id"].split("-")[1], finished, total, plan["meta"]["status"] == "closed"))
+        lines.append(plan_line(plan["id"].split("-")[1], plan["meta"]["type"], finished, total, plan["meta"]["status"] == "closed"))
     print("\n".join(lines))
 
 
@@ -852,12 +854,12 @@ def overview_cases():
     lines = feature_lines([{"ID": key, "State": state} for key, state in states.items()])
     wanted = "".join(FEATURE_MARKS[state] for state in ("done", "in progress", "open", "dropped", "migrated"))
     errors = [] if lines[0] == "Features:" and lines[1] == wanted else [f"the feature lines of one feature per state: {lines[:2]!r}, expected 'Features:' and {wanted!r}"]
-    if any(mark not in lines[2] for mark in FEATURE_MARKS.values()):
+    if any(mark not in lines[2] for mark in FEATURE_MARKS.values()) or "(F) feature (B) fix (R) refactor" not in lines[2]:
         errors.append(f"the legend line misses a mark: {lines[2]!r}")
     for args, wanted in (
-        (("P001", 2, 3, False), f"P001:  66% {FILLED * 2}{EMPTY}"),
-        (("P002", 4, 4, True), f"P002: 100% {FILLED * 4} (closed)"),
-        (("P003", 0, 0, False), "P003:   0% "),
+        (("P001", "feature", 2, 3, False), f"P001 (F):  66% {FILLED * 2}{EMPTY}"),
+        (("P002", "fix", 4, 4, True), f"P002 (B): 100% {FILLED * 4} (closed)"),
+        (("P003", "refactor", 0, 0, False), "P003 (R):   0% "),
     ):
         if plan_line(*args) != wanted:
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")

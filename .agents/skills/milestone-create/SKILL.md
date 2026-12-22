@@ -11,7 +11,7 @@ The format and the rules of a milestone file are in `docs/rulesets/MILESTONE_RUL
 2. Choose a short name in lower case with hyphens.
 3. Run `python -m tools.milestone_create draft <name>`. It writes the draft file with the next milestone id and creates no branch.
 4. A draft can stand beside the open milestone and beside other drafts. A feature of the draft can build on a feature of the open milestone or of an earlier draft. Its text names that feature with the milestone id.
-5. Read `docs/design/`, `docs/ARCHITECTURE.md` and the user request.
+5. Read `docs/design/`, `docs/ARCHITECTURE.md` and the user request. For each feature that builds on a closed experiment, read `Adoption` in its `PROJECT.md`. Name the planned ports and adaptations in the feature text.
 6. Write the `Goal`, the feature rows and the `Out of scope` list into the draft file.
 7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`. Check each feature text with `python -m tools.docs_lint text "<text>" --kind feature`.
    A feature that another feature needs stands above it in the table. The text of the dependent feature names it.

@@ -31,6 +31,7 @@ The rules are in `docs/rulesets/PLAN_RULES.md`, sections Plan close, Tuning and 
 14. When an approval path changed, ask the user and run `python -m tools.approve <plan> close --answer <yes|no>`.
 15. Ask the user to close the manual check package. Run `python -m tools.plan_close`. Fix each item that the gate names.
 16. Report each new bug and each verified finding with its GitHub link. Name each pending report and its blocker.
+17. After the close report, run `python -m tools.progress overview`. Show its output unchanged in one code block in the chat.
 
 ## Several plans in one session
 Follow the section Several plans in one session of `step-run`. Run the tools of part 1 in a sub shell with the worktree of the plan as its directory. Run the tools of part 2 in a sub shell with the main repository as its directory. The wiki agent of part 1 is the one agent that writes in the worktree.
