@@ -364,7 +364,7 @@ def open_status(milestone, found):
 
 
 FILLED, EMPTY = "\u25b0", "\u25b1"
-PLAN_MARKS = {"feature": "(F)", "fix": "(B)", "refactor": "(R)"}
+PLAN_MARKS = {"feature": "(F)", "fix": "(B)"}
 FEATURE_MARKS = {"done": "\u25fc", "in progress": "\u25e9", "open": "\u25a2", "dropped": "\u2612", "migrated": "\u2317"}
 
 
@@ -410,7 +410,8 @@ def plan_line(name, kind, finished, total, closed):
     """One plan line: the percentage of finished steps, padded to the width of 100%, one bar cell per step and the closed mark."""
     percent = 100 * finished // total if total else 0
     mark = " (closed)" if closed else ""
-    return f"{name} {PLAN_MARKS[kind]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
+    display_kind = "feature" if kind == "refactor" else kind
+    return f"{name} {PLAN_MARKS[display_kind]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
 
 
 def overview():
@@ -854,12 +855,12 @@ def overview_cases():
     lines = feature_lines([{"ID": key, "State": state} for key, state in states.items()])
     wanted = "".join(FEATURE_MARKS[state] for state in ("done", "in progress", "open", "dropped", "migrated"))
     errors = [] if lines[0] == "Features:" and lines[1] == wanted else [f"the feature lines of one feature per state: {lines[:2]!r}, expected 'Features:' and {wanted!r}"]
-    if any(mark not in lines[2] for mark in FEATURE_MARKS.values()) or "(F) feature (B) fix (R) refactor" not in lines[2]:
+    if any(mark not in lines[2] for mark in FEATURE_MARKS.values()) or lines[2].partition("  ")[2] != "(F) feature (B) fix":
         errors.append(f"the legend line misses a mark: {lines[2]!r}")
     for args, wanted in (
         (("P001", "feature", 2, 3, False), f"P001 (F):  66% {FILLED * 2}{EMPTY}"),
         (("P002", "fix", 4, 4, True), f"P002 (B): 100% {FILLED * 4} (closed)"),
-        (("P003", "refactor", 0, 0, False), "P003 (R):   0% "),
+        (("P003", "refactor", 0, 0, False), "P003 (F):   0% "),
     ):
         if plan_line(*args) != wanted:
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
