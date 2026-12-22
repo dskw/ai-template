@@ -3,7 +3,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from tools import check_package, project, test
+from tools import check_package, project, test, wiki_write
 from tools._lib import (
     ROOT,
     BUG_HEADER,
@@ -265,6 +265,9 @@ def status():
         print(f"wrong branch {branch() or 'detached HEAD'}, check out {expected_branch()}")
         return
     milestone = open_milestone()
+    window = wiki_write.status_line()
+    if window:
+        print(window)
     if not in_worktree():
         return main_status(milestone)
     plan = active_plan()
@@ -373,7 +376,7 @@ FEATURE_MARKS = {"done": "\u25fc", "in progress": "\u25e9", "open": "\u25a2", "d
 def feature_lines(features):
     marks = "".join(FEATURE_MARKS[row["State"]] for row in sorted(features, key=lambda row: row["ID"]))
     legend = " ".join(f"{mark} {state}" for state, mark in FEATURE_MARKS.items())
-    plans_legend = " ".join(f"{mark} {kind}" for kind, mark in PLAN_MARKS.items())
+    plans_legend = " ".join(f"{mark} {plan_type}" for plan_type, mark in PLAN_MARKS.items())
     return ["Features:", marks, f"{legend}  {plans_legend}"]
 
 
@@ -408,12 +411,12 @@ def plan_steps(plan, milestone):
     return len(finished), len(steps)
 
 
-def plan_line(name, kind, finished, total, closed):
+def plan_line(name, plan_type, finished, total, closed):
     """One plan line: the percentage of finished steps, padded to the width of 100%, one bar cell per step and the closed mark."""
     percent = 100 * finished // total if total else 0
     mark = " (closed)" if closed else ""
-    display_kind = "feature" if kind == "refactor" else kind
-    return f"{name} {PLAN_MARKS[display_kind]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
+    display_type = "feature" if plan_type == "refactor" else plan_type
+    return f"{name} {PLAN_MARKS[display_type]}: {percent:>3}% {FILLED * finished}{EMPTY * (total - finished)}{mark}"
 
 
 def milestone_line(milestone):
@@ -484,12 +487,12 @@ def commit_milestone(milestone, message):
         raise
 
 
-def add_feature(milestone_id, kind, text, acceptance):
+def add_feature(milestone_id, feature_type, text, acceptance):
     require_main()
     milestone = find_milestone(milestone_id)
     if milestone["meta"]["status"] == "closed":
         fail(f"milestone {milestone_id} is closed")
-    if kind not in FEATURE_TYPES:
+    if feature_type not in FEATURE_TYPES:
         fail("the type must be new, update or refactor")
     check_text(text, TEXT_LIMITS["feature"][1], "the feature text")
     if not parse_check(acceptance):
@@ -497,7 +500,7 @@ def add_feature(milestone_id, kind, text, acceptance):
     check_package.warn_manual([acceptance])
     feature_id = next_id("F", [row["ID"] for row in milestone["features"]])
     milestone["features"].append(
-        {"ID": feature_id, "Feature": text, "Type": kind, "Acceptance": acceptance, "Plans": "", "State": "open"}
+        {"ID": feature_id, "Feature": text, "Type": feature_type, "Acceptance": acceptance, "Plans": "", "State": "open"}
     )
     commit_milestone(milestone, f"Feature added: {milestone_id} {feature_id}")
     print(f"added {milestone_id} {feature_id}")

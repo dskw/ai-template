@@ -32,20 +32,20 @@ def evidence(plan, problems, step, dirty):
     parsed = parse_check(check)
     if not parsed:
         return "inspect the verification in plan.md"
-    kind, target = parsed
-    if kind == "MANUAL":
+    check_type, target = parsed
+    if check_type == "MANUAL":
         return "follow step-manual for the check and its answer"
     try:
         runs = [run for run in test.evidence_runs(plan, step_id) if run["name"] == target]
     except ValueError:
         return "inspect the invalid evidence before continuing"
-    if step_close.needs_failing_run(plan, step) and test.failing_run_error(plan, step_id, kind, target):
+    if step_close.needs_failing_run(plan, step) and test.failing_run_error(plan, step_id, check_type, target):
         return "check the required failing run before the fix and the passing run after it"
     if not runs or runs[-1]["expect"] != "pass":
         return f'finish verification with python -m tools.test "{check}" --step {step_id}'
     if runs[-1]["code"]:
         return "inspect the failed verification and fix its cause"
-    if (check_name := test.demand_target(kind, target)) and not test.recorded_pass([problems], check_name)[0]:
+    if (check_name := test.demand_target(check_type, target)) and not test.recorded_pass([problems], check_name)[0]:
         return "check the missing or stale on-demand pass"
     print("last matching run passed, check which changes it covers")
     return None

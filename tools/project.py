@@ -213,8 +213,8 @@ def readme_action(root):
     return "keep"
 
 
-def bind(kind, selected=None):
-    if kind == "update" and not selected:
+def bind(mode, selected=None):
+    if mode == "update" and not selected:
         fail("name the approved changed files: python -m tools.project update <file> [<file> ...]")
     if selected is not None:
         chosen = set(binding_paths(selected))
@@ -222,11 +222,11 @@ def bind(kind, selected=None):
         if unselected:
             fail("unselected provider inputs changed; include their approved paths or commit them separately before this update: " + ", ".join(unselected))
     initialized = git_ok("cat-file", "-e", "HEAD:tools/project.toml")
-    if kind == "init" and initialized:
+    if mode == "init" and initialized:
         fail("the project is initialized, use project-update")
-    if kind == "update" and not initialized:
+    if mode == "update" and not initialized:
         fail("not initialized, run project-init")
-    if kind == "update" and active_plans():
+    if mode == "update" and active_plans():
         fail("a plan is active, close it before project-update")
     found = errors()
     if found:
@@ -234,10 +234,10 @@ def bind(kind, selected=None):
     if merging() or not branch():
         fail("check out a branch and finish the open merge or rebase")
     project = tomllib.loads(read(PROJECT_FILE))
-    if kind == "init" and project["main_branch"] != branch():
+    if mode == "init" and project["main_branch"] != branch():
         fail(f"tools/project.toml: main_branch must be the checked out branch {branch()}")
     generated = {*provider.manifest()["files"], ".agents/.generated/manifest.json"}
-    if kind == "init" and readme_action(ROOT) != "keep":
+    if mode == "init" and readme_action(ROOT) != "keep":
         name = project["product_terms"][0]
         if not isinstance(name, str) or not name.strip() or len(name.splitlines()) != 1:
             fail("tools/project.toml: start product_terms with the product name on one line")
@@ -260,7 +260,7 @@ def bind(kind, selected=None):
         code, output = tool(name)
         if code != 0:
             fail(f"python -m tools.{name} failed:\n{output}")
-    message = "Project initialized" if kind == "init" else "Project updated"
+    message = "Project initialized" if mode == "init" else "Project updated"
     paths = binding_paths(selected, generated | set(provider.manifest()["files"]))
     if not paths or not commit(message, paths):
         fail("no change to commit")

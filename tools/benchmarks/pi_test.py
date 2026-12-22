@@ -19,8 +19,8 @@ def selftest():
     prompt = "Read this plain excerpt.\n'private' \u00fc"
     usage = dict(totalTokens=2455, input=2430, output=14, reasoning=12, cacheRead=8, cacheWrite=3)
 
-    def event(kind, **data):
-        return json.dumps(dict(type=kind, **data))
+    def event(event_type, **data):
+        return json.dumps(dict(type=event_type, **data))
 
     def reply(tokens=usage, **changes):
         content = [dict(type="thinking", thinking="private"), dict(type="text", text="y"), dict(type="text", text="es")]

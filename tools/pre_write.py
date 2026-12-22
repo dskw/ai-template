@@ -4,6 +4,7 @@ import sys
 import time
 import tomllib
 
+from tools import wiki_write
 from tools._lib import (
     DRAFT_ONLY,
     GENERATED,
@@ -44,7 +45,7 @@ def outside_allowed(name):
     return any(path.startswith(os.path.normcase(os.path.abspath(root)) + os.sep) for root in roots)
 
 
-def block_reason(name, kind, lifted=(), reviewer=False):
+def block_reason(name, access, lifted=(), reviewer=False):
     """The refusal of a write, or None. `lifted` holds the files of an approved edit: they take a write until the next
     commit."""
     if outside(name):
@@ -52,17 +53,17 @@ def block_reason(name, kind, lifted=(), reviewer=False):
     if any_match(name, GENERATED):
         return GENERATED_MESSAGE
     if any_match(name, SHARED) and in_worktree():
-        if (reviewer and kind == "write" and name.startswith("docs/milestones/tmp/")
+        if (reviewer and access == "write" and name.startswith("docs/milestones/tmp/")
                 and (ROOT / name).resolve().is_relative_to(ROOT / "docs/milestones/tmp")
                 and not git("branch", "--show-current").startswith(("plan/", f"{PARK_BRANCH}/"))):
             return None
         return f"Shared file of the milestone. Write it in the main repository: {main_root()}"
-    if name in lifted and kind == "write":
+    if name in lifted and access == "write":
         return None
     if any_match(name, TOOL_OWNED):
         return TOOL_MESSAGE
     if any_match(name, DRAFT_ONLY):
-        if kind != "write":
+        if access != "write":
             return "Write protected. A milestone file, a plan file or an implementation file is not deleted and not renamed."
         # the implementation file has no status of its own: the plan file beside it holds it
         path = (ROOT / name).with_name("plan.md") if name.endswith("/implementation.md") else ROOT / name
@@ -158,8 +159,8 @@ def run(args):
     code, paths = split_hook("pre_write", [], data, args)
     lifted = lifted_files()[1] if any(any_match(name, TOOL_OWNED + DRAFT_ONLY) for name, _ in paths) else []
     reviewer = data.get("agent_type") == "reviewer" and bool(data.get("agent_id"))
-    for name, kind in paths:
-        reason = block_reason(name, kind, lifted, reviewer) or (None if outside(name) else agent_reason(data) or session_reason(name, data))
+    for name, access in paths:
+        reason = block_reason(name, access, lifted, reviewer) or (None if outside(name) else wiki_write.refusal(name, "write") or agent_reason(data) or session_reason(name, data))
         if reason:
             print(f"{name}: {reason}", file=sys.stderr)
             code = 2

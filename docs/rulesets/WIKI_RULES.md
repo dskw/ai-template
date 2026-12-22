@@ -7,14 +7,14 @@
 | D2446 | With `wiki = "off"` in `tools/project.toml`, each wiki tool prints one line and passes. Skip each wiki step of a skill. A project without bindings and without a page plan counts as off. |
 | D2402 | The default groups are `start`, `architecture`, `systems` and `working`. Another group needs three pages and an entry in Extra groups. |
 | D2403 | `start` and `working` hold how-to pages. `architecture` covers context, building blocks, one runtime flow, data and shared concepts. Its overview holds the code map. |
-| D2417 | `docs/WIKI_PLAN.md` is the approved page plan. Its table `Pages` holds one row per page in sidebar order: the path, the kind and the questions that the page answers. A row can precede its page. |
+| D2417 | `docs/WIKI_PLAN.md` is the approved page plan. Its table `Pages` holds one row per page in sidebar order: the path, the type and the questions that the page answers. A row can precede its page. |
 | D2418 | The section Wiki of `docs/rulesets/PROJECT_RULES.md` holds the page budget. A new page needs a change of the page plan first. |
 | D2407 | `README.md` is the overview. It introduces the product and its parts, maps reader tasks to pages and links the glossary. |
 | D2408 | `_sidebar.md` lists each page once, with a path from the wiki root, in the order of the page plan. |
 | D2419 | `start/glossary.md` is the one glossary. It holds each project and domain term in a table `Term`, `Meaning`. No other page holds a term table. |
 | D2420 | Link a term on first use as `[term](../start/glossary.md)`. Add a missing term to the glossary, not to the page. |
 
-## Page kinds
+## Page types
 | ID | Rule |
 |---|---|
 | D2421 | A system page has six H2 sections in this order. They are What it does, How it works, Invariants, Where the code is, How to change or extend it and Gotchas. Each page of `architecture`, `systems` and an extra group is a system page or an interface page. |
@@ -63,3 +63,13 @@
 | D2414 | `python -m tools.build_wiki_bundle` refreshes the offline page data, and its `check` verifies the rules of this file that a tool can test. It warns for the guidance of D2423, D2424 and D2441. Use `links` for a link repair. |
 | D2415 | Preview the wiki with `python -m tools.build_wiki_bundle open`, or with `python -m http.server 8000 --directory docs/wiki`. |
 | D2440 | The model for a system page is `tools/wiki/example-system-page.md`. |
+
+## Access
+| ID | Rule |
+|---|---|
+| D2449 | The wiki is output for people. An agent reads `docs/wiki` only for a wiki task: `wiki-write`, the wiki review and the reader check. Each other task reads the code, the design and the rules. |
+| D2450 | A plan, a research file, a memory, a design file and a code comment name no path under `docs/wiki`. A ruleset names the folder as a location and never a page. The docs lint refuses each other reference. |
+| D2451 | A wiki page changes only in a wiki window. `python -m tools.wiki_write open update` opens it for the wiki update of a plan close, in a worktree without an open step. `open rewrite` opens it for Full rewrite in the main repository, with the answer of the user. `close` ends it after the commit of the pages. `python -m tools.progress status` prints an open window. The plan creation and the milestone close refuse while a window of the main repository is open. |
+| D2452 | Outside a window the pre-write hook refuses each write to `docs/wiki`. The commit check refuses each commit of it, and the read hook refuses each read, also a search whose path or glob names the folder. The ignore file `docs/.ignore` keeps the folder out of each search above it. `open review` opens a window for the reads of the milestone review, in the main repository without an active plan. It opens for a milestone without an open feature and without a bug, else only with the answer of the user. It ends at the next commit. A fix step of a plan review writes inside the window of the update. A project before its initialization has no window. |
+| D2453 | `python -m tools.wiki_write off` switches the wiki off with the answer of the user. It creates the tag `wiki/<date>` and removes the project pages with their figures. It restores the starter pages and the starter page plan, binds `wiki = "off"` and commits with the tag name. The tag is the only place of the old pages. The viewer files stay. |
+| D2454 | Only Full rewrite switches the wiki on. It writes each page from the source of the current project. The tagged pages are a hint for the page plan and the writer, never a source. |

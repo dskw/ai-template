@@ -3,7 +3,7 @@
 The approved pages of the developer wiki in the order of the sidebar. The rules are D2417 and D2418 in `docs/rulesets/WIKI_RULES.md`.
 
 ## Pages
-| Page | Kind | Questions |
+| Page | Type | Questions |
 |---|---|---|
 | README.md | overview | |
 | start/glossary.md | glossary | |

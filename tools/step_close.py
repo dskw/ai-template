@@ -34,6 +34,7 @@ from tools._lib import (
     approval_errors,
     setup_changes,
     setup_errors,
+    wiki_step_errors,
     ask,
     clean_tree,
     commit,
@@ -135,21 +136,21 @@ def start(step_id):
 
 
 DEFER_REFUSED = ("no deferral, the usual round follows: a deferral needs a feature step on light or standard without dependencies, "
-                 "one implementation commit, one listed file, one passing test or document check, no protected path or security scope, "
+                 "one implementation commit, one listed file, one passing test or document check, no protected path, "
                  "and up to eight short replacements of plain prose")
 
 
-MODE_REFUSED = "review_mode plan: no deferral, the usual round follows: a research step, a mutation run, a security scope, an approval path or a setup path needs a step review"
+MODE_REFUSED = "review_mode plan: no deferral, the usual round follows: a research step, a mutation run, an approval path or a setup path needs a step review"
 
 
-def isolated_text(plan, milestone, problems, step_id, base, scope):
+def isolated_text(plan, milestone, problems, step_id, base):
     project = load_project()
     files = reviews.text_files(project)
     if not files:
         return None
     step = find_step(plan, step_id)
     if (plan["meta"]["type"] != "feature" or step not in plan["steps"] or step["Dependencies"] != "none"
-            or step.get("Tier") not in ("light", "standard") or not scope.startswith("security review: no,")
+            or step.get("Tier") not in ("light", "standard")
             or not any(row["ID"] == step["Feature"] and row["Type"] in ("new", "update") for row in milestone["features"])
             or step_rows(problems, step_id) or last_record(problems, step_id) != "step started"):
         return None
@@ -164,7 +165,7 @@ def isolated_text(plan, milestone, problems, step_id, base, scope):
     if len(changes) != 1 or changes[0] not in files or setup_changes(names) or any(any_match(name, protected) for name in names):
         return None
     path = changes[0]
-    if path.startswith(("docs/design/", "docs/research/", "docs/wiki/architecture/", "docs/plans/", "docs/milestones/", "docs/memories/")):
+    if path.startswith(("docs/design/", "docs/research/", "docs/plans/", "docs/milestones/", "docs/memories/")):
         return None
     tests = [root for entry in project["language"] for root in entry["tests"]]
     if path.startswith(tuple(root.rstrip("/") + "/" for root in tests)) or git("diff", "--no-renames", "--name-only", "HEAD^", "HEAD") != path:
@@ -180,18 +181,16 @@ def isolated_text(plan, milestone, problems, step_id, base, scope):
     if len(runs) != 1 or runs[0] != {"name": parsed[1], "code": 0, "expect": "pass", "counts": True}:
         return None
     patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", base, "HEAD", "--", path)
-    if security.touched(security.binding(project), [path], security.changed_lines(patch, [Path(path).suffix])):
-        return None
     return path if reviews.text_change(path, patch) else None
 
 
-def plan_mode_deferral(plan, problems, step_id, base, scope):
+def plan_mode_deferral(plan, problems, step_id, base):
     """Whether `review_mode = "plan"` defers the review of the step: no round started, no research step, no mutation
-    run, no security scope, no approval path and no setup path among the changes. Later steps build on a research
+    run, no approval path and no setup path among the changes. Later steps build on a research
     result, and no commit holds the patch of a mutation run, so the plan review can replace neither review."""
     if load_project().get("review_mode", "step") != "plan" or step_rows(problems, step_id) or last_record(problems, step_id) != "step started":
         return False
-    if not scope.startswith("security review: no,") or find_step(plan, step_id)["Verification"] == RESEARCH_CHECK:
+    if find_step(plan, step_id)["Verification"] == RESEARCH_CHECK:
         return False
     evidence = test.evidence_path(plan, step_id)
     if evidence.is_file() and any(line.startswith("mutation: ") for line in read(evidence).splitlines()):
@@ -220,25 +219,24 @@ def review(step_id, full=False):
     manual_note(plan, step_id, verification)
     if error := missing_evidence_error(plan, step_id, verification):
         fail(error)
-    scope = security.scope(base) if count == 0 or restart else None
     paths = step_commit_paths(plan, step_id, [problems.path])
     if not full and not count and not restart:
         if reviews.deferral(problems, step_id) and not reviews.gate(plan, problems, step_id):
             print(reviews.deferred_lines(problems)[-1])
             return
-        if plan_mode_deferral(plan, problems, step_id, base, scope):
+        if plan_mode_deferral(plan, problems, step_id, base):
             reviews.defer(plan, problems, step_id, paths)
             return
-        if path := isolated_text(plan, milestone, problems, step_id, base, scope):
+        if path := isolated_text(plan, milestone, problems, step_id, base):
             reviews.defer(plan, problems, step_id, paths, path)
             return
         if load_project().get("review_mode", "step") == "plan" and last_record(problems, step_id) == "step started":
             print(MODE_REFUSED)
         elif reviews.text_files(load_project()):
             print(DEFER_REFUSED)
-    reviews.begin(plan, problems, step_id, count + 1, scope, restart, paths, tier)
+    reviews.begin(plan, problems, step_id, count + 1, None, restart, paths, tier)
     print(f"review round {count + 1} of step {step_id}")
-    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path(), scope) + asked_review(step_id, tier, scope=scope)))
+    print("\n".join(review_lines(tier, base, rel(test.evidence_path(plan, step_id)), source_path()) + asked_review(step_id, tier)))
 
 
 def manual_note(plan, step_id, verification):
@@ -301,7 +299,8 @@ def last_commit(subject):
 
 
 def review_lines(tier, start_commit, evidence, sources, scope=None):
-    """The inputs of the reviewer that a review start prints. Round 1 adds the security scope of the start commit."""
+    """The inputs of the reviewer that a review start prints. Round 1 of a plan review adds the security scope of the
+    start commit."""
     lines = [f"tier: {tier}", f"start commit: {start_commit}", f"evidence: {evidence}", f"dependency sources: {sources}"]
     return lines + ([scope] if scope else [])
 
@@ -581,14 +580,16 @@ def close(step_id, answer, by=None):
     errors += reviews.gate(plan, problems, step_id)
     errors += problem_errors(step_rows(problems, step_id), STEP_HINT, count)
     errors += setup_errors(step_base(problems, step_id))
+    if step in plan["steps"]:
+        errors += wiki_step_errors(step_base(problems, step_id))
     errors += approval_errors(plan, problems, step_id, step_base(problems, step_id))
     if step["Verification"] == RESEARCH_CHECK:
         errors += research_errors(step_id, step_base(problems, step_id))
     if errors:
         fail("step gate:\n" + "\n".join(errors))
-    kind, name = parse_check(step["Verification"])
-    target = test.demand_target(kind, name)
-    if kind == "MANUAL":
+    check_type, name = parse_check(step["Verification"])
+    target = test.demand_target(check_type, name)
+    if check_type == "MANUAL":
         passed, source = manual_answer([problems], name, f"Manual check {name} of step {step_id}: did it pass?", answer)
         if not source or source["type"] != "manual passed" or source["ids"][0] != step_id:
             problems.record("manual passed" if passed else "manual failed", step_id, name, git("rev-parse", "--short=12", "HEAD"))
@@ -598,15 +599,15 @@ def close(step_id, answer, by=None):
         if not passed:
             errors.append(f"the manual check {name} failed")
     elif target:
-        error = demand_error(problems, step_id, kind, target)
+        error = demand_error(problems, step_id, check_type, target)
         if error:
             errors.append(error)
-    elif kind == "COMMAND":
-        code, output = test.execute(kind, name, plan, step_id)
+    elif check_type == "COMMAND":
+        code, output = test.execute(check_type, name, plan, step_id)
         if code != 0:
             errors.append(f"the verification '{step['Verification']}' fails:\n{output}")
     # one call of the runner: the verification and each test file that the step changed or added
-    names = [name] if kind == "TEST" and not target else []
+    names = [name] if check_type == "TEST" and not target else []
     changed = test.changed_tests(step_base(problems, step_id))
     if names or changed:
         code, output = test.execute("TEST", names, plan, step_id, changed=changed)
@@ -614,7 +615,7 @@ def close(step_id, answer, by=None):
             errors.append(f"the tests {' '.join(names)} fail:\n{output}")
     if not test.evidence_path(plan, step_id).is_file():
         errors.append("the evidence file is missing")
-    if needs_failing_run(plan, step) and (error := test.failing_run_error(plan, step_id, kind, name)):
+    if needs_failing_run(plan, step) and (error := test.failing_run_error(plan, step_id, check_type, name)):
         errors.append(error)
     code, output = tool("check")
     if code != 0:
@@ -644,11 +645,11 @@ def discard_evidence(plan, step_id):
         path.unlink()
 
 
-def demand_error(problems, step_id, kind, name, project=None):
-    if not (name := test.demand_target(kind, name, project)):
+def demand_error(problems, step_id, check_type, name, project=None):
+    if not (name := test.demand_target(check_type, name, project)):
         return None
     passed, note = test.recorded_pass([problems], name)
-    return None if passed else f'{note}: run python -m tools.test "{kind} {name} passes" --step {step_id} alone'
+    return None if passed else f'{note}: run python -m tools.test "{check_type} {name} passes" --step {step_id} alone'
 
 
 def block(step_id):
@@ -1192,7 +1193,7 @@ def manual_cases():
 
 
 def demand_cases():
-    """The step gate asks a recorded pass of an on-demand verification of either kind and runs no other check for it."""
+    """The step gate asks a recorded pass of an on-demand verification of either type and runs no other check for it."""
     project = {"on_demand": ["perf_scene"]}
     sample = Problems({"dir": ROOT / "sample-plan", "archived": True})
     cases = [
@@ -1202,8 +1203,8 @@ def demand_cases():
         ("a MANUAL line of the same name", "MANUAL", "perf_scene", None),
     ]
     errors = []
-    for title, kind, name, wanted in cases:
-        error = demand_error(sample, "S02", kind, name, project)
+    for title, check_type, name, wanted in cases:
+        error = demand_error(sample, "S02", check_type, name, project)
         if (error is None) != (wanted is None) or (wanted and wanted not in error):
             errors.append(f"{title}: {error or 'passes'}, expected {wanted or 'no on-demand gate'}")
     return errors, len(cases)
@@ -1410,8 +1411,8 @@ def text_review_cases():
 
 
 def input_cases():
-    """A review start prints the tier, the start commit, the evidence path and the dependency sources; round 1 adds the
-    security scope."""
+    """A review start prints the tier, the start commit, the evidence path and the dependency sources; round 1 of a plan
+    review adds the security scope."""
     first = review_lines("deep", "abc123", "docs/plans/p/evidence/S01-test.txt", "none", "security review: no")
     wanted = ["tier: deep", "start commit: abc123", "evidence: docs/plans/p/evidence/S01-test.txt", "dependency sources: none", "security review: no"]
     errors = [] if first == wanted else [f"the inputs of round 1: {first}"]
@@ -1507,7 +1508,12 @@ def sync_cases():
         put("tools/b.py", "1 plan\n2\n3 plan\n4\n5 other plan\n", "plan change of b")
         later = plan_changes(base, folder)
         refused = setup_errors(base, folder)
+        clean = wiki_step_errors(base, folder)
+        put("docs/wiki/start/setup.md", "# Setup\n", "plan change of a wiki page")
+        page = wiki_step_errors(base, folder)
     errors = []
+    if clean or not page or "docs/wiki/start/setup.md" not in page[0] or "plan close" not in page[0]:
+        errors.append(f"a step whose diff holds a wiki page must refuse the step gate and name the plan close: {clean} {page}")
     if not refused or "tools/d.py" not in refused[0] or "tools/a.py" not in refused[0]:
         errors.append(f"a plan commit that changes a setup tool must refuse the step gate, also with an approval: {refused}")
     passed = setup_changes(["tools/project.toml", "project_tools/perf.py", "src/main.rs"])
@@ -1524,7 +1530,7 @@ def sync_cases():
     errors += [f"a later plan change of the synced file {name} does not count: {later}" for name in ("tools/a.py", "tools/b.py") if name not in later]
     if "+a other plan" in synced_diff or "+5 other plan" in synced_diff or "+d" not in synced_diff:
         errors.append(f"the diff of the plan itself holds a line of the sync or misses a line of the plan:\n{synced_diff}")
-    return errors, 9
+    return errors, 10
 
 
 def confirmed_answer(args, answer, project=None):

@@ -21,6 +21,8 @@
 id: M003-P002
 milestone: M003
 type: feature
+security: close
+security_reason: The save step reads a route file from outside the product.
 features: [F02, F04]
 done: [F04]
 status: in progress
@@ -72,7 +74,8 @@ closed:
 | D623 | `python -m tools.step_close set-text` writes the new text of a step that is not complete, after the approval of the user. Its record keeps the old and the new text. |
 | D624 | `Tier` is optional. It names the tier of the implementor of the step. `python -m tools.plan_create commit` fills an empty cell, and `step_close start` prints it. The default is `standard` for a refactor step or a docs step, else `deep`. |
 | D625 | A plan that builds or extends a tool with several outputs names them in the frontmatter field `outputs`. Its first step that is no research step starts with `Define the data model`. The plan check enforces it. |
-| D626 | The data model step names the existing tool that the new outputs extend, when one holds the same kind of output. Each later step adds rows of data and the code that reads one new kind of row, never a special case per output. Project facts such as folders and program names stay in the project bindings, never in constants of a setup tool. |
+| D626 | The data model step names the existing tool that the new outputs extend, when one holds the same type of output. Each later step adds rows of data and the code that reads one new type of row, never a special case per output. Project facts such as folders and program names stay in the project bindings, never in constants of a setup tool. |
+| D627 | `security` is `close` or `skip`, and `security_reason` gives the reason in one plain sentence of max 25 words. `plan-create` derives the value from the trust boundaries of `[security]` that the planned changes touch and from the type of data that the code reads. `close` is for a change at a boundary or of code that reads untrusted data. `skip` is for each other plan. A project with a boundary or a manifest needs both fields at the plan commit. A plan without the field counts as `close`. The document review of the plan checks the value against its reason and the steps. |
 
 ```mermaid
 stateDiagram-v2
@@ -122,6 +125,7 @@ stateDiagram-v2
 | D3106 | The plan check refuses an id in `Implements` that the file does not hold, and an id of `Changes` that no step names. |
 | D3107 | The plan check refuses a missing file for a plan that is not running. A running or archived plan without the file passes. |
 | D3108 | The document review of the plan covers the file. The plan review checks the code against it. |
+| D3110 | A step text and a row of the file name no path under `docs/wiki`. The plan check refuses it. The wiki update of the plan close writes the pages under D2451. |
 | D3109 | The file is no research file. It stays in the plan folder and goes to the archive with it. After the plan commit, only an approved edit of the plan changes it. |
 
 ## Plan progress file
@@ -177,12 +181,12 @@ stateDiagram-v2
 
 ## Records
 - step started S01 3f2a91c0d1e2 2026-11-10
-- step reviewed S01 0 review security 2026-11-10
+- step reviewed S01 0 review 2026-11-10
 - review completed S01 1 aabbccddee11 review 2 N01 N02 2026-11-10
-- review completed S01 1 aabbccddee11 security 0 2026-11-10
 - approved S01 77aa01b2c3d4 2026-11-10
-- plan reviewed 2 review 2026-11-11
+- plan reviewed 2 review security 2026-11-11
 - review completed plan 1 aabbccddee22 review 1 N03 2026-11-11
+- review completed plan 1 aabbccddee22 security 0 2026-11-11
 - review passed 9c1d22e3f4a5 aabbccddee22 2026-11-11
 ```
 
@@ -264,7 +268,7 @@ sequenceDiagram
 | ID | Rule |
 |---|---|
 | D1000 | Prove a step with output. `python -m tools.test` writes the evidence, not the agent. |
-| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` or the binding `review_mode = "plan"` can defer its review to the plan review. A research step and a step with a mutation run keep their step review. A security scope, an approval path or a setup path in the step changes keeps it too. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
+| D1001 | Each step gets a full review in a fresh context by default. Only an isolated text change under Risk in `docs/rulesets/REVIEW_RULES.md` or the binding `review_mode = "plan"` can defer its review to the plan review. A research step and a step with a mutation run keep their step review. An approval path or a setup path in the step changes keeps it too. The record names the implementation commit and the reason. A later change requires a full step review. All checks and approvals still apply. |
 | D1002 | Give the reviewer notes of max 10 lines on why the change has this form. |
 | D1003 | Answer each problem. A step has max `max_review_rounds` review rounds. A further round runs only when the round before posted an `Important` problem or a check re-raised a problem. A fix of documents only gets the check of the main session, not a round. |
 | D1004 | A later round reviews the new diff and the answers of the round before. A `Nit` of the last round needs no check. |
@@ -281,7 +285,7 @@ sequenceDiagram
 | D1015 | A bug that sits in a test has a mutation run as its failing run. `python -m tools.test <name> --mutation <patch> --step <step>` is the only way of a mutation run. The patch breaks the behavior that the test guards. No commit holds it. |
 | D1016 | Start the step before the first write to a source or test folder. The pre-commit check rejects such a change while a plan is active and no step is in progress. |
 | D1017 | A step or plan review starts at the commit that records its round and required scopes. Each scope needs a separate verdict for that revision, also for zero problems. The tool links the new problem ids to each verdict. A later round, a step close and a plan pass require every verdict. A change outside review records and recorded fixes requires a new review of the same round. A start without scopes also requires a restart. |
-| D1018 | A step that touches a trust boundary of `[security]` gets a security review in round 1, next to its step review. `python -m tools.security scope <start commit>` names the touched boundaries. A change of a manifest of the dependency list touches a boundary too. A step without such a change, for example a shader change, gets no security review. |
+| D1018 | A step gets no security review. The step review keeps its findings on credentials and unsafe input under RV605. The security review runs per plan under D1113 and per milestone under D1311. |
 
 ## Plan close
 ```mermaid
@@ -311,7 +315,7 @@ flowchart TD
 |---|---|
 | D1100 | The agent writes of the close run in the main repository. They are: memory consolidation, tuning, extension decisions, the bug reports of the plan, bug verification and dependency proposals. |
 | D1101 | Run `python -m tools.plan_close check` after the merge. It records the manual acceptance checks. |
-| D1102 | The plan review is the last change of the worktree. It follows the sync and the wiki update. A plan needs it for any source change, test change or deferral under D1001. |
+| D1102 | The plan review is the last change of the worktree. It follows the sync and the wiki update. A plan needs it for any source change, test change or deferral under D1001, and for each security review that D1113 demands. |
 | D1103 | `python -m tools.plan_close sync` merges the milestone branch into the plan branch. After a merge with a conflict the plan needs a plan review of that state. |
 | D1104 | `python -m tools.plan_close merge <plan>` tags the plan branch, syncs it when necessary and makes the squash commit `Plan merged:`. One plan is in close at a time. |
 | D1105 | The milestone tables and `PROGRESS.md` belong to the main repository. In a worktree, the progress check skips them. The plan merge rewrites them on the merged tree and stages them before its checks. |
@@ -322,7 +326,7 @@ flowchart TD
 | D1110 | A fix step runs under the step rules. The plan review runs again after it. |
 | D1111 | Each rule id gets max one fix step per plan close. After that, block the plan and ask the user. |
 | D1112 | The user chooses `accept`, `drop` or `stop` for a blocked plan. `accept`: the tool closes the problem with the reason of the user. Run `bug-report` for it. `drop`: the tool drops the feature or the bug. The plan closes without that id in `done`. `stop`: `python -m tools.plan_close stop` closes the plan with its complete steps. Each id with an open step stays open in the milestone, and the next plan reads the open problems. A block is only for an open `Important` problem. |
-| D1113 | Round 1 of the plan review runs the security review once on the whole plan diff, when `python -m tools.security scope` with the `Plan created:` commit names a trust boundary. |
+| D1113 | With `security: close`, round 1 of the plan review runs the security review once on the whole plan diff, when `python -m tools.security scope` with the `Plan created:` commit names a trust boundary. With `security: skip`, it runs none. The plan review of a skipped plan whose diff touched a manifest of the dependency list or a boundary with `critical = true` runs it after all. A security verdict of each round of that plan review counts. The plan merge compares the real diff with the boundaries. It refuses a plan with `security: close` that touched a boundary without a security verdict, and such a skipped plan too. The plan gate checks the same. For each other skipped plan it writes the touched boundary paths into the record `security skipped` of the milestone file. |
 
 ## Tuning
 | ID | Rule |
@@ -338,14 +342,14 @@ flowchart TD
 ## Gates
 | Gate | Tool | Conditions |
 |---|---|---|
-| Step | `step_close close` | The milestone tables hold the id of the step. Each required scope has a completed verdict. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
-| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When D1102 requires a review, the newest own commit of the plan is the `Review passed:` commit. Only a sync without a conflict follows it. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
-| Plan | `plan_close` | The work tree is clean. No source or test file and no setup path changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. |
-| Milestone | `milestone_close` | A milestone review record exists. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
+| Step | `step_close close` | The milestone tables hold the id of the step. Each required scope has a completed verdict. Each problem has an answer. No `Important` problem is open. The plan changed no setup path. A step of the `Steps` table changed no file under `docs/wiki`. An approval covers the approval paths. The verification, `tools.check` and each test file that the step changed pass. The evidence file exists. A research step added a research file and changed no source or test file. |
+| Plan merge | `plan_close merge` | The worktree is clean. The plan branch holds the tip of the milestone branch. Each step is complete. Each problem has an answer. When D1102 requires a review, the newest own commit of the plan is the `Review passed:` commit. Only a sync without a conflict follows it. A plan whose diff touched a boundary has the security verdict that D1113 demands. On the merged tree, `tools.check`, the whole suite and each `COMMAND` check of the `Verification` section pass. They run in new processes of the tools of the merged tree. |
+| Plan | `plan_close` | The work tree is clean. No source or test file and no setup path changed after the `Plan merged:` commit. Each step is complete. Each problem has an answer. The tuning ran. Each extension has a decision. An approval covers the approval paths of the close. The memory lint, `tools.progress`, `tools.licenses` and `tools.check` pass. When the `Plan merged:` commit changed a manifest of `[security]`, the dependency audit passes. A plan whose merge touched a boundary has the security verdict that D1113 demands. |
+| Milestone | `milestone_close` | A milestone review record exists. No trust boundary changed since the last `security reviewed` record, or since the start of the milestone without one. Each feature is `done` or `dropped`. The `Bugs` table is empty. Each plan is in `archive/`. Each acceptance check of a `done` feature passes. `tools.progress`, `tools.licenses` and the whole suite pass. |
 
 | ID | Rule |
 |---|---|
 | D1400 | A step of a dropped feature or a dropped bug is not necessary for a gate. |
-| D1401 | A premature close accepts open features. The tool sets them to `migrated`. |
+| D1401 | A premature close accepts open features. The tool sets them to `migrated`. It keeps the security condition of the milestone gate. |
 | D1402 | The reviewer result never replaces a user approval. |
 | D1403 | A gate failure names the missing item. |

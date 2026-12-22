@@ -2,7 +2,7 @@ import datetime
 import os
 import shutil
 
-from tools import licenses, milestone_create, progress, reports, security, team, test
+from tools import licenses, milestone_create, progress, reports, security, team, test, wiki_write
 from tools._lib import (
     CHANGELOG,
     Fail,
@@ -12,6 +12,7 @@ from tools._lib import (
     active_plans,
     add_milestone_record,
     ask,
+    asked,
     git_ok,
     require_main,
     branch,
@@ -69,9 +70,9 @@ def check(args, answer):
     for row in milestone["features"]:
         if row["State"] != "done" or (args and row["ID"] not in args):
             continue
-        kind, name = parse_check(row["Acceptance"])
+        check_type, name = parse_check(row["Acceptance"])
         note = ""
-        if kind == "MANUAL":
+        if check_type == "MANUAL":
             record, changed = manual_pass(milestone_problems(milestone), name, answer)
             if answer is None:
                 if record and not changed:
@@ -87,34 +88,55 @@ def check(args, answer):
             problems.record(MANUAL[0] if passed else MANUAL[1], row["ID"], name, git("rev-parse", "--short=12", "HEAD"))
             problems.save()
             commit(f"Manual check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
-        elif target := test.demand_target(kind, name):
+        elif target := test.demand_target(check_type, name):
             own = milestone_problems(milestone)
             problems = Problems(done_plan(milestone, row["ID"]))
-            passed, text = test.on_demand_check(own, problems, row["ID"], target, kind)
+            passed, text = test.on_demand_check(own, problems, row["ID"], target, check_type)
             note = f"\n{text}"
             problems.save()
             commit(f"On demand check recorded: {milestone['id']} {row['ID']}", [problems.path], verify=False)
         else:
-            passed = test.execute(kind, name)[0] == 0
+            passed = test.execute(check_type, name)[0] == 0
         print(f"{row['ID']} {row['Acceptance']}: {'pass' if passed else 'fail'}{note}")
         code = code if passed else 1
     return code
 
 
-def reviewed():
-    """Records the milestone review: the review of the sum of the plans against the design."""
+def reviewed(record_type="milestone reviewed", subject="Milestone reviewed"):
+    """Records the milestone review, the review of the sum of the plans against the design, or the pass of the
+    security review of the milestone."""
     milestone = open_milestone()
     if not milestone:
         fail("no open milestone")
     require_branch()
-    add_milestone_record(milestone, "milestone reviewed", git("rev-parse", "--short=12", "HEAD"))
+    add_milestone_record(milestone, record_type, git("rev-parse", "--short=12", "HEAD"))
     save_milestone(milestone)
-    commit(f"Milestone reviewed: {milestone['id']}", [milestone["path"]], verify=False)
-    print(f"Milestone reviewed: {milestone['id']}")
+    commit(f"{subject}: {milestone['id']}", [milestone["path"]], verify=False)
+    print(f"{subject}: {milestone['id']}")
+
+
+def security_inputs(milestone):
+    """The binding, the source extensions, the records and the start commit of the milestone for its security scope."""
+    code, start = shell(["git", "merge-base", load_project()["main_branch"], "HEAD"])
+    if code != 0:
+        fail("milestone security: the milestone branch shares no commit with the main branch")
+    return security.project_binding(), security.extensions(), milestone["records"], start.strip()
+
+
+def security_scope():
+    """Prints the inputs of the security review of the open milestone, the recorded paths of the skipped plans first."""
+    milestone = open_milestone()
+    if not milestone:
+        fail("no open milestone")
+    require_branch()
+    print(security.milestone_scope(*security_inputs(milestone)))
+    print("\n".join(line + " --task security" if line.startswith("python ") else line for line in asked(None, "reviewer", "deep")))
 
 
 def gate(milestone, migrate):
     errors = []
+    if security.bound(security.project_binding()):
+        errors += security.milestone_errors(*security_inputs(milestone))
     if not migrate and not any(record["type"] == "milestone reviewed" for record in milestone["records"]):
         errors.append("the milestone has no review, run the milestone review of milestone-close")
     pending = [p["id"] for p in plans() if p["meta"]["milestone"] == milestone["id"] and not p["archived"]]
@@ -134,17 +156,17 @@ def gate(milestone, migrate):
     for row in milestone["features"]:
         if row["State"] != "done":
             continue
-        kind, name = parse_check(row["Acceptance"])
-        if kind == "MANUAL":
+        check_type, name = parse_check(row["Acceptance"])
+        if check_type == "MANUAL":
             record = Problems(done_plan(milestone, row["ID"])).last(MANUAL, row["ID"])
             if not record or record["type"] != MANUAL[0]:
                 errors.append(f"{row['ID']}: the manual check {name} has no pass, run python -m tools.milestone_close check")
-        elif target := test.demand_target(kind, name):
+        elif target := test.demand_target(check_type, name):
             own = milestone_problems(milestone)
             passed, note = test.recorded_pass(own, target)
             if not passed:
                 errors.append(f"{row['ID']}: {note}, run python -m tools.milestone_close check {row['ID']}")
-        elif test.execute(kind, name)[0] != 0:
+        elif test.execute(check_type, name)[0] != 0:
             errors.append(f"{row['ID']}: the acceptance check '{row['Acceptance']}' fails")
     if errors:
         fail("milestone gate:\n" + "\n".join(errors))
@@ -309,6 +331,7 @@ def close():
     milestone = open_milestone()
     if milestone:
         require_branch(milestone_branch(milestone))
+        wiki_write.require_closed()
         works = [name for name, *_ in team.opened(main_root())]
         if works:
             fail(f"close or drop each team work first: {', '.join(works)}. The close of the milestone squashes its branch")
@@ -325,6 +348,7 @@ def migrate(new_id):
     new = find_milestone(new_id)
     if old and old["id"] != new_id:
         require_branch(milestone_branch(old))
+        wiki_write.require_closed()
         if active_plans():
             fail(f"plan {active_plans()[0]['id']} is active, close it first")
         if new["meta"]["status"] != "draft":
@@ -360,9 +384,13 @@ def run(args):
         return check(args[1:], answer)
     if args == ["reviewed"]:
         return reviewed()
+    if args == ["security"]:
+        return security_scope()
+    if args == ["security-reviewed"]:
+        return reviewed(security.REVIEWED, "Milestone security reviewed")
     if args[0] == "migrate" and len(args) == 2:
         return migrate(args[1])
-    fail("usage: python -m tools.milestone_close [reviewed | check [<feature> --answer yes|no] | migrate <new milestone id>]")
+    fail("usage: python -m tools.milestone_close [reviewed | security | security-reviewed | check [<feature> --answer yes|no] | migrate <new milestone id>]")
 
 
 if __name__ == "__main__":

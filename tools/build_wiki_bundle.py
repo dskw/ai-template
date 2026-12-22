@@ -375,7 +375,7 @@ def ignored(path):
 
 def check_errors(with_references=True, warnings=None, rules=True):
     """The errors of the wiki. `warnings` is a list that receives the guidance of the page check. `rules` adds the page plan and the page
-    kinds. A wiki that is off has no error."""
+    types. A wiki that is off has no error."""
     from tools import wiki_check
     from tools.wiki_figures import figure_errors
 

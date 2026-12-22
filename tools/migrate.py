@@ -198,12 +198,12 @@ def lint_errors(root=ROOT):
         return [str(error)]
     for key, item in found.items():
         number = ".".join(map(str, key))
-        for kind, parse in (("py", declared), ("md", steps)):
+        for suffix, parse in (("py", declared), ("md", steps)):
             try:
-                if kind in item:
-                    parse(number, item[kind])
+                if suffix in item:
+                    parse(number, item[suffix])
             except (Fail, ValueError) as error:
-                errors.append(str(error) if isinstance(error, Fail) else f"{FOLDER}{number}.{kind}: {error}")
+                errors.append(str(error) if isinstance(error, Fail) else f"{FOLDER}{number}.{suffix}: {error}")
     return errors
 
 

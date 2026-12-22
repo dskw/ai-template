@@ -58,7 +58,7 @@
 | Bounded implementation | Use `--task implementation` for a standard minimum. |
 | Structural decision | Use `--task architecture` for a deep minimum. |
 | Step review, plan review or short check | Run `python -m tools.routing review <step|plan>`, with `--short-check` for the short check. It takes the tier of the round record. Never pass `--tier` or `--task review`. |
-| Required security review | Run `python -m tools.routing review <step|plan> --scope security` with a separate full reviewer. It selects deep. |
+| Required security review | For a plan, run `python -m tools.routing review plan --scope security` with a separate full reviewer. For a milestone, run the routing command that `python -m tools.milestone_close security` prints. Both select deep. |
 | Failed verification, conflicting evidence or scope growth | Investigate the cause. Repeat `--escalate` with each applicable value from `failed-verification`, `conflicting-evidence` and `expanded-scope`. |
 | Missing prerequisite | Use `--escalate missing-evidence`. Obtain the input before a new request. |
 | Unresolved result at the highest tier | Narrow the question or ask the user. Keep all mandatory gates. |
@@ -160,10 +160,12 @@
 | `research` | Starts, checks and commits research files, and runs a spike. |
 | `experiment` | Creates, runs, checks and closes independent experiments. |
 | `check_encoding`, `fix_encoding` | Checks and repairs the encoding of the text files. |
+| `check_names` | Checks each name against the word choice of C010, and lists and prunes the open renames of `docs/RENAMES.md`. |
 | `rule_ids` | Checks the rule ids and the range sentences, as D009 names it. |
 | `docs_lint` | Runs Vale and the content check, and checks a text against its word limit. |
 | `build_wiki_bundle` | Writes and checks the offline wiki bundle. |
-| `wiki_check` | Checks the wiki pages against the page plan and the page kinds. |
+| `wiki_check` | Checks the wiki pages against the page plan and the page types. |
+| `wiki_write` | Opens and closes the wiki window, refuses a read of the wiki outside it and switches the wiki off. |
 | `check_package` | Builds and starts the manual check package of a plan or of the milestone close. |
 | `security` | Prints the security scope of a plan and runs the dependency audit. |
 

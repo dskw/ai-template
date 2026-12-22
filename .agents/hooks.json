@@ -102,6 +102,20 @@
     ]
   },
   "setup-09": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m tools.antigravity_hook wiki_write read",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "setup-10": {
     "PostToolUse": [
       {
         "matcher": "read_file",

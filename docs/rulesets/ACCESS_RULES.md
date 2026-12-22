@@ -54,9 +54,11 @@
 | `Review passed: M003-P002` | `plan_close review-passed` |
 | `Plan merged: M003-P002` | `plan_close merge`, as the squash commit on the milestone branch |
 | `Milestone reviewed: M003` | `milestone_close reviewed` |
+| `Milestone security reviewed: M003` | `milestone_close security-reviewed` |
 | `Manual check recorded: M003-P002 S01` | `step_close close`, for a failed manual check |
 | `Manual check recorded: M003 F01` | `milestone_close check` |
 | `Plan closed: M003-P002` | `plan_close` |
+| `Wiki switched off: wiki/2026-11-10` | `wiki_write off` |
 | `Version: 1.12.0` | `milestone_close`, on the milestone branch |
 | `Milestone closed: M003 1.12.0` | `milestone_close`, on the milestone branch and as the squash commit on the main branch |
 
@@ -66,7 +68,7 @@
 | D1601 | The main branch holds the closed milestones. Its name is `main_branch` in `tools/project.toml`. It gets one commit per milestone: `Milestone closed: M003 1.12.0`, the goal and the done, dropped and migrated features. |
 | D1602 | Each milestone has one branch, for example `milestone/M003-route-planning`. Each commit of the milestone is on it. |
 | D1603 | Each plan has one branch from the milestone branch, for example `plan/M003-P002`. The milestone branch gets the commits `Plan merged:` and `Plan closed:` per plan. |
-| D1604 | The tag `closed/<plan id>` keeps the commits of a plan branch, the tag `milestone/<id>` those of a milestone branch. The user pushes the tags. |
+| D1604 | The tag `closed/<plan id>` keeps the commits of a plan branch, the tag `milestone/<id>` those of a milestone branch. The tag `wiki/<date>` keeps the pages of a wiki before its switch to off. The user pushes the tags. |
 | D1605 | A tool stops on the wrong branch, on a detached `HEAD`, or during an open merge or rebase. |
 | D1606 | Resolve a merge conflict of the milestone close, run `git add`, then run the tool again. |
 | D1607 | The commits of the milestone branch stay on that branch until the tool deletes it. A tool reads the history of the main branch for no state. |

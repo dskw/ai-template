@@ -134,9 +134,13 @@ def selftest():
         cases["omitted change"] = fallback["triggers"] == ["full"] and not any(row["path"] == "unknown.bin" for row in fallback["changed"])
         (tree / "unknown.bin").unlink()
         write(tree / "docs/wiki/page.md", "wiki\n")
-        wiki = json.loads(prepare("implementor", *start))
-        cases["wiki diff"] = b"| D2400 |" in selected(wiki)
-        (tree / "docs/wiki/page.md").unlink()
+        write(tree / "docs/wiki/group/part.md", "wiki\n")
+        hidden = prepare("implementor", *start)
+        cases["no wiki path"] = b"docs/wiki" not in hidden and b"| D2400 |" not in selected(json.loads(hidden))
+        cases["no wiki evidence"] = prepare("implementor", *start, "--evidence", "docs/wiki/page.md:1-1", reject=True)
+        wiki = json.loads(prepare("implementor", "--goal", "Rewrite the pages", "--trigger", "wiki"))
+        cases["wiki writer"] = {"docs/wiki/page.md", "docs/wiki/group/part.md"} <= {row["path"] for row in wiki["changed"]} and b"| D2400 |" in selected(wiki)
+        (tree / "docs/wiki/group/part.md").unlink()
         for spec in ("../src/route.txt:1-1", "src/route.txt", "src/route.txt:1-2", "tests/route.txt:1-1"):
             cases[spec] = prepare("main", "--goal", "Look", "--evidence", spec, reject=True)
         cases["base"] = prepare("main", "--goal", "Look", "--base=--help", reject=True)
@@ -156,9 +160,10 @@ def selftest():
         plan_scope = json.loads(prepare("reviewer", "--plan", *review))
         paths = {row["path"] for row in plan_scope["changed"]}
         direct = json.loads(prepare("reviewer", *review))
+        cases["wiki reviewer"] = "docs/wiki/page.md" in paths and "docs/wiki/page.md" not in {row["path"] for row in direct["changed"]}
         cases["plan excludes clean sync"] = plan_scope["scope"] == "plan" and "src/incoming.txt" not in paths
         cases["plan includes conflict resolution"] = {"src/route.txt", "src/resolution.txt"} <= paths
-        cases["standalone includes clean sync"] = paths | {"src/incoming.txt"} == {row["path"] for row in direct["changed"]}
+        cases["standalone includes clean sync"] = (paths | {"src/incoming.txt"}) - {"docs/wiki/page.md"} == {row["path"] for row in direct["changed"]}
     failures = [name for name, result in cases.items() if not result]
     if failures:
         fail(f"context selftest failed: {', '.join(failures)}")

@@ -38,7 +38,7 @@ def selftest():
         changelog = root / "CHANGELOG.md"
         previous = "# v1.2.3 - 2020-04-02 12:00:00\n- New feature: Map\n"
         write(changelog, previous)
-        write(root / "tools/project.toml", 'main_branch = "main"\n[licenses]\ncommercial = false\npaid = false\nfree = []\nheld = []\n')
+        write(root / "tools/project.toml", 'main_branch = "main"\n[security]\nmanifests = ["deps.lock"]\n[licenses]\ncommercial = false\npaid = false\nfree = []\nheld = []\n')
         write(root / "docs/LICENSES.md", "\n".join(table_lines(licenses.LICENSES_HEADER, [])) + "\n")
         command("git", "init", "-qb", "main")
         for key, value in (("user.name", "Report"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks"), ("core.excludesFile", ".gitignore")):
@@ -72,12 +72,17 @@ def selftest():
         write(plan / "progress.md", "\n".join(table_lines(PROGRESS_HEADER, [row])) + "\n")
         write(plan / "evidence/S01.txt", "Passed\n")
         write(plan / "problems.md", read(plan / "problems.md") + "- step started S01 abc1234 2021-01-02\n")
+        write(root / "deps.lock", "map 1.0\n")
         command("git", "add", ".")
         tool("progress")
         commit("Milestone created: M001")
+        tool("milestone_close", "migrate", "M002", refused="no passed security review")
+        if "status: open" not in read(milestones / "M001-map.md"):
+            fail("a premature close without a security review closed the milestone")
+        tool("milestone_close", "security-reviewed")
         write(log, '{"agent":"implementor","plan":"M001-P001","step":"S01","tokens":91,"seconds":12}\n')
         for number, action in enumerate(("start", "context", "close")):
-            event = {"kind": action, "plan": "M001-P001", "step": "S01", "at": number}
+            event = {"type": action, "plan": "M001-P001", "step": "S01", "at": number}
             if action == "context":
                 event.update(selected=5, full=9)
             write(log.parent / "measurements" / f"{number}.json", json.dumps(event))

@@ -1,4 +1,4 @@
-"""Counts what each review kind found in the archived plans: reviews per round, problems per severity and what
+"""Counts what each review type found in the archived plans: reviews per round, problems per severity and what
 became of them, next to the bugs that the milestones fixed later."""
 
 import json
@@ -6,7 +6,7 @@ from collections import Counter
 
 from tools._lib import CAUSES, CHANGELOG, EVIDENCE_PROBLEM_HEADER, OLD_PROBLEM_HEADER, PLANS, PROBLEM_HEADER, TOPIC_PROBLEM_HEADER, Problems, main, max_rounds, milestone_logs, plans, read, read_table, worktree_path
 
-KINDS = ("step review", "plan review")
+REVIEW_TYPES = ("step review", "plan review")
 
 
 def shown_rounds():
@@ -28,7 +28,7 @@ def outcome(row):
 
 
 def reviews(problems):
-    """The reviews of a plan as (kind, subject, round) from its records: each step and the plan count their rounds."""
+    """The reviews of a plan as (type, subject, round) from its records: each step and the plan count their rounds."""
     rounds = Counter()
     found = []
     for record in problems.records:
@@ -50,13 +50,13 @@ def counts():
         if not plan["archived"]:
             continue
         problems = Problems(plan)
-        for kind, subject, round_number in reviews(problems):
-            held[(kind, round_number)] += 1
+        for review_type, subject, round_number in reviews(problems):
+            held[(review_type, round_number)] += 1
             if any(row["Step"] == subject and row["Round"] == round_number for row in problems.rows):
-                posted[(kind, round_number)] += 1
+                posted[(review_type, round_number)] += 1
         for row in problems.rows:
-            kind = "plan review" if row["Step"] == "plan" else "step review"
-            problems_found[(kind, row["Round"], row["Severity"], outcome(row))] += 1
+            review_type = "plan review" if row["Step"] == "plan" else "step review"
+            problems_found[(review_type, row["Round"], row["Severity"], outcome(row))] += 1
     return held, posted, problems_found
 
 
@@ -78,16 +78,16 @@ def report():
         "| Review | Round | Reviews | With a problem | Important fixed | Nit fixed | Closed | Wrong | Bugs |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for kind in KINDS:
+    for review_type in REVIEW_TYPES:
         for round_number in map(str, range(1, shown_rounds() + 1)):
             def total(severity=None, result=None):
                 return sum(
                     count
                     for (k, r, s, o), count in found.items()
-                    if k == kind and r == round_number and (severity is None or s == severity) and (result is None or o == result)
+                    if k == review_type and r == round_number and (severity is None or s == severity) and (result is None or o == result)
                 )
             lines.append(
-                f"| {kind} | {round_number} | {held[(kind, round_number)]} | {posted[(kind, round_number)]} | "
+                f"| {review_type} | {round_number} | {held[(review_type, round_number)]} | {posted[(review_type, round_number)]} | "
                 f"{total('Important', 'fixed')} | {total('Nit', 'fixed')} | {total(result='closed')} | "
                 f"{total(result='wrong')} | {total(result='bug')} |"
             )

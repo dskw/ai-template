@@ -5,6 +5,9 @@ import time
 
 from tools._lib import STEP_ID, fail, git_ok, main, main_root, milestone_logs, write
 
+# the key of the event type in a log of an earlier setup
+LEGACY_TYPE = "kind"
+
 
 def _valid(row):
     if not isinstance(row, dict):
@@ -14,18 +17,18 @@ def _valid(row):
             and isinstance(step, str) and step.isascii() and STEP_ID.fullmatch(step)
             and type(at) in (float, int) and 0 <= at < 253402300800):
         return False
-    fields = {"kind", "plan", "step", "at"}
-    if row.get("kind") == "context":
+    fields = {"type", "plan", "step", "at"}
+    if row.get("type") == "context":
         selected, full = row.get("selected"), row.get("full")
         return (row.keys() == fields | {"selected", "full"} and type(selected) is int
                 and type(full) is int and 0 <= selected <= full and 0 < full <= 2**31)
-    return row.get("kind") in ("start", "revert", "close") and row.keys() == fields
+    return row.get("type") in ("start", "revert", "close") and row.keys() == fields
 
 
-def record(kind, plan, step, **counts):
+def record(event_type, plan, step, **counts):
     try:
         stamp = time.time_ns()
-        row = dict(kind=kind, plan=plan, step=step, at=stamp / 1e9, **counts)
+        row = dict(type=event_type, plan=plan, step=step, at=stamp / 1e9, **counts)
         if not _valid(row):
             return
         folder = milestone_logs() / "measurements"
@@ -50,7 +53,12 @@ def events():
                 continue
             with path.open("rb") as stream:
                 data = stream.read(513)
-            if len(data) <= 512 and _valid(row := json.loads(data)):
+            if len(data) > 512:
+                continue
+            row = json.loads(data)
+            if isinstance(row, dict) and LEGACY_TYPE in row and "type" not in row:
+                row["type"] = row.pop(LEGACY_TYPE)
+            if _valid(row):
                 yield row
         except (OSError, ValueError, RecursionError):
             continue

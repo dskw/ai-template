@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -160,7 +161,7 @@ RECORD_TYPES = [
     "plan stopped",
 ]
 # the record lines of a milestone file, in its optional section Records
-MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed", "edit approved"]
+MILESTONE_RECORD_TYPES = ["feature dropped", "feature changed", "bug dropped", "milestone reviewed", "security skipped", "security reviewed", "edit approved"]
 
 
 class Fail(Exception):
@@ -241,7 +242,7 @@ def words(text):
 
 # the most words of a record text: a step, feature or bug text, a problem cell, an answer, an extension row, a finding
 RECORD_WORDS = 40
-# the least and the most words of each kind of text that a tool writes; `python -m tools.docs_lint text` checks them
+# the least and the most words of each type of text that a tool writes; `python -m tools.docs_lint text` checks them
 TEXT_LIMITS = {
     "step": (1, RECORD_WORDS),
     "feature": (1, RECORD_WORDS),
@@ -253,25 +254,25 @@ TEXT_LIMITS = {
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
-def text_errors(text, kind):
-    """Each limit of its kind that a text breaks. A text of the kind `sentence` can hold several sentences, and each
+def text_errors(text, text_type):
+    """Each limit of its type that a text breaks. A text of the type `sentence` can hold several sentences, and each
     of them keeps the limit."""
-    low, high = TEXT_LIMITS[kind]
+    low, high = TEXT_LIMITS[text_type]
     errors = []
     count = words(text)
-    if kind != "sentence" and not low <= count <= high:
-        errors.append(f"the {kind} text has {count} words, the limit is {low} to {high}")
-    if kind in ("sentence", "step") and not errors:
+    if text_type != "sentence" and not low <= count <= high:
+        errors.append(f"the {text_type} text has {count} words, the limit is {low} to {high}")
+    if text_type in ("sentence", "step") and not errors:
         low, high = TEXT_LIMITS["sentence"]
         for part in SENTENCE_END.split(text.strip()):
             count = words(part)
             if not low <= count <= high:
                 errors.append(f"the sentence '{part}' has {count} words, the limit is {low} to {high}")
-    if "|" in text or "\n" in text.strip() or (kind == "step" and re.search(r"[\x00-\x08\x0a-\x1f\x7f]", text)):
-        errors.append(f"the {kind} text must be one line without '|'")
+    if "|" in text or "\n" in text.strip() or (text_type == "step" and re.search(r"[\x00-\x08\x0a-\x1f\x7f]", text)):
+        errors.append(f"the {text_type} text must be one line without '|'")
     found = "".join(sorted({char for char in text if not char.isascii()}))
     if found:
-        errors.append(f"the {kind} text holds the non-ASCII characters {found!r}")
+        errors.append(f"the {text_type} text holds the non-ASCII characters {found!r}")
     return errors
 
 
@@ -531,6 +532,39 @@ def wiki_off():
     if "wiki" in project:
         return project["wiki"] == "off"
     return not path.exists() and not (ROOT / "docs" / "WIKI_PLAN.md").is_file()
+
+
+WIKI_FOLDER = "docs/wiki"
+WIKI_PLACE = "the wiki update of the plan close writes the pages (D2451)"
+WIKI_PAGE = re.compile(r"docs/wiki/[^\s`'\")|<>]*\.md\b")
+MARKDOWN_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)")
+CODE_FENCE = re.compile(r"^\s*(?:```|~~~)")
+
+
+def wiki_path(name):
+    return name == WIKI_FOLDER or name.startswith(WIKI_FOLDER + "/")
+
+
+def wiki_link(name, line):
+    for target in MARKDOWN_LINK.findall(line):
+        target = re.split(r"[#?]", target)[0]
+        if not target or re.match(r"[a-z][\w+.-]*:|//", target, re.I):
+            continue
+        if wiki_path(posixpath.normpath(posixpath.join(posixpath.dirname(name), target)).lstrip("/")):
+            return True
+    return False
+
+
+def wiki_reference_errors(name, text, pages_only=False):
+    errors, fence = [], False
+    for number, line in enumerate(text.split("\n"), 1):
+        if pages_only and CODE_FENCE.match(line):
+            fence = not fence
+        if fence or not (wiki_link(name, line) or (WIKI_PAGE.search(line) if pages_only else WIKI_FOLDER in line)):
+            continue
+        subject = "a wiki page" if pages_only else WIKI_FOLDER
+        errors.append(f"{name}:{number}: names {subject}. The wiki is output only: name the code, the design or a rule (D2450)")
+    return errors
 
 
 def model_request(table, provider, agent, tier):
@@ -830,7 +864,7 @@ def load_milestone(path):
     }
 
 
-def record_lines(text, name, kinds):
+def record_lines(text, name, record_types):
     """The record lines of the optional section Records of a milestone file as type, ids and date."""
     lines = text.split("\n")
     if "## Records" not in lines:
@@ -843,10 +877,10 @@ def record_lines(text, name, kinds):
             continue
         tokens = lines[number].removeprefix("- ").split()
         found = None
-        for kind in kinds:
-            size = len(kind.split())
-            if tokens[:size] == kind.split() and len(tokens) > size and DATE.match(tokens[-1]):
-                found = {"type": kind, "ids": tokens[size:-1], "date": tokens[-1]}
+        for record_type in record_types:
+            size = len(record_type.split())
+            if tokens[:size] == record_type.split() and len(tokens) > size and DATE.match(tokens[-1]):
+                found = {"type": record_type, "ids": tokens[size:-1], "date": tokens[-1]}
                 break
         if not found:
             fail(f"{name}:{number + 1}: not a record line of the form - <type> <ids> <date>")
@@ -854,14 +888,14 @@ def record_lines(text, name, kinds):
     return records
 
 
-def add_milestone_record(milestone, kind, *ids):
+def add_milestone_record(milestone, record_type, *ids):
     """Appends a record line to the section Records of a milestone file. The first record adds the section."""
-    line = "- " + " ".join([kind, *ids, today()])
+    line = "- " + " ".join([record_type, *ids, today()])
     text = milestone["text"].rstrip("\n")
     if "\n## Records" not in text:
         text += "\n\n## Records"
     milestone["text"] = text + "\n" + line + "\n"
-    milestone["records"].append({"type": kind, "ids": list(ids), "date": today()})
+    milestone["records"].append({"type": record_type, "ids": list(ids), "date": today()})
 
 
 def save_milestone(milestone):
@@ -1112,36 +1146,36 @@ class Problems:
 
     def parse(self, line, number):
         tokens = line.removeprefix("- ").split()
-        for kind in RECORD_TYPES:
-            size = len(kind.split())
-            if tokens[:size] == kind.split() and len(tokens) > size and DATE.match(tokens[-1]):
-                if kind in ON_DEMAND_RECORDS:
-                    match = re.fullmatch(rf"- {kind} (\S+) (.+) (\S+) {tokens[-1]}", line)
+        for record_type in RECORD_TYPES:
+            size = len(record_type.split())
+            if tokens[:size] == record_type.split() and len(tokens) > size and DATE.match(tokens[-1]):
+                if record_type in ON_DEMAND_RECORDS:
+                    match = re.fullmatch(rf"- {record_type} (\S+) (.+) (\S+) {tokens[-1]}", line)
                     if not match:
                         break
-                    return {"type": kind, "ids": list(match.groups()), "date": tokens[-1]}
-                return {"type": kind, "ids": tokens[size:-1], "date": tokens[-1]}
+                    return {"type": record_type, "ids": list(match.groups()), "date": tokens[-1]}
+                return {"type": record_type, "ids": tokens[size:-1], "date": tokens[-1]}
         fail(f"{self.rel}:{number}: not a record line of the form - <type> <ids> <date>")
 
-    def record(self, kind, *ids):
-        line = "- " + " ".join([kind, *ids, today()])
+    def record(self, record_type, *ids):
+        line = "- " + " ".join([record_type, *ids, today()])
         self.text = self.text.rstrip("\n") + "\n" + line + "\n"
-        self.records.append({"type": kind, "ids": list(ids), "date": today()})
+        self.records.append({"type": record_type, "ids": list(ids), "date": today()})
 
-    def last(self, kinds, first_id=None):
+    def last(self, record_types, first_id=None):
         for record in reversed(self.records):
-            if record["type"] in kinds and (first_id is None or record["ids"][:1] == [first_id]):
+            if record["type"] in record_types and (first_id is None or record["ids"][:1] == [first_id]):
                 return record
         return None
 
-    def count_since(self, kind, boundaries, first_id=None):
+    def count_since(self, record_type, boundaries, first_id=None):
         count = 0
         for record in self.records:
             if first_id is not None and record["ids"][:1] != [first_id]:
                 continue
             if record["type"] in boundaries:
                 count = 0
-            elif record["type"] == kind:
+            elif record["type"] == record_type:
                 count += 1
         return count
 
@@ -1370,6 +1404,13 @@ def setup_errors(base, cwd=None):
     return [f"a plan never changes a setup path ({' '.join(touched)}): undo the change and add a row with the prefix Setup: to extensions.md"]
 
 
+def wiki_step_errors(base, cwd=None):
+    touched = [name for name in plan_changes(base, cwd) if wiki_path(name)]
+    if not touched:
+        return []
+    return [f"a step never changes {WIKI_FOLDER} ({' '.join(touched)}): undo the change, {WIKI_PLACE}"]
+
+
 def close_setup_errors(base, cwd=None):
     """The refusal of the setup paths that changed since the `Plan merged:` commit `base`, committed or not."""
     names = set()
@@ -1530,12 +1571,12 @@ def split_hook(module, args, data, argv=()):
     if not data.get("agent_id") or os.environ.get(HOOK_PATHS):
         return 0, paths
     own, local, foreign = ROOT.resolve(), [], {}
-    for name, kind in paths:
+    for name, access in paths:
         root = setup_root(os.path.join(ROOT, name))
         if root is None or root == own:
-            local.append((name, kind))
+            local.append((name, access))
         else:
-            foreign.setdefault(root, []).append((os.path.abspath(os.path.join(ROOT, name)), kind))
+            foreign.setdefault(root, []).append((os.path.abspath(os.path.join(ROOT, name)), access))
     code = 0
     for root, found in foreign.items():
         result = subprocess.run(
@@ -1574,16 +1615,16 @@ def hook_paths(argv, data=None):
             patch = values.get(key)
             if isinstance(patch, str) and "*** Begin Patch" in patch:
                 for match in re.finditer(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$", patch, re.M):
-                    kind = {"Delete File": "delete", "Move to": "move"}.get(match.group(1), "write")
-                    found.append((match.group(2).strip(), kind))
+                    access = {"Delete File": "delete", "Move to": "move"}.get(match.group(1), "write")
+                    found.append((match.group(2).strip(), access))
                 for match in re.finditer(r"^\*\*\* Update File: (.+)\n\*\*\* Move to: ", patch, re.M):
                     found.append((match.group(1).strip(), "move"))
     result = []
-    for name, kind in found:
+    for name, access in found:
         path = os.path.abspath(os.path.join(base, name))
         try:
             relative = os.path.relpath(path, ROOT).replace("\\", "/")
         except ValueError:
             relative = ".."
-        result.append((path.replace("\\", "/") if relative.startswith("..") else relative, kind))
+        result.append((path.replace("\\", "/") if relative.startswith("..") else relative, access))
     return result

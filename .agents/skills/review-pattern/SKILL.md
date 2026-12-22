@@ -11,7 +11,7 @@ The failure patterns are in `docs/rulesets/REVIEW_RULES.md`, the project pattern
 2. Decide by cause under D906. Keep project policies and requirements in `Review patterns` of `docs/rulesets/PROJECT_RULES.md`. For a shared pattern use `setup-finding` and stop here. Projects receive shared changes through a release.
 3. For a project topic that a system of the project triggers, weigh `architecture-add` first. A dependency row replaces the pattern when its validation can catch the failure.
 4. For an add, search both tables for a pattern of the same failure. Change that pattern instead of adding a second one.
-5. Write the pattern as one sentence that names the failure, not the fix. It has max 25 words and names no plan, problem or bug id and no date. Check it with `python -m tools.docs_lint text "<text>" --kind sentence`.
+5. Write the pattern as one sentence that names the failure, not the fix. It has max 25 words and names no plan, problem or bug id and no date. Check it with `python -m tools.docs_lint text "<text>" --type sentence`.
 6. For a change, keep the failure that the pattern names. A pattern of another failure is a removal and an add.
 7. For a removal, name the reason: the tuning rule of a closed pattern, a mechanism that no longer exists, or a decision of the user.
 8. Show the user the section, the old row and the new row. Ask for the approval. A tuning change that the user approved at the plan close needs no second question.

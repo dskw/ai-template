@@ -14,6 +14,12 @@ The rules of the project start at T400.
 | ID | Rule |
 |---|---|
 
+## Foreign names
+The names under C010 that the project does not own, such as a type of a library. The name `*` covers each name of the path.
+
+| Path | Name | Owner |
+|---|---|---|
+
 ## Review patterns
 The failure patterns of the project. The reviewer checks them like the failure patterns. The template of the setup keeps this table empty.
 

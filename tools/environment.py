@@ -56,9 +56,9 @@ def binding_errors(project):
     errors = []
     for name, row in table.items():
         if (not re.fullmatch("[a-z][a-z0-9_]{0,63}", name) or not isinstance(row, dict)
-                or set(row) - {"version", *COMMANDS} or not isinstance(row.get("version"), str)
-                or not PROGRAM.fullmatch(row["version"])):
-            errors.append("tools/project.toml: expected [environment.NAME] with a portable version string, probe, verify and optional install")
+                or set(row) - {"version", *COMMANDS}
+                or "version" in row and not (isinstance(row["version"], str) and PROGRAM.fullmatch(row["version"]))):
+            errors.append("tools/project.toml: expected [environment.NAME] with probe, verify, an optional portable version string and optional install")
             continue
         for key in COMMANDS:
             if key == "install" and key not in row:
@@ -66,8 +66,8 @@ def binding_errors(project):
             args = row.get(key)
             if (not isinstance(args, list) or not 1 <= len(args) <= 64 or not all(map(portable, args))
                     or not (PROGRAM.fullmatch(args[0]) or key == "verify" and args[0] == "{tool}")
-                    or any("{" in arg and not (arg.startswith("{root}/") or arg == "{version}" or key == "verify" and arg == "{tool}") for arg in args)
-                    or key == "install" and "{version}" not in args
+                    or any("{" in arg and not (arg.startswith("{root}/") or arg == "{version}" and "version" in row or key == "verify" and arg == "{tool}") for arg in args)
+                    or key == "install" and "version" in row and "{version}" not in args
                     or key == "verify" and isinstance(row.get("probe"), list) and row["probe"]
                     and [row["probe"][0] if arg == "{tool}" else arg for arg in args] == row["probe"]):
                 errors.append(f"tools/project.toml: environment.{name}.{key} needs a portable argument list under D2944")
@@ -100,12 +100,16 @@ def inputs(names):
     return rows, digest.hexdigest()
 
 
+def label(name, row):
+    return " ".join([name, *filter(None, [row.get("version")])])
+
+
 def restore(names, approval, install):
     rows, digest = inputs(names)
     if not approval:
         for name, row in rows.items():
             action = "install if missing" if "install" in row else "check only"
-            print(f"{name} {row['version']}: {action}. Review [environment.{name}] and its inputs.")
+            print(f"{label(name, row)}: {action}. Review [environment.{name}] and its inputs.")
         if rows:
             print(f"Review digest: {digest}")
         return
@@ -116,7 +120,7 @@ def restore(names, approval, install):
         program, *args = row[key]
         command = [tool if key == "probe" or program == "{tool}" else program]
         for arg in args:
-            command.append({"{version}": row["version"], "{tool}": tool}.get(arg, arg.replace("{root}/", ROOT.as_posix() + "/")))
+            command.append({"{version}": row.get("version"), "{tool}": tool}.get(arg, arg.replace("{root}/", ROOT.as_posix() + "/")))
         try:
             return shell(command, cwd=folder, stdin=b"", timeout=600)
         except (OSError, subprocess.TimeoutExpired):
@@ -134,7 +138,7 @@ def restore(names, approval, install):
             return False
         if code or not output.strip():
             fail(f"{name}: unverified. Check the probe and permissions.")
-        if output.strip() != row["version"]:
+        if output.strip() != row.get("version", output.strip()):
             fail(f"{name}: incompatible. Select version {row['version']} locally or review the choice with project-update.")
         return True
 
@@ -152,7 +156,7 @@ def restore(names, approval, install):
                     fail(f"{name}: missing. Check the approved installation, PATH or {variable}.")
                 if invoke("install")[0] or not probe():
                     fail(f"{name}: installation incomplete. Check prerequisites and permissions before resuming.")
-            print(f"{name} {row['version']}: installed")
+            print(f"{label(name, row)}: installed")
             if invoke("verify")[0]:
                 fail(f"{name}: functional check failed")
             print(f"{name}: verified")

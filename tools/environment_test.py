@@ -128,6 +128,21 @@ def selftest():
         for invalid in ("C:/fixture/engine", "/opt/fixture", "--token=fixture"):
             write(root / "tools/project.toml", TOOLS.replace("fixture-engine", invalid))
             command("restore", refusal="environment.engine.probe")
+        write(root / "tools/project.toml", TOOLS.replace('"install", "{version}"', '"install"'))
+        command("restore", refusal="environment.web.install")
+        open_tools = TOOLS.replace('version = "4.6"\n', "", 1)
+        write(root / "tools/project.toml", open_tools.replace('"version"]', '"{version}"]'))
+        command("restore", refusal="environment.engine.probe")
+        write(root / "tools/project.toml", open_tools)
+        open_digest = command("restore", "engine").split()[-1]
+        for version in ("4.5", "4.7"):
+            env["FIXTURE_VERSION"] = version
+            if "engine: verified" not in command("restore", "engine", "--verify", open_digest):
+                fail("environment selftest: refused a verified tool without a bound version")
+        env["FAIL_RUN"] = "1"
+        command("restore", "engine", "--verify", open_digest, refusal="functional check failed")
+        env["FAIL_RUN"] = "0"
+        env["FIXTURE_VERSION"] = "4.6"
         write(root / "tools/project.toml", TOOLS)
         command("restore", "engine", "--apply", command("restore", "engine").split()[-1])
         if list(home.iterdir()):

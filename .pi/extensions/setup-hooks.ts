@@ -52,6 +52,12 @@ const hooks = [
     "timeout": 300
   },
   {
+    "event": "pre_tool_use",
+    "matcher": "read",
+    "command": "python -m tools.wiki_write read",
+    "timeout": 30
+  },
+  {
     "event": "post_tool_use",
     "matcher": "read",
     "command": "python -m tools.audit record",

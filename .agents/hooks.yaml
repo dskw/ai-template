@@ -52,6 +52,13 @@
     antigravity: write_file|edit_file
   command: python -m tools.post_write
   timeout: 300
+- event: pre_tool_use
+  matcher:
+    claude: Read|Grep|Glob
+    pi: read
+    antigravity: read_file
+  command: python -m tools.wiki_write read
+  timeout: 30
 - event: post_tool_use
   matcher:
     claude: Read

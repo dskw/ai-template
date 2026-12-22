@@ -28,7 +28,7 @@ def selftest():
     temp.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=temp) as sample:
         root = Path(sample)
-        for name in (".gitignore", "tools/__init__.py", "tools/_lib.py", "tools/experiment.py", "tools/experiment_worker.py", "tools/pre_write.py"):
+        for name in (".gitignore", "tools/__init__.py", "tools/_lib.py", "tools/experiment.py", "tools/experiment_worker.py", "tools/pre_write.py", "tools/wiki_write.py", "tools/build_wiki_bundle.py"):
             write_bytes(root / name, (ROOT / name).read_bytes())
         subprocess.run(["git", "init", "-q"], cwd=root, check=True)
 

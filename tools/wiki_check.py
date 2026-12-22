@@ -10,7 +10,7 @@ GLOSSARY = "start/glossary.md"
 GROUPS = ("start", "architecture", "systems", "working")
 SYSTEM = ["What it does", "How it works", "Invariants", "Where the code is", "How to change or extend it", "Gotchas"]
 INTERFACE = ["Purpose", "Screens and flow", "Rules", "Where the code is"]
-KINDS = ("overview", "glossary", "how-to", "system", "interface")
+PAGE_TYPES = ("overview", "glossary", "how-to", "system", "interface")
 SETTINGS = ("Reader", "Extra groups", "Long pages", "Screenshot surfaces", "Capture command", "Page budget")
 # the words of the development process that a page never holds; a name of `wiki_names` is a word of the product
 PROCESS = ("milestone", "review round", "plan step", "fix step", "subagent", "sub-agent", "implementor", "AGENTS.md", "acceptance criter", "setup finding")
@@ -33,7 +33,7 @@ SCREENSHOT = re.compile(r"\.(?:png|jpe?g|webp|gif|avif)$", re.I)
 
 
 def blocks(text):
-    """The blocks of a page as (kind, line, value): a heading holds (level, title), a fence (language, body), an item
+    """The blocks of a page as (type, line, value): a heading holds (level, title), a fence (language, body), an item
     (ordered, text), a table its rows, an image its alternative text, a caption and a paragraph their text."""
     found, lines, number = [], text.split("\n"), 0
     while number < len(lines):
@@ -94,8 +94,8 @@ def sentences(text):
 
 
 def plan_rows(text):
-    """The rows of the page plan: the page from the wiki root, its kind and the questions that it answers."""
-    return [(row["Page"].strip("`"), row["Kind"], row["Questions"]) for row in read_table(text, "Pages", ["Page", "Kind", "Questions"], PLAN)]
+    """The rows of the page plan: the page from the wiki root, its type and the questions that it answers."""
+    return [(row["Page"].strip("`"), row["Type"], row["Questions"]) for row in read_table(text, "Pages", ["Page", "Type", "Questions"], PLAN)]
 
 
 def settings(text):
@@ -106,8 +106,8 @@ def settings(text):
 def terms(text):
     """The terms of the glossary in lower case. A cell can hold several names of one term, separated by commas."""
     found = set()
-    for kind, _, rows in blocks(text):
-        if kind == "table" and rows and rows[0][:1] == ["Term"]:
+    for block_type, _, rows in blocks(text):
+        if block_type == "table" and rows and rows[0][:1] == ["Term"]:
             found |= {name.strip().strip("`*").lower() for row in rows[2:] for name in row[0].split(",") if name.strip()}
     return found
 
@@ -115,26 +115,26 @@ def terms(text):
 def plan_errors(texts, rows, values):
     errors = []
     pages = [page for page, _, _ in rows]
-    for page, kind, questions in rows:
-        if kind not in KINDS:
-            errors.append(f"{PLAN}: {page} needs a kind of {', '.join(KINDS)} (D2417)")
-        if page not in texts and kind in ("overview", "glossary"):
+    for page, page_type, questions in rows:
+        if page_type not in PAGE_TYPES:
+            errors.append(f"{PLAN}: {page} needs a type of {', '.join(PAGE_TYPES)} (D2417)")
+        if page not in texts and page_type in ("overview", "glossary"):
             errors.append(f"{PLAN}: no page docs/wiki/{page}. The overview and the glossary come first (D2417)")
         group = page.split("/")[0] if "/" in page else ""
-        if group in ("start", "working") and kind not in ("how-to", "glossary"):
+        if group in ("start", "working") and page_type not in ("how-to", "glossary"):
             errors.append(f"{PLAN}: {page} in {group} is a how-to page or the glossary (D2447)")
-        if group and group not in ("start", "working") and kind not in ("system", "interface"):
+        if group and group not in ("start", "working") and page_type not in ("system", "interface"):
             errors.append(f"{PLAN}: {page} in {group} is a system page or an interface page (D2421)")
-        if not questions.strip() and kind not in ("overview", "glossary"):
+        if not questions.strip() and page_type not in ("overview", "glossary"):
             errors.append(f"{PLAN}: {page} names no question that the page answers (D2417)")
     errors += [f"{PLAN}: {page} has two rows (D2417)" for page in sorted({page for page in pages if pages.count(page) > 1})]
     errors += [f"docs/wiki/{name}: the page plan has no row for this page. Change the approved plan first (D2418)"
                for name in sorted(texts.keys() - set(pages)) if not name.rsplit("/", 1)[-1].startswith("_")]
-    kinds = {page: kind for page, kind, _ in rows}
-    if kinds.get("README.md") != "overview" or list(kinds.values()).count("overview") != 1:
-        errors.append(f"{PLAN}: README.md is the one page of the kind overview (D2407)")
-    if kinds.get(GLOSSARY) != "glossary" or list(kinds.values()).count("glossary") != 1:
-        errors.append(f"{PLAN}: {GLOSSARY} is the one page of the kind glossary (D2419)")
+    page_types = {page: page_type for page, page_type, _ in rows}
+    if page_types.get("README.md") != "overview" or list(page_types.values()).count("overview") != 1:
+        errors.append(f"{PLAN}: README.md is the one page of the type overview (D2407)")
+    if page_types.get(GLOSSARY) != "glossary" or list(page_types.values()).count("glossary") != 1:
+        errors.append(f"{PLAN}: {GLOSSARY} is the one page of the type glossary (D2419)")
     errors += [f"{RULES}: the section Wiki needs the setting {name} (D2418)" for name in SETTINGS if name not in values]
     budget = values.get("Page budget", "")
     if "Page budget" in values and not budget.isdigit():
@@ -159,14 +159,14 @@ def figure_errors(name, found):
     """Each diagram and each image needs a caption in italics below it, an image also an alternative text, and a
     screenshot the commit of its capture."""
     errors = []
-    for index, (kind, line, value) in enumerate(found):
-        figure = kind == "image" or (kind == "fence" and value[0] == "mermaid")
+    for index, (block_type, line, value) in enumerate(found):
+        figure = block_type == "image" or (block_type == "fence" and value[0] == "mermaid")
         if not figure:
             continue
         after = found[index + 1] if index + 1 < len(found) else ("", 0, "")
         if after[0] != "caption":
             errors.append(f"{name}:{line}: add a one-line caption in italics below the figure (D2426)")
-        if kind == "image":
+        if block_type == "image":
             if not value[0].strip():
                 errors.append(f"{name}:{line}: the image needs an alternative text (D2411)")
             target = re.search(r"\]\(\s*<?([^)\s>]+)", value[1])[1]
@@ -177,13 +177,13 @@ def figure_errors(name, found):
 
 def text_errors(name, found, allowed):
     errors = []
-    for kind, line, value in found:
-        text = value if kind in ("paragraph", "caption") else value[1] if kind == "item" else ""
-        if kind in ("paragraph", "item") and sentences(text) > MAX_SENTENCES:
+    for block_type, line, value in found:
+        text = value if block_type in ("paragraph", "caption") else value[1] if block_type == "item" else ""
+        if block_type in ("paragraph", "item") and sentences(text) > MAX_SENTENCES:
             errors.append(f"{name}:{line}: {sentences(text)} sentences in one paragraph, the limit is {MAX_SENTENCES} (D2437)")
-        if kind == "heading":
+        if block_type == "heading":
             text = value[1]
-        elif kind == "table":
+        elif block_type == "table":
             text = " ".join(cell for row in value for cell in row)
         low = re.sub(r"\]\([^)]*\)", "]", text).lower()
         for word in PROCESS:
@@ -219,19 +219,19 @@ def system_errors(name, found):
         if not body or body[0][0] != "fence" or body[0][2][0] != "mermaid":
             errors.append(f"{name}:{line}: start How it works with one overview Mermaid diagram (D2423)")
         topics, count, items = [], 0, 0
-        for kind, at, value in body:
-            if kind == "heading" and value[0] == 3:
+        for block_type, at, value in body:
+            if block_type == "heading" and value[0] == 3:
                 topics.append((value[1], at))
                 count = 0
-            elif kind == "paragraph" and topics:
+            elif block_type == "paragraph" and topics:
                 count += 1
                 if count == PARAGRAPHS + 1 and not topics[-1][0].startswith("Worked example"):
                     warnings.append(f"{name}:{topics[-1][1]}: the topic {topics[-1][0]} has more than {PARAGRAPHS} paragraphs (D2424)")
-            if kind == "item" and not value[0] and value[2] < 2:
+            if block_type == "item" and not value[0] and value[2] < 2:
                 items += 1
                 if items == MAX_ITEMS + 1:
                     errors.append(f"{name}:{at}: a list under How it works has max {MAX_ITEMS} items. Use prose or a table (D2438)")
-            elif kind != "item":
+            elif block_type != "item":
                 items = 0
             elif value[0]:
                 items = 0
@@ -247,8 +247,8 @@ def system_errors(name, found):
     symbols = set()
     for title, _, body in sections(found):
         if title != "Where the code is":
-            for kind, _, value in body:
-                text = value if kind == "paragraph" else value[1] if kind == "item" else " ".join(cell for row in value for cell in row) if kind == "table" else ""
+            for block_type, _, value in body:
+                text = value if block_type == "paragraph" else value[1] if block_type == "item" else " ".join(cell for row in value for cell in row) if block_type == "table" else ""
                 symbols |= {span.strip("`") for span in CODE.findall(text) if SYMBOL.match(span.strip("`")) and not FILE.match(span.strip("`"))}
     if len(symbols) > SYMBOLS:
         warnings.append(f"{name}: {len(symbols)} symbol names outside the code table, the guidance is about {SYMBOLS} (D2441)")
@@ -257,32 +257,32 @@ def system_errors(name, found):
 
 def code_table_errors(name, part):
     line, body = part
-    tables = [rows for kind, _, rows in body if kind == "table"]
+    tables = [rows for block_type, _, rows in body if block_type == "table"]
     if not tables or tables[0][0] != ["Role", "Path"] or len(tables[0]) < 3:
         return [f"{name}:{line}: Where the code is holds one table with the header | Role | Path | (D2429)"]
     return []
 
 
-def page_errors(name, text, kind, allowed, glossary):
-    """The errors and the warnings of one page of a kind. `glossary` holds the terms, and is None without a glossary."""
+def page_errors(name, text, page_type, allowed, glossary):
+    """The errors and the warnings of one page of a type. `glossary` holds the terms, and is None without a glossary."""
     found = blocks(text)
     errors, warnings = [], []
     heads = [(line, value) for block, line, value in found if block == "heading"]
     if not heads or heads[0][1][0] != 1 or sum(1 for _, value in heads if value[0] == 1) != 1 or found[0][0] != "heading":
         errors.append(f"{name}: the page starts with its one H1 title (D2447)")
     errors += figure_errors(name, found) + text_errors(name, found, allowed)
-    if kind == "system":
+    if page_type == "system":
         more, warnings = system_errors(name, found)
         errors += more
-    elif kind == "interface":
+    elif page_type == "interface":
         errors += order_errors(name, found, INTERFACE)
         parts = {title: (line, body) for title, line, body in sections(found)}
         if "Where the code is" in parts:
             errors += code_table_errors(name, parts["Where the code is"])
-    elif kind == "how-to" and len(sections(found)) < 2:
+    elif page_type == "how-to" and len(sections(found)) < 2:
         errors.append(f"{name}: a how-to page has one H2 section per task, two or more (D2433)")
     term_tables = [line for block, line, rows in found if block == "table" and rows and rows[0][:1] == ["Term"]]
-    if kind == "glossary":
+    if page_type == "glossary":
         if not term_tables or any(len(rows[0]) != 2 or rows[0][1] != "Meaning" for block, _, rows in found if block == "table"):
             errors.append(f"{name}: the glossary holds its terms in tables with the header | Term | Meaning | (D2419)")
     else:
@@ -310,9 +310,9 @@ def check(texts, plan, rules, allowed=()):
     glossary = terms(texts[GLOSSARY]) if GLOSSARY in texts else None
     if "README.md" in texts and GLOSSARY not in [target.split("#")[0].lstrip("./") for _, target in LINK.findall(texts["README.md"])]:
         errors.append(f"docs/wiki/README.md: link the glossary page {GLOSSARY} (D2407)")
-    for page, kind, _ in rows:
-        if page in texts and kind in KINDS:
-            found, more = page_errors(f"docs/wiki/{page}", texts[page], kind, set(allowed), glossary)
+    for page, page_type, _ in rows:
+        if page in texts and page_type in PAGE_TYPES:
+            found, more = page_errors(f"docs/wiki/{page}", texts[page], page_type, set(allowed), glossary)
             errors += found
             warnings += more
     return errors, warnings
@@ -329,7 +329,7 @@ def wiki_check(allowed=()):
 SAMPLE_PLAN = """# Wiki page plan
 
 ## Pages
-| Page | Kind | Questions |
+| Page | Type | Questions |
 |---|---|---|
 | README.md | overview | |
 | start/glossary.md | glossary | |
@@ -416,7 +416,7 @@ def selftest():
         "a planned page without a file warns": warns("working/x.md is planned and not written", plan=SAMPLE_PLAN + "| working/x.md | how-to | Q? |\n", rules=SAMPLE_RULES.replace("| 4 |", "| 5 |")),
         "a plan without the glossary page fails": fails("come first", extra={"systems/orders.md": SAMPLE_SYSTEM.replace("[order](../start/glossary.md)", "order")}, drop="start/glossary.md"),
         "a plan above the budget fails": fails("exceed the page budget", rules=SAMPLE_RULES.replace("| 4 |", "| 3 |")),
-        "an unknown kind fails": fails("needs a kind", plan=SAMPLE_PLAN.replace("| how-to |", "| guide |")),
+        "an unknown type fails": fails("needs a type", plan=SAMPLE_PLAN.replace("| how-to |", "| guide |")),
         "a row without a question fails": fails("names no question", plan=SAMPLE_PLAN.replace("How do I reach the first result?", "")),
         "a small own group fails": fails("an own group needs 3", plan=SAMPLE_PLAN.replace("systems/orders.md", "kitchen/orders.md"), extra={"kitchen/orders.md": SAMPLE_SYSTEM}),
         "a sidebar in another order fails": fails("in the order of", page="_sidebar.md", old="  - [Glossary](/start/glossary.md)\n", new=""),
@@ -465,11 +465,11 @@ def selftest():
 def run(args):
     if args == ["selftest"]:
         return selftest()
-    if len(args) in (2, 3) and args[0] == "page" and args[-1] in (*KINDS, args[1]):
+    if len(args) in (2, 3) and args[0] == "page" and args[-1] in (*PAGE_TYPES, args[1]):
         errors, warnings = page_errors(args[1], read(Path(args[1])), args[2] if len(args) == 3 else "system", set(), None)
         print("\n".join([f"warning: {line}" for line in warnings] + errors) or "ok")
         return
-    fail("usage: python -m tools.wiki_check selftest | page FILE [KIND]. Without a kind the page is a system page")
+    fail("usage: python -m tools.wiki_check selftest | page FILE [TYPE]. Without a type the page is a system page")
 
 
 if __name__ == "__main__":

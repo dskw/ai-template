@@ -72,21 +72,25 @@ def selftest():
             tool("step_close", "close", "S01")
             tool("step_close", "close", "S01")
             rows = list(measurements.events())
-            cases["resume"] = [row["kind"] for row in rows] == ["start", "context", "revert", "context", "close"]
+            cases["resume"] = [row["type"] for row in rows] == ["start", "context", "revert", "context", "close"]
             cases["timing"] = bool(rows) and rows[0]["at"] < rows[-1]["at"]
-            cases["scope"] = [{k: row[k] for k in ("selected", "full")} for row in rows if row["kind"] == "context"] == [
+            cases["scope"] = [{k: row[k] for k in ("selected", "full")} for row in rows if row["type"] == "context"] == [
                 index["rule_bytes"], full["rule_bytes"],
             ]
             cases["clean"] = not command("git", "status", "--porcelain") and not command("git", "status", "--porcelain", cwd=tree)
             cases["private"] = all(row["plan"] == "M001-P001" and row["step"] == "S01" and
-                                   row.keys() <= {"kind", "at", "plan", "step", "selected", "full"}
+                                   row.keys() <= {"type", "at", "plan", "step", "selected", "full"}
                                    for row in (json.loads(read(path)) for path in logs.glob("*.json")))
-            event = {"kind": "start", "at": 1, "plan": "M001-P001", "step": "S01"}
+            event = {"type": "start", "at": 1, "plan": "M001-P001", "step": "S01"}
             for i, bad in enumerate((dict(event, at=float("inf")), dict(event, step="plan"), dict(event, command="private"),
-                                     dict(event, kind="context", selected=True, full=4), dict(event, kind="context", selected=5, full=4))):
+                                     dict(event, type="context", selected=True, full=4), dict(event, type="context", selected=5, full=4))):
                 write(logs / f"{i}.json", json.dumps(bad))
             write_bytes(logs / "broken.json", b"\xff")
             cases["invalid"] = list(measurements.events()) == rows
+            old = {"at": 2, "plan": "M001-P001", "step": "S09"}
+            write(logs / "old.json", json.dumps({measurements.LEGACY_TYPE: "close", **old}))
+            cases["old key"] = [row for row in measurements.events() if row["step"] == "S09"] == [{"type": "close", **old}]
+            (logs / "old.json").unlink()
             with ThreadPoolExecutor(max_workers=4) as pool:
                 list(pool.map(lambda i: measurements.record("context", f"M001-P{i:03}", "S02-fix", selected=1, full=2), range(2, 10)))
             cases["parallel"] = {row["plan"] for row in measurements.events() if row["step"] == "S02-fix"} == {

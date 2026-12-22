@@ -21,7 +21,7 @@ def selftest():
         rules = manifest((ROOT / MANIFEST).read_bytes())
         files = {}
         for pattern in ("tools/*.py", "tools/providers/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
-                        ".vale.ini", ".gitignore", ".gitattributes", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
+                        ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
                         ".agents/source/agents/*.md", "docs/rulesets/*.md",
                         "docs/ARCHITECTURE.md", "docs/LICENSES.md", "vendor/mermaid.min.js"):
             for path in ROOT.glob(pattern):
@@ -194,7 +194,7 @@ def selftest():
         command(*tool, "tools.milestone_create", "open", "M001")
         command(*tool, "tools.plan_create", "start", "feature", "route")
         plan = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(plan).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard | I01 |\n\n## Fix")
+        text = read(plan).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard | I01 |\n\n## Fix")
         write(plan, text + "- COMMAND domain passes\n")
         write(plan.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
         command(*tool, "tools.plan_create", "commit", error="[check_package]")

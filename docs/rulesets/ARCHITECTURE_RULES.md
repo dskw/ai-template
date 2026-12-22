@@ -3,7 +3,7 @@
 ## Module rules
 | ID | Rule |
 |---|---|
-| AR001 | Well designed: the wiki page of each module names in one sentence the decision that the module hides. With `wiki = "off"`, the row of the module in `docs/ARCHITECTURE.md` holds that sentence. The code holds no such sentence and no reference to a document. A change of that decision that the design or the open milestone names touches one module. A public function does not only forward its arguments to one other function. The dependencies between modules hold no cycle. |
+| AR001 | Well designed: the row of each module in `docs/ARCHITECTURE.md` names in one sentence the decision that the module hides. The wiki can show a copy of that sentence and is never its source. The code holds no such sentence and no reference to a document. A change of that decision that the design or the open milestone names touches one module. A public function does not only forward its arguments to one other function. The dependencies between modules hold no cycle. |
 | AR002 | Extensible: a step can add one more instance of a type of the project, such as a data file, a message or a handler. It adds only the own places of the instance. When it repeats knowledge of the type in another place, stop and record a structural extension. The reviewer names each place outside the instance that repeats knowledge of the type as Shotgun Surgery, or states that there is none. An extension point has at least 2 users in the code or in the open milestone. Examples are a generic parameter, an interface, a registry or a switch. |
 | AR003 | Maintainable: the reviewer names each touched module that the step text does not explain. Each module has a test that calls it through its public interface only. One fact lives in one definition, and each user reuses it under C003. |
 | AR004 | A type is a group of things that the project already has and that share one structure. |
@@ -46,7 +46,7 @@ flowchart LR
 | AR011 | An id is `DEP-` and a number of two digits, from `DEP-01` on. An id is never used again, also after the removal of its row. |
 | AR012 | The section `Dependencies` holds max 9 rows. A further row needs a removal first. |
 | AR013 | `Validation` is a check that a tool or the reviewer can run. |
-| AR014 | `Trigger` names the kinds of change that meet the row, not only the kinds of state that it guards. |
+| AR014 | `Trigger` names the types of change that meet the row, not only the types of state that it guards. |
 | AR015 | Only `python -m tools.architecture` writes the file. Each add, change and removal writes one record line with the source or the reason. |
 | AR016 | `python -m tools.architecture change` writes new cells into a row on a decision of the user. The row keeps its id. |
 | AR017 | `architecture-add` proposes a row at two times only: at the milestone creation from the design, and at the plan close for a topic that came back. The user decides. |

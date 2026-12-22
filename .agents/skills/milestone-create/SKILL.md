@@ -13,7 +13,7 @@ The format and the rules of a milestone file are in `docs/rulesets/MILESTONE_RUL
 4. A draft can stand beside the open milestone and beside other drafts. A feature of the draft can build on a feature of the open milestone or of an earlier draft. Its text names that feature with the milestone id.
 5. Read `docs/design/`, `docs/ARCHITECTURE.md` and the user request. For each feature that builds on a closed experiment, read `Adoption` in its `PROJECT.md`. Name the planned ports and adaptations in the feature text.
 6. Write the `Goal`, the feature rows and the `Out of scope` list into the draft file.
-7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`. Check each feature text with `python -m tools.docs_lint text "<text>" --kind feature`.
+7. A feature row has the next id, the feature text, the type and one acceptance check. `Plans` stays empty. `State` is `open`. Check each feature text with `python -m tools.docs_lint text "<text>" --type feature`.
    A feature that another feature needs stands above it in the table. The text of the dependent feature names it.
 8. Ask the user for each acceptance that `docs/design/` does not give. A feature without acceptance does not pass.
 9. Tell the user each feature that meets a trigger of the section Research of `plan-create`, as `needs research`.
@@ -34,7 +34,7 @@ A draft stays editable until it opens. Use this section when the user changes a 
 2. Run the document review of step 11 for the changed lines only, then step 12.
 3. Run `python -m tools.milestone_create commit <id>`. Only this command commits a draft.
 4. Run `python -m tools.milestone_create remove <id>` when the user drops the draft. Run `idea-add` for each feature that the user wants to keep as an idea.
-5. Ask the user in the chat before a change of the opening order. Then run `python -m tools.milestone_create order <ids>` with all draft ids. Park the open milestone without a plan with `python -m tools.milestone_create park <id>` only on the same kind of user decision.
+5. Ask the user in the chat before a change of the opening order. Then run `python -m tools.milestone_create order <ids>` with all draft ids. Park the open milestone without a plan with `python -m tools.milestone_create park <id>` only on the same type of user decision.
 
 ## Scope change of an open milestone
 After the creation commit, change the goal with `python -m tools.progress set-goal "<text>"`. Change the out of scope list with `python -m tools.progress out-of-scope add "<item>"` or `out-of-scope remove "<item>"`. Change the text of an open feature without an active plan with `python -m tools.progress set-feature <id> "<text>" --answer yes`. Run them only on a user decision.

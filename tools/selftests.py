@@ -1,4 +1,5 @@
 import ast
+import functools
 import os
 import subprocess
 import sys
@@ -13,21 +14,23 @@ USAGE = """usage: python -m tools.selftests [--changed [BASE]] [--jobs N] [NAME 
   NAME           run the selftests of these tools"""
 # the selftest of each tool; a tool that another selftest runs whole has no entry
 NAMES = (
-    "agent_report", "architecture", "audit", "benchmark", "build_wiki_bundle", "check", "context", "docs_lint", "experiment", "licenses",
+    "agent_report", "architecture", "audit", "benchmark", "build_wiki_bundle", "check", "check_names", "context", "docs_lint", "experiment", "licenses",
     "local_status", "measurements", "migrate", "milestone_create", "plan_close", "pre_write", "progress", "project", "project_takeover", "provider", "reports", "review_yield",
-    "routing", "rule_ids", "security", "setup", "setup_finding", "setup_release", "setup_update", "step_close", "team", "wiki_check", "workers",
+    "routing", "rule_ids", "security", "setup", "setup_finding", "setup_release", "setup_update", "step_close", "team", "wiki_check", "wiki_write", "workers",
     "benchmarks.trials", "benchmarks.run", "benchmarks.series", "benchmarks.tuning",
 )
 # the selftests that build a project from the files of a folder outside tools/
 FIXTURES = [
-    (["docs/rulesets/**"], ["rule_ids", "context", "check", "project", "docs_lint"]),
+    (["docs/rulesets/**"], ["rule_ids", "context", "check", "check_names", "project", "docs_lint", "wiki_write"]),
+    ([".agents/**", "docs/**", "*.md"], ["check_names"]),
     ([".agents/**", "AGENTS.md"], ["provider", "context", "project"]),
-    (["docs/wiki/**", "docs/WIKI_PLAN.md"], ["wiki_check", "build_wiki_bundle"]),
-    (["tools/migrations/**"], ["migrate", "setup_update"]),
+    (["docs/wiki/**", "docs/WIKI_PLAN.md"], ["wiki_check", "build_wiki_bundle", "wiki_write"]),
+    (["docs/.ignore"], ["wiki_write", "project", "project_takeover"]),
+    (["tools/migrations/**"], ["migrate", "setup_update", "check_names"]),
     (["tools/setup_manifest.toml", ".vale.ini", "tools/vale/**"], ["setup_update", "setup_release", "project_takeover", "check", "docs_lint"]),
 ]
 # a selftest that copies the whole tools folder into its project runs for each change of a tool
-COPIES = ("check", "context", "measurements", "progress", "project", "project_takeover", "reports", "setup", "setup_update")
+COPIES = ("check", "context", "measurements", "progress", "project", "project_takeover", "reports", "setup", "setup_update", "wiki_write")
 
 
 def existing():
@@ -35,6 +38,7 @@ def existing():
     return [name for name in NAMES if (ROOT / "tools" / (name.replace(".", "/") + ".py")).is_file()]
 
 
+@functools.cache
 def imports(path):
     """The modules of tools/ that a file imports, as paths."""
     try:
@@ -117,9 +121,10 @@ def selftest():
         "a tool change reaches each selftest that copies the tools": set(COPIES) <= set(affected(["tools/licenses.py"], names)),
         "a tool change leaves an unrelated pure selftest out": "rule_ids" not in affected(["tools/licenses.py"], names),
         "a ruleset reaches the rule ids": "rule_ids" in affected(["docs/rulesets/CODE_RULES.md"], names),
-        "a wiki page reaches the wiki check alone": affected(["docs/wiki/README.md"], names) == ["build_wiki_bundle", "wiki_check"],
+        "a wiki page reaches the wiki tools alone": affected(["docs/wiki/README.md"], names) == ["build_wiki_bundle", "check_names", "wiki_check", "wiki_write"],
         "a migration reaches the updater": affected(["tools/migrations/9.0.0.py"], names)[:1] != [] and "setup_update" in affected(["tools/migrations/9.0.0.md"], names),
-        "another file reaches no selftest": affected(["README.md", "docs/IDEAS.md"], names) == [],
+        "a document reaches the name check alone": affected(["README.md", "docs/IDEAS.md"], names) == ["check_names"],
+        "another file reaches no selftest": affected(["LICENSE", "vendor/mermaid.min.js"], names) == [],
         "each name is a tool of the template or absent": all(name in NAMES for name in existing()),
         "the order of the list holds": affected(["tools/_lib.py"], names) == [name for name in names if name in affected(["tools/_lib.py"], names)],
     }

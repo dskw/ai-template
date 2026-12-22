@@ -111,13 +111,13 @@ def failed_before_passed(plan, step_id, name):
     return failed is not None and any(run["expect"] == "pass" and run["code"] == 0 for run in runs[failed + 1 :])
 
 
-# the kinds of a check that run as a run that must fail, so a bug step shows its failing run of such an acceptance
-MUST_FAIL_KINDS = ("TEST", "COMMAND")
+# the types of a check that run as a run that must fail, so a bug step shows its failing run of such an acceptance
+MUST_FAIL_TYPES = ("TEST", "COMMAND")
 
 
-def failing_run_error(plan, step_id, kind, name):
+def failing_run_error(plan, step_id, check_type, name):
     """The error of a bug step whose evidence shows no failing run of its check before a passing run, or None."""
-    if kind not in MUST_FAIL_KINDS or failed_before_passed(plan, step_id, name):
+    if check_type not in MUST_FAIL_TYPES or failed_before_passed(plan, step_id, name):
         return None
     return (
         f"the evidence of {step_id} must show a failing run of {name} before a passing run:"
@@ -368,25 +368,25 @@ def qualified_names(names, name):
     return [full for full in names if full.endswith((" " + name, ":" + name, "/" + name, "." + name))]
 
 
-def demand_target(kind, name, project=None):
-    if kind not in ("TEST", "COMMAND"):
+def demand_target(check_type, name, project=None):
+    if check_type not in ("TEST", "COMMAND"):
         return None
     project = project or load_project()
     own = on_demand(project)
-    if kind == "TEST" and name not in own and project.get("test_list") and qualified_names(own, name):
+    if check_type == "TEST" and name not in own and project.get("test_list") and qualified_names(own, name):
         selected, _ = select_tests(project, [name], False, False)
         name = selected[0]
     return name if name in own else None
 
 
-def skip_line(kind, name):
-    return f'skipped the on-demand check {name}: it runs alone with python -m tools.test "{kind} {name} passes" --step <step>'
+def skip_line(check_type, name):
+    return f'skipped the on-demand check {name}: it runs alone with python -m tools.test "{check_type} {name} passes" --step <step>'
 
 
-def demand_split(project, kind, names, targets=None):
+def demand_split(project, check_type, names, targets=None):
     own = on_demand(project)
     pairs = list(zip(names, targets or names))
-    return [name for name, target in pairs if target not in own], [skip_line(kind, target) for _, target in pairs if target in own]
+    return [name for name, target in pairs if target not in own], [skip_line(check_type, target) for _, target in pairs if target in own]
 
 
 def recorded_pass(all_problems, name):
@@ -405,12 +405,12 @@ def record_on_demand(problems, item, name, passed, head):
     return f"recorded on demand {'passed' if passed else 'failed'} {item} {name} {head}"
 
 
-def on_demand_check(all_problems, problems, item, name, kind="COMMAND"):
+def on_demand_check(all_problems, problems, item, name, check_type="COMMAND"):
     passed, note = recorded_pass(all_problems, name)
     if passed:
         return True, note
     head = git("rev-parse", "--short=12", "HEAD")
-    code, text = execute(kind, name, demand=True)
+    code, text = execute(check_type, name, demand=True)
     return code == 0, f"{text}\n{record_on_demand(problems, item, name, code == 0, head)}"
 
 
@@ -779,7 +779,7 @@ def fails_as_expected(cases, name, contains, code=None, exact=False):
     return True, "failed as it must"
 
 
-def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False, review=False, changed=()):
+def execute(check_type, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False, review=False, changed=()):
     """Runs the suite, the named tests in one call of the runner, or a named command. `name` is one name or a list
     of test names. A run that must fail counts under the rules of `fails_as_expected`. An on-demand check runs
     only with `demand`, alone, and a run with `step_id` records its result. Returns the exit code and the short
@@ -788,13 +788,13 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     project = load_project()
     names = [name] if isinstance(name, str) and name else list(name or [])
     own = on_demand(project)
-    skipped = [skip_line("TEST", item) for item in project.get("feature_tests", {}) if item in own] if kind == "SUITE" else []
-    wanted, exact = select_tests(project, names, contains, review, changed) if kind == "TEST" else ([], False)
+    skipped = [skip_line("TEST", item) for item in project.get("feature_tests", {}) if item in own] if check_type == "SUITE" else []
+    wanted, exact = select_tests(project, names, contains, review, changed) if check_type == "TEST" else ([], False)
     names.extend(wanted[len(names):])
     targets = [name if name in own else full for name, full in zip(names, wanted or names)]
     wanted_on_demand = [item for item in targets if item in own]
     if wanted_on_demand and not demand:
-        names, skipped = demand_split(project, kind, names, targets)
+        names, skipped = demand_split(project, check_type, names, targets)
         wanted = [full for full, target in zip(wanted, targets) if target not in own]
         if not names:
             return 0, "\n".join(skipped)
@@ -806,19 +806,19 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
         if busy:
             fail(f"the on-demand check {names[0]} runs alone; these tests, builds and bakes still run:\n" + "\n".join(busy))
         head = git("rev-parse", "--short=12", "HEAD")
-    if kind == "SUITE":
+    if check_type == "SUITE":
         commands, label = [(command, []) for command in suite_commands(project)], "suite"
-    elif kind == "TEST":
+    elif check_type == "TEST":
         commands, label = test_commands(project, wanted, exact), " ".join(names)
     else:
         table = command_table()
         if names[0] not in table:
             fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]. Report the missing binding for project-update.")
         commands, label = [(table[names[0]], [])], names[0]
-    graphics = bool(project.get("graphics_tests")) if kind == "SUITE" else uses_graphics(project, names + wanted)
+    graphics = bool(project.get("graphics_tests")) if check_type == "SUITE" else uses_graphics(project, names + wanted)
     code, outputs, cases, hung = 0, [], [], False
     for command, expected in commands:
-        required = kind != "COMMAND" or writes_report(command, project)
+        required = check_type != "COMMAND" or writes_report(command, project)
         run_code, output, log, found, stuck = run_once(command, project, plan, graphics, required)
         code, hung = code or run_code, hung or stuck
         outputs.append(output)
@@ -833,15 +833,15 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
         if hung:
             counts, text = False, "no failing run: the run hung"
         else:
-            report = kind == "COMMAND" and cases is not None
-            counts, text = fails_as_expected(cases, wanted[0] if wanted else None, contains, code if kind == "COMMAND" and not report else None, exact)
+            report = check_type == "COMMAND" and cases is not None
+            counts, text = fails_as_expected(cases, wanted[0] if wanted else None, contains, code if check_type == "COMMAND" and not report else None, exact)
         extra = ["expect: fail"] + ([] if counts else ["counts: no"]) + ([f"mutation: {mutation}"] if mutation else [])
         evidence_code = 1 if counts else 0
         code, text = (0 if counts else 1), f"{text}, full output: {log}"
     else:
         code, text, block = summary(code, output, cases, wanted, log, project, plan, contains, hung, exact)
         evidence_code = code
-        if kind == "SUITE":
+        if check_type == "SUITE":
             text += "\n" + count_line([text], plan)
         text += "\n" + end_lines(text, block)
     if step_id:
@@ -856,7 +856,7 @@ def execute(kind, name="", plan=None, step_id=None, contains=False, must_fail=Fa
     return code, "\n".join([*skipped, text])
 
 
-def mutate(kind, name, patch, plan, step_id, contains):
+def mutate(check_type, name, patch, plan, step_id, contains):
     """Runs a test or a command as a run that must fail on the tree with a patch, then takes the patch back. The work tree is clean
     before and after."""
     hold_run()
@@ -869,7 +869,7 @@ def mutate(kind, name, patch, plan, step_id, contains):
         fail(f"the patch {patch} does not apply:\n{output}")
     git("apply", patch)
     try:
-        return execute(kind, name, plan, step_id, contains, True, patch, demand=True)
+        return execute(check_type, name, plan, step_id, contains, True, patch, demand=True)
     finally:
         code, output = shell(["git", "apply", "-R", patch])
         if code != 0 or not clean_tree():
@@ -1164,7 +1164,7 @@ def select_tests(project, names, contains, review, changed=()):
     return names, False
 
 
-def review_refusal(kind, names, args, functions, commands=()):
+def review_refusal(check_type, names, args, functions, commands=()):
     """The refusal of a run of a reviewer: it runs only the whole name of a test function of `functions` or its
     qualified path, or one command of `commands`, never the suite, another command, an empty name or a folder word,
     and writes no evidence. The runner filters by a part of the name, so a folder word or a crate word runs nearly
@@ -1173,9 +1173,9 @@ def review_refusal(kind, names, args, functions, commands=()):
         return "a review run writes no evidence and applies no patch: drop --step and --mutation"
     if "--contains" in args:
         return "a review run takes whole test names: drop --contains"
-    if kind == "COMMAND" and len(names) == 1 and names[0] in commands:
+    if check_type == "COMMAND" and len(names) == 1 and names[0] in commands:
         return None
-    if kind != "TEST" or not names:
+    if check_type != "TEST" or not names:
         return "a review run takes only named tests and one command of review_commands: the suite and another command run in the step or the plan close"
     broad = [name for name in names if not re.fullmatch(r"(?:\w+ (?=\w+[:./]))?\w+(?:[:./]+\w+)*", name) or not functions or name_parts(name)[-1] not in functions]
     if broad:
@@ -1283,9 +1283,9 @@ def name_cases():
     table = {"lint_selftest": "python -m tools.lint selftest"}
     words = {"src", "app", "tests", "route_save", "agent"}
     cases = [
-        ("a command name", kind_and_names(["lint_selftest"], table), ("COMMAND", ["lint_selftest"])),
-        ("a test name", kind_and_names(["route_save"], table), ("TEST", ["route_save"])),
-        ("a check line", kind_and_names(["TEST lint_selftest passes"], table), ("TEST", ["lint_selftest"])),
+        ("a command name", type_and_names(["lint_selftest"], table), ("COMMAND", ["lint_selftest"])),
+        ("a test name", type_and_names(["route_save"], table), ("TEST", ["route_save"])),
+        ("a check line", type_and_names(["TEST lint_selftest passes"], table), ("TEST", ["lint_selftest"])),
         ("an unknown name", unknown_names(["route_save", "agent::route_save", "rout_sav"], words), ["rout_sav"]),
         ("a part with --contains", unknown_names(["route_", "xyz"], words, contains=True), ["xyz"]),
         ("no test folder", unknown_names(["rout_sav"], None), []),
@@ -1295,7 +1295,7 @@ def name_cases():
     ]
     errors += [f"{title}: {found}, expected {wanted}" for title, found, wanted in cases if found != wanted]
     try:
-        kind_and_names(["lint_selftest", "route_save"], table)
+        type_and_names(["lint_selftest", "route_save"], table)
         errors.append("a command name beside a test name must fail")
     except Fail:
         pass
@@ -1317,8 +1317,8 @@ def name_cases():
         ("a command of review_commands", ("COMMAND", ["fast_selftest"]), [], False),
         ("a command of review_commands with evidence", ("COMMAND", ["fast_selftest"]), ["--step", "S01"], True),
     ]
-    for title, (kind, names), args, refused in review:
-        found = review_refusal(kind, names, args, None if title == "a project without test files" else functions, ["fast_selftest"])
+    for title, (check_type, names), args, refused in review:
+        found = review_refusal(check_type, names, args, None if title == "a project without test files" else functions, ["fast_selftest"])
         if (found is not None) != refused:
             errors.append(f"the review run of {title}: {found}")
     code, output, _ = run_limited(f'"{sys.executable}" -c "raise SystemExit(127)"', 10)
@@ -1458,8 +1458,8 @@ def must_fail_cases():
         ("two tests", "TEST", ["route_save", "load_all"], project, True),
         ("the suite", "SUITE", [], project, True),
     ]
-    for title, kind, names, bindings, refused in refusals:
-        found = must_fail_refusal(kind, names, bindings)
+    for title, check_type, names, bindings, refused in refusals:
+        found = must_fail_refusal(check_type, names, bindings)
         if (found is not None) != refused:
             errors.append(f"the run that must fail of {title}: {found}")
     counts = [
@@ -1490,9 +1490,9 @@ def must_fail_cases():
             ("a command with a failing run after a passing run", "COMMAND", block("pass", 0) + block("fail", 1), True),
             ("a manual check", "MANUAL", "", False),
         ]
-        for title, kind, text, refused in gates:
+        for title, check_type, text, refused in gates:
             write(evidence_path(plan, "S01"), text)
-            found = failing_run_error(plan, "S01", kind, "lint_selftest")
+            found = failing_run_error(plan, "S01", check_type, "lint_selftest")
             if (found is not None) != refused:
                 errors.append(f"the gate of {title}: {found}")
     return errors, len(refusals) + len(counts) + len(gates)
@@ -1520,7 +1520,7 @@ def demand_cases():
     kept, lines = demand_split(project, "COMMAND", ["perf_scene", "lint_selftest"])
     if kept != ["lint_selftest"] or lines != [skip_line("COMMAND", "perf_scene")] or '"COMMAND perf_scene passes" --step' not in lines[0]:
         errors.append(f"the split of a gate run: {kept} {lines}")
-    gated = [(kind, name) for kind in ("TEST", "COMMAND", "MANUAL") for name in ("gauge", "perf_scene", "probe") if demand_target(kind, name, project)]
+    gated = [(check_type, name) for check_type in ("TEST", "COMMAND", "MANUAL") for name in ("gauge", "perf_scene", "probe") if demand_target(check_type, name, project)]
     if gated != [("TEST", "gauge"), ("TEST", "perf_scene"), ("COMMAND", "gauge"), ("COMMAND", "perf_scene")]:
         errors.append(f"the gates must ask a recorded pass of an on-demand TEST or COMMAND line: {gated}")
     home, worktree, other = ROOT.resolve() / "sample-home", ROOT.resolve() / "sample-home" / ".worktrees" / "M001-P001", ROOT.resolve() / "sample-other"
@@ -1668,28 +1668,28 @@ def selftest():
     print(f"test selftest passed: {count} checks")
 
 
-def kind_and_names(args, table=None):
-    """The kind of a run and its names. A check line of a plan gives its kind; a bare name is a command of the
+def type_and_names(args, table=None):
+    """The type of a run and its names. A check line of a plan gives its type; a bare name is a command of the
     command table, else a test."""
     if not args:
         return "SUITE", []
     table = command_table() if table is None else table
     checks = [parse_check(arg) or ("COMMAND" if arg in table else "TEST", arg) for arg in args]
-    if any(kind == "MANUAL" for kind, _ in checks):
+    if any(check_type == "MANUAL" for check_type, _ in checks):
         fail("a MANUAL check runs through the step gate or the plan close, not through the test tool")
-    if any(kind == "COMMAND" for kind, _ in checks):
+    if any(check_type == "COMMAND" for check_type, _ in checks):
         if len(checks) != 1:
             fail("a COMMAND check runs alone\n" + USAGE)
         return "COMMAND", [checks[0][1]]
     return "TEST", [name for _, name in checks]
 
 
-def must_fail_refusal(kind, names, project):
+def must_fail_refusal(check_type, names, project):
     """The refusal of a run that must fail: it takes one test or one command. A test needs `test_report`, so the tool
     can tell a failed test from a failed build."""
-    if kind not in MUST_FAIL_KINDS or len(names) != 1:
+    if check_type not in MUST_FAIL_TYPES or len(names) != 1:
         return "a run that must fail takes one test or one command"
-    if kind == "TEST" and not project.get("test_report"):
+    if check_type == "TEST" and not project.get("test_report"):
         return "a run that must fail needs test_report in tools/project.toml, so the tool can tell a failed test from a failed build"
     return None
 
@@ -1728,16 +1728,16 @@ def run(args):
         if len(args) != 2:
             fail(USAGE)
         try:
-            kind, names = "TEST", [unquote(args[1], errors="strict")]
+            check_type, names = "TEST", [unquote(args[1], errors="strict")]
         except UnicodeDecodeError:
             fail("invalid UTF-8 test name")
     else:
-        kind, names = kind_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
-    if review and kind != "TEST":
-        refusal = review_refusal(kind, names, rest, None, load_project().get("review_commands", []))
+        check_type, names = type_and_names([arg for arg in args if arg not in ("--fails", "--contains")])
+    if review and check_type != "TEST":
+        refusal = review_refusal(check_type, names, rest, None, load_project().get("review_commands", []))
         if refusal:
             fail(refusal + "\n" + USAGE)
-    refusal = must_fail_refusal(kind, names, load_project()) if must_fail else None
+    refusal = must_fail_refusal(check_type, names, load_project()) if must_fail else None
     if refusal:
         fail(refusal + "\n" + USAGE)
     plan = None
@@ -1747,9 +1747,9 @@ def run(args):
         if state != "in progress":
             fail(f"step {step_id} has state {state}. Evidence is written for a step in progress only")
     if patch:
-        code, output = mutate(kind, names, patch, plan, step_id, contains)
+        code, output = mutate(check_type, names, patch, plan, step_id, contains)
     else:
-        code, output = execute(kind, names, plan, step_id, contains, must_fail, demand=True, review=review)
+        code, output = execute(check_type, names, plan, step_id, contains, must_fail, demand=True, review=review)
     print(output)
     print(f"exit: {code}")
     return code

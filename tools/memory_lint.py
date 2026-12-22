@@ -54,15 +54,15 @@ def validity(meta, now, closed):
     scope = SCOPE.match(value)
     if not scope:
         return f"valid-until must be {FORMS}", False
-    kind, ids = scope.group(1), scope.group(2).split()
-    unknown = [item for item in ids if (kind, item) not in closed]
+    scope_type, ids = scope.group(1), scope.group(2).split()
+    unknown = [item for item in ids if (scope_type, item) not in closed]
     if unknown:
-        return f"valid-until names the unknown {kind} {' '.join(unknown)}", False
-    return None, all(closed[(kind, item)] for item in ids)
+        return f"valid-until names the unknown {scope_type} {' '.join(unknown)}", False
+    return None, all(closed[(scope_type, item)] for item in ids)
 
 
 def closed_ids(all_plans):
-    """Whether each milestone and each plan closed, by its kind and its id."""
+    """Whether each milestone and each plan closed, by its type and its id."""
     found = {("milestone", item["id"]): item["meta"]["status"] == "closed" for item in milestones()}
     found.update({("plan", plan["id"]): plan["meta"]["status"] == "closed" for plan in all_plans})
     return found

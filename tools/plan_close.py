@@ -18,6 +18,7 @@ from tools._lib import (
     TOOL_COMMIT,
     Problems,
     active_plans,
+    add_milestone_record,
     all_steps,
     approval_errors,
     close_setup_errors,
@@ -61,6 +62,7 @@ from tools._lib import (
     require_worktree,
     required_steps,
     run as shell,
+    save_milestone,
     save_plan,
     stop_package,
     stopped_ids,
@@ -137,24 +139,24 @@ def unbound(acceptance, item):
 
 
 def passes(acceptance, item, problems):
-    kind, name = parse_check(acceptance)
-    if kind == "MANUAL":
+    check_type, name = parse_check(acceptance)
+    if check_type == "MANUAL":
         record = problems.last(("manual passed", "manual failed"), item)
         return bool(record) and record["type"] == "manual passed"
-    if target := test.demand_target(kind, name):
+    if target := test.demand_target(check_type, name):
         passed, note = test.recorded_pass([problems], target)
         if not passed:
             print(f"{item} {acceptance}: {note}, run python -m tools.plan_close check {item}")
         return passed
-    return not unbound(acceptance, item) and test.execute(kind, name)[0] == 0
+    return not unbound(acceptance, item) and test.execute(check_type, name)[0] == 0
 
 
 def demand_check(plan, problems, args):
-    for kind, name in demand_lines(plan):
+    for check_type, name in demand_lines(plan):
         if args and name not in args:
             continue
-        passed, note = test.on_demand_check([problems], problems, "verification", name, kind)
-        print(f"verification {kind} {name}: {'pass' if passed else 'fail'}\n{note}")
+        passed, note = test.on_demand_check([problems], problems, "verification", name, check_type)
+        print(f"verification {check_type} {name}: {'pass' if passed else 'fail'}\n{note}")
 
 
 def worktree_check(args):
@@ -176,9 +178,9 @@ def check(args, answer, by=None):
         row = target_row(plan, milestone, item)
         if not row or row.get("State") == "dropped" or (args and item not in args):
             continue
-        kind, name = parse_check(row["Acceptance"])
+        check_type, name = parse_check(row["Acceptance"])
         source = " (checked by the agent on request of the user)" if by == "agent" else ""
-        if kind == "MANUAL":
+        if check_type == "MANUAL":
             passed, note = manual_result(problems, name, f"Manual check {name} for {item}: did it pass?", answer, f"{item} MANUAL {name}", item)
             if passed is None:
                 code = 1
@@ -187,11 +189,11 @@ def check(args, answer, by=None):
             problems.record("manual passed" if passed else "manual failed", item, name, git("rev-parse", "--short=12", "HEAD"))
         elif unbound(row["Acceptance"], item):
             continue
-        elif target := test.demand_target(kind, name):
-            passed, note = test.on_demand_check([problems], problems, item, target, kind)
+        elif target := test.demand_target(check_type, name):
+            passed, note = test.on_demand_check([problems], problems, item, target, check_type)
             source = f"\n{note}"
         else:
-            passed = test.execute(kind, name)[0] == 0
+            passed = test.execute(check_type, name)[0] == 0
         print(f"{item} {row['Acceptance']}: {'pass' if passed else 'fail'}{source}")
     for name in manual_lines(plan, milestone):
         if args and name not in args:
@@ -229,8 +231,8 @@ def manual_lines(plan, milestone):
     acceptances = {row["Acceptance"] for row in rows.values()}
     gone = {item for item in plan["ids"] if item not in rows or rows[item].get("State") == "dropped"}
     names = []
-    for kind, name in plan_checks(plan):
-        if kind != "MANUAL" or f"MANUAL {name}" in acceptances or name in names:
+    for check_type, name in plan_checks(plan):
+        if check_type != "MANUAL" or f"MANUAL {name}" in acceptances or name in names:
             continue
         owners = {step["Feature"] for step in all_steps(plan) if step["Verification"] == f"MANUAL {name}"}
         if owners and owners <= gone:
@@ -248,14 +250,14 @@ def manual_line_errors(plan, milestone, problems):
     return errors
 
 
-def bug_evidence_error(plan, bug_id, kind, name, acceptance):
+def bug_evidence_error(plan, bug_id, check_type, name, acceptance):
     """The error of a bug whose fix step shows no failing run of its acceptance check before a passing run, or None."""
-    if kind not in test.MUST_FAIL_KINDS:
+    if check_type not in test.MUST_FAIL_TYPES:
         return None
     step = next((step for step in plan["steps"] if step["Feature"] == bug_id and step["Verification"] == acceptance), None)
     if step is None:
         return f"no step of the plan verifies '{acceptance}'"
-    return test.failing_run_error(plan, step["Step"], kind, name)
+    return test.failing_run_error(plan, step["Step"], check_type, name)
 
 
 def verify_bug(bug_id):
@@ -263,11 +265,11 @@ def verify_bug(bug_id):
     row = target_row(plan, milestone, bug_id)
     if plan["field"] != "bugs" or bug_id not in plan["ids"] or not row:
         fail(f"{bug_id} is not an open bug of the fix plan {plan['id']}")
-    kind, name = parse_check(row["Acceptance"])
+    check_type, name = parse_check(row["Acceptance"])
     verified = passes(row["Acceptance"], bug_id, problems)
     if not verified:
         print(f"{bug_id}: the acceptance check '{row['Acceptance']}' does not pass")
-    elif error := bug_evidence_error(plan, bug_id, kind, name, row["Acceptance"]):
+    elif error := bug_evidence_error(plan, bug_id, check_type, name, row["Acceptance"]):
         verified = False
         print(f"{bug_id}: {error}")
     if not verified:
@@ -442,7 +444,7 @@ def reviewed():
         print(test.count_line(outputs, plan))
         if failed:
             print("name each failing test in the task of the plan review")
-    scope = security.scope(base) if not count or restart else None
+    scope = security.scope(base, security.plan_mode(plan) == "skip") if not count or restart else None
     inputs = review_inputs(plan, count, base, last, changed_since, scope, source_path())
     tier = inputs[0].removeprefix("tier: ")
     if restart:
@@ -555,8 +557,14 @@ def merge(plan_id):
         problems = Problems(plan)
         errors += [f"step {step_id} is not complete" for step_id in open_steps(plan, milestone, problems)]
         errors += plan_problem_errors(problems)
-        if plan_rounds(problems) or review.deferred_lines(problems) or any(item.startswith(roots()) for item in changed):
+        found, owed, missing = security_state(plan, problems, "HEAD", name)
+        errors += missing
+        if not errors and (plan_rounds(problems) or review.deferred_lines(problems) or owed or any(item.startswith(roots()) for item in changed)):
             errors += review_errors(plan, name, problems)
+        if not errors and found and not owed:
+            target = open_milestone()
+            add_milestone_record(target, security.SKIPPED, *security.skipped_ids(plan["id"], found))
+            save_milestone(target)
         errors = errors or merged_tree_errors(plan)
     if code != 0 or errors:
         shell(["git", "reset", "--hard", "HEAD"])
@@ -576,6 +584,16 @@ def merge(plan_id):
             progress.drop_feature(item, reason)
         elif plan["field"] == "bugs" and target:
             progress.drop_bug(item, reason)
+
+
+def security_state(plan, problems, start, end):
+    """The security state of the real diff of a plan: the touched boundaries, whether they need a security verdict of
+    the plan review under `security.owed`, and the errors of a missing verdict."""
+    table = security.project_binding()
+    found = security.range_touched(table, security.extensions(), start, end) if security.bound(table) else []
+    mode = security.plan_mode(plan)
+    errors = security.verdict_errors(table, found, mode, review.security_reviewed(problems), worktree_path(plan["id"]))
+    return found, bool(security.owed(table, found, mode)), errors
 
 
 def catch_up(path, name, target, cwd=None, command=SYNC):
@@ -621,8 +639,8 @@ def plan_runs(plan, project):
     Verification section that is not on demand. Returns the arguments of each run and a skip line for each on-demand
     check, in the order of `demand_lines`."""
     own = test.on_demand(project)
-    commands = [name for kind, name in plan_checks(plan) if kind == "COMMAND" and name not in own]
-    skipped = [test.skip_line(kind, name) for kind, name in demand_lines(plan, project)]
+    commands = [name for check_type, name in plan_checks(plan) if check_type == "COMMAND" and name not in own]
+    skipped = [test.skip_line(check_type, name) for check_type, name in demand_lines(plan, project)]
     return [[]] + [[f"COMMAND {name} passes"] for name in dict.fromkeys(commands)], skipped
 
 
@@ -673,6 +691,7 @@ def gate(plan, milestone, problems):
     errors += progress.check_errors()
     errors += licenses.errors()
     errors += security.audit_errors(security.project_binding(), security.changed_paths(f"{base}^", base))
+    errors += security_state(plan, problems, f"{base}^", base)[2]
     if errors:
         fail("plan gate:\n" + "\n".join(errors))
     # the tests of the plan passed on this tree at the merge, and no source or test file changed since
@@ -682,7 +701,7 @@ def gate(plan, milestone, problems):
 
 
 def plan_checks(plan):
-    """The checks of the Verification section of a plan as (kind, name)."""
+    """The checks of the Verification section of a plan as (type, name)."""
     lines = (section(plan["text"], "Verification") or "").split("\n")
     return [check for line in lines if line.startswith("- ") and (check := parse_check(line[2:]))]
 
@@ -690,10 +709,10 @@ def plan_checks(plan):
 def demand_lines(plan, project=None):
     project = project or load_project()
     lines = []
-    for kind, name in plan_checks(plan):
-        target = test.demand_target(kind, name, project)
-        if target and (kind, target) not in lines:
-            lines.append((kind, target))
+    for check_type, name in plan_checks(plan):
+        target = test.demand_target(check_type, name, project)
+        if target and (check_type, target) not in lines:
+            lines.append((check_type, target))
     return lines
 
 
@@ -887,8 +906,8 @@ def bug_cases():
         ]
         for title, text, bug_id, check, refused in cases:
             write(test.evidence_path(plan, "S01"), text)
-            kind, name = parse_check(check)
-            found = bug_evidence_error(plan, bug_id, kind, name, check)
+            check_type, name = parse_check(check)
+            found = bug_evidence_error(plan, bug_id, check_type, name, check)
             if (found is not None) != refused:
                 errors.append(f"the bug verification of {title}: {found}")
     return errors, len(cases)
@@ -1059,6 +1078,28 @@ def setup_cases():
     return errors, 2
 
 
+def security_cases():
+    """The security scope of a plan review counts over each round of that review, and not over an earlier review."""
+    first = {"type": "plan reviewed", "ids": ["0", "review", "security", "tier=deep"]}
+    later = {"type": "plan reviewed", "ids": ["1", "review", "tier=standard"]}
+    restart = {"type": "review restarted", "ids": ["plan", "2", "1", "review", "tier=standard"]}
+    passed = {"type": "review passed", "ids": ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]}
+    fix = {"type": "fix added", "ids": ["S02-fix", "N01"]}
+    tuned = {"type": "tuning done", "ids": []}
+    cases = (
+        ("a pass in round 1 with the security scope", [first, passed], True),
+        ("a pass in round 2 after the security scope of round 1", [first, later, passed], True),
+        ("a restarted round 2 after the security scope of round 1", [first, later, restart, passed, tuned], True),
+        ("a review without the security scope", [later, passed], False),
+        ("a new review after a fix step without the security scope", [first, passed, fix, later, passed], False),
+        ("a new review after a pass with the security scope", [later, passed, first, later, passed], True),
+        ("no review", [tuned], False),
+    )
+    errors = [f"{title}: the security verdict must count as {wanted}" for title, records, wanted in cases
+              if review.security_reviewed(SimpleNamespace(records=records)) != wanted]
+    return errors, len(cases)
+
+
 def selftest():
     """A plan merge after a move of the milestone branch syncs the plan branch, and a sync with a conflict stops it.
     The sample repository stands in a temporary folder; a Git merge stands in for the sync of the worktree. A plan
@@ -1101,6 +1142,9 @@ def selftest():
     errors += found
     inputs += count
     found, count = park_cases()
+    errors += found
+    inputs += count
+    found, count = security_cases()
     errors += found
     inputs += count
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

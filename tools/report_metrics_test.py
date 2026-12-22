@@ -105,15 +105,15 @@ def selftest():
                 dict(first, agent=None),
             ]
             write(_lib.milestone_logs() / agent_report.RUN_LOG, "partial\n" + "\n".join(map(json.dumps, logs)))
-            start = {"kind": "start", "at": 1, "plan": "M001-P001", "step": "S01"}
-            context = dict(start, kind="context", at=2, selected=15, full=100)
+            start = {"type": "start", "at": 1, "plan": "M001-P001", "step": "S01"}
+            context = dict(start, type="context", at=2, selected=15, full=100)
             samples = [
-                start, context, dict(start, kind="revert", at=3), dict(context, at=4, selected=25),
-                dict(start, kind="close", at=6), dict(start, step="S02", at=10),
-                dict(start, step="S02", kind="close", at=12.5),
-                dict(start, step="S03"), dict(start, step="S03", kind="close", at=15), dict(context, step="S03"),
-                dict(context, plan="M001-P003"), dict(start, plan="M001-P002", kind="close", at=17),
-                dict(start, plan="M002-P001", at=10), dict(start, plan="M002-P001", kind="close", at=5),
+                start, context, dict(start, type="revert", at=3), dict(context, at=4, selected=25),
+                dict(start, type="close", at=6), dict(start, step="S02", at=10),
+                dict(start, step="S02", type="close", at=12.5),
+                dict(start, step="S03"), dict(start, step="S03", type="close", at=15), dict(context, step="S03"),
+                dict(context, plan="M001-P003"), dict(start, plan="M001-P002", type="close", at=17),
+                dict(start, plan="M002-P001", at=10), dict(start, plan="M002-P001", type="close", at=5),
             ]
             for number, sample in enumerate(samples):
                 write(_lib.milestone_logs() / "measurements" / f"{number:02}.json", json.dumps(sample))

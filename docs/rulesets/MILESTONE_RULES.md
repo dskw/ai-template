@@ -84,7 +84,7 @@ The user can draw a route on the map, save it and load it again.
 | D313 | After the document review, only the user adds, changes or deletes a feature. The user changes the `Goal` and the `Out of scope` list of the open milestone through `python -m tools.progress set-goal` and `out-of-scope`. |
 | D314 | A need found during a plan goes to `extensions.md`. It becomes a feature only with user approval. |
 | D315 | Only the user drops a feature. Ask with the reason. The dropped row keeps its acceptance. Its record `feature dropped` holds the old state and the reason. |
-| D316 | The section `Records` of a milestone file is optional. It holds the records `feature dropped`, `feature changed`, `bug dropped`, `milestone reviewed` and `edit approved`. Only a tool writes it. |
+| D316 | The section `Records` of a milestone file is optional. It holds the records `feature dropped`, `feature changed`, `bug dropped`, `milestone reviewed`, `security skipped`, `security reviewed` and `edit approved`. Only a tool writes it. |
 | D317 | `Out of scope` lists what the milestone does not deliver. Do not implement an item of this list. |
 | D318 | A milestone with zero features and one or more bugs is valid. |
 | D319 | The user changes the text of an open feature without an active plan with `python -m tools.progress set-feature`, which checks the text and records both texts. |
@@ -151,6 +151,7 @@ flowchart TD
 | D1308 | Both close commands save the milestone measurements before the temporary logs disappear. The archive commit includes the report and its data. |
 | D1309 | Keep one HTML page per report in `docs/reviews/`. Give a recurring report a stable name. Name a one-off report `YYYYMMDD-HHMM-Title.html`. |
 | D1310 | Put separate data files in a sibling folder with the page name minus `.html`. Omit that folder when the page needs no separate data. |
+| D1311 | Each milestone close runs one security review over the boundary diff of the milestone. `python -m tools.milestone_close security` prints its start commit, the recorded paths of each plan with `security: skip` and the touched boundaries. The reviewer reads the recorded paths first. A problem becomes a bug of the bugfix phase. `python -m tools.milestone_close security-reviewed` records the pass. The pass holds until a boundary changes again, and the next review starts at it. A milestone whose diff touches no boundary needs no review. A premature close needs the same pass. |
 
 ## Versions and deployment
 ```

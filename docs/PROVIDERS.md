@@ -33,7 +33,7 @@ The Antigravity facts come from its documentation of December 2026. No session r
 | Codex: model of an agent | A model or effort in the agent file overrides the spawn value. Generated files leave both unset for tier selection at each start. |
 | Codex: report transcript | The report reader accepts assistant output messages and completed-task messages. Worktree selection uses the write binding, else transcript paths and hook `cwd`. |
 | Codex: concurrent timing hooks | Timing uses SQLite transactions for pending calls and log appends. A check with 32 concurrent calls preserves each record. |
-| Codex: read hook | Not generated. Codex reads a file through the shell, so no hook sees a whole read. The reviewer of an audit runs `python -m tools.audit record <file>`. |
+| Codex: read hook | Not generated. Codex reads a file through the shell, so no hook sees a whole read. The reviewer of an audit runs `python -m tools.audit record <file>`. No hook refuses a read of `docs/wiki`. The write hook, the commit check, the step gate and the context index keep the wiki rules. |
 | Codex: provider memory | `[features] memories`, off by default. |
 | Codex: question tool | Use the question tool available in the session. Some sessions expose `request_user_input_async`. Ask in text when none exists. |
 | Codex: skill tier | The session looks up the tier of the source skill in `[models]`. |

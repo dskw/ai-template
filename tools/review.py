@@ -230,6 +230,21 @@ def routed_tier(active):
     return active.tier or ("deep" if active.number == 1 else "standard")
 
 
+def security_reviewed(problems):
+    """Whether a round of the last plan review holds the security scope. A plan review reaches back to the record of
+    `BOUNDARIES` before its first round, and a recorded pass covers each scope of each round."""
+    started = False
+    for record in reversed(problems.records):
+        if record["type"] in BOUNDARIES:
+            if started:
+                break
+        elif record["type"] == "plan reviewed" or (record["type"] == "review restarted" and record["ids"][:1] == ["plan"]):
+            if "security" in record["ids"]:
+                return True
+            started = True
+    return False
+
+
 def passed(plan, problems, history):
     record = problems.last(("review passed",))
     if not record or len(record["ids"]) != 2:

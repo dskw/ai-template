@@ -14,7 +14,7 @@
 | D009 | A ruleset file states rules only. Each rule has an id. An id is unique in the rule tables of the ruleset files, `PROJECT_RULES.md` and the design files. A sentence of the form `Rules X to Y and Z are in <file>` names each rule of its prefix in that file. `python -m tools.rule_ids` checks both. |
 | D010 | Research in `docs/research/` is input only. Text copied from it must pass the lint. The section Research file holds its frame. |
 | D011 | The writing rules follow ASD-STE100, Simplified Technical English. |
-| D012 | The lint skips the text of a code block and a record line of the form `<id> old: <text> new: <text> <date>`. D001 skips each extensions file and each problems file. D001 and D004 skip each page under `docs/wiki/` and `tools/wiki/`. |
+| D012 | The lint skips the text of a code block, a record line of the form `<id> old: <text> new: <text> <date>` and a record line `security skipped`. D001 skips each extensions file and each problems file. D001 and D004 skip each page under `docs/wiki/` and `tools/wiki/`. |
 
 ## Lint exclusions
 | Path |
@@ -50,6 +50,7 @@
 /docs/rulesets/[SUBJECT]_RULES.md              (one ruleset per subject: how to write, plan, code, test and review)
 /docs/rulesets/PROJECT_RULES.md                (rules and review patterns of the project)
 /tools/setup.lock                             (the template revision of an installation)
+/tools/wiki/starter/                           (starter pages and page plan of an installation, restored by tools.wiki_write off)
 /docs/ARCHITECTURE.md                          (layers and structural dependencies of the project, written by tools.architecture)
 /docs/MEMORY.md                                (memory index, generated)
 /docs/LICENSES.md                              (outside items, their terms and their source)
@@ -80,7 +81,9 @@
 /docs/milestones/tmp/audit/                    (file list, batches, read records and problems files of an audit, deleted at the milestone close)
 /docs/plans/archive/                           (closed plans)
 /docs/WIKI_PLAN.md                             (approved page plan of the developer wiki)
-/docs/wiki/                                    (developer wiki, project content only)
+/docs/RENAMES.md                               (names that still hold the word of C010, written by the update and by tools.check_names)
+/docs/.ignore                                  (keeps docs/wiki out of each search above it)
+/docs/wiki/                                    (developer wiki, output for people, written in a wiki window)
 /docs/wiki/README.md                           (overview of the product with the page map)
 /docs/wiki/_sidebar.md                         (navigation of the starter viewer)
 /docs/wiki/start/glossary.md                   (the one glossary of the wiki)

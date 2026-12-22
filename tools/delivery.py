@@ -85,11 +85,11 @@ def summary(milestone, records, events, agents):
         key = event["plan"], event["step"]
         if key not in completed:
             continue
-        if event["kind"] == "context":
+        if event["type"] == "context":
             contexts.append(event)
-        elif event["kind"] == "start":
+        elif event["type"] == "start":
             starts.setdefault(key, event["at"])
-        elif event["kind"] == "close" and key in starts and event["at"] >= starts[key]:
+        elif event["type"] == "close" and key in starts and event["at"] >= starts[key]:
             spans.setdefault(key, (starts[key], event["at"]))
     steps = [end - start for start, end in spans.values()]
     features = []

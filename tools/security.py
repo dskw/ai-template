@@ -8,14 +8,17 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+from urllib.parse import quote, unquote
 
-from tools._lib import PROJECT_FILE, ROOT, any_match, fail, git_dir, load_project, main, plan_diff, plan_ranges, read, run as shell, write
+import yaml
+
+from tools._lib import PROJECT_FILE, ROOT, active_plan, any_match, fail, git_dir, load_project, main, plan_diff, plan_ranges, read, run as shell, words, write
 
 EXCLUDED = ("denial of service", "rate limits", "resource exhaustion")
 DEPENDENCY_LIST = "dependency list"
 DEPENDENCY_INSTRUCTIONS = "Check the source, version and known advisories of each new or changed dependency."
 USAGE = """usage: python -m tools.security <scope <commit> | audit [--due] | audit-status | selftest>
-scope: run it with the start commit of the step or plan. A boundary applies when a path glob or a pattern matches
+scope: run it with the start commit of the plan. It follows the field security of the plan of the worktree. A boundary applies when a path glob or a pattern matches
   a changed file or line, or with match = "all" when both match in one file. A manifest glob match applies alone.
   Moves and indentation changes cancel. Both names of a renamed file count. The report omits the source text.
 audit: always run the audit command. audit --due: run it unless a current pass exists.
@@ -24,6 +27,8 @@ states: unconfigured (no command), failed (inspect the result locally), stale (n
   clock behind the result or inputs changed), passed (current inputs within the age limit)"""
 AUDIT_RECORD = "setup-dependency-audit.json"
 DEFAULT_DAYS = 7
+PLAN_MODES = ("close", "skip")
+SKIPPED, REVIEWED = "security skipped", "security reviewed"
 
 
 def binding(project):
@@ -62,6 +67,8 @@ def binding_errors(project):
         if not is_text_list(paths) or not is_text_list(patterns) or not (paths or patterns):
             found.append(f"{name}: paths and patterns must be lists of text, and one of them must hold an entry")
             continue
+        if not isinstance(entry.get("critical", False), bool):
+            found.append(f"{name}: critical must be true or false")
         mode = entry.get("match", "any")
         if mode not in ("any", "all"):
             found.append(f"{name}: match must be 'any' or 'all'")
@@ -84,20 +91,74 @@ def touched(table, files, lines):
     for entry in table.get("boundary", []):
         paths = entry.get("paths", [])
         both = entry.get("match") == "all"
-        reasons = [] if both else [f"path {name}" for name in files if any_match(name, paths)]
+        matched = [] if both else [name for name in files if any_match(name, paths)]
+        reasons = [f"path {name}" for name in matched]
         for name, changes in lines.items():
             if both and not any_match(name, paths):
                 continue
             for pattern in entry.get("patterns", []):
                 if any(re.search(pattern, line) for line in changes):
                     reasons.append(f"{'path and pattern' if both else 'pattern'} {pattern} in {name}")
+                    matched.append(name)
         if reasons:
-            found.append((entry["name"], entry["instructions"], reasons))
+            found.append((entry["name"], entry["instructions"], reasons, matched))
     manifests = [name for name in files if any_match(name, table.get("manifests", []))]
     if manifests:
         note = "The plan gate runs the dependency audit." if "audit" in table else "Dependency audit unconfigured."
-        found.append((DEPENDENCY_LIST, f"{DEPENDENCY_INSTRUCTIONS} {note}", manifests))
+        found.append((DEPENDENCY_LIST, f"{DEPENDENCY_INSTRUCTIONS} {note}", manifests, manifests))
     return found
+
+
+def bound(table):
+    return bool(table.get("boundary") or table.get("manifests"))
+
+
+def touched_paths(found):
+    return sorted({name for item in found for name in item[3]})
+
+
+def demanded(table, found):
+    """The touched boundaries that need a review at the close of a plan with `security: skip`: the dependency list and
+    each boundary with `critical = true`."""
+    critical = {DEPENDENCY_LIST, *(entry["name"] for entry in table.get("boundary", []) if entry.get("critical"))}
+    return [item[0] for item in found if item[0] in critical]
+
+
+def plan_mode(plan):
+    return plan["meta"].get("security") or "close"
+
+
+def plan_errors(meta, name, table, running):
+    """The errors of the fields `security` and `security_reason` of a plan. A running plan and a project without
+    boundaries and manifests need neither field."""
+    mode, reason = meta.get("security", ""), meta.get("security_reason", "")
+    if not mode and not reason and (running or not bound(table)):
+        return []
+    errors = []
+    if mode not in PLAN_MODES:
+        errors.append(f"{name}: the field 'security' must be close or skip")
+    try:
+        plain = isinstance(reason, str) and yaml.safe_load(f"x: {reason}") == {"x": reason}
+    except yaml.YAMLError:
+        plain = False
+    if not plain or not 1 <= words(reason) <= 25 or ". " in reason:
+        errors.append(f"{name}: the field 'security_reason' must be one plain sentence of max 25 words that YAML reads as it stands")
+    return errors
+
+
+def owed(table, found, mode):
+    """The touched boundaries that need a security verdict of the plan review: each one for `close`, the ones of
+    `demanded` for `skip`."""
+    return demanded(table, found) if mode == "skip" else [item[0] for item in found]
+
+
+def verdict_errors(table, found, mode, reviewed, place):
+    """The error of a plan whose real diff touched a boundary of `owed` without a security verdict of its plan review."""
+    names = owed(table, found, mode)
+    if not names or reviewed:
+        return []
+    start = "security: skip does not hold, the plan" if mode == "skip" else "no security review: the plan"
+    return [f"{start} touched {', '.join(names)}: start the plan review again with python -m tools.plan_close reviewed in {place}"]
 
 
 def changed_lines(diff, extensions):
@@ -135,14 +196,21 @@ def remaining(added, removed):
     return kept(added, moved.copy()) + kept(removed, moved.copy())
 
 
-def scope_text(table, files, lines):
+def scope_text(table, files, lines, skip=False):
+    """The scope text of a diff. With `skip`, the plan has `security: skip`: only a manifest or a critical boundary
+    gives a review, and the text names each other touched path for the milestone review."""
     found = touched(table, files, lines)
     if not found:
-        if not table.get("boundary") and not table.get("manifests"):
+        if not bound(table):
             return "security review: no, no boundaries or manifests configured"
         return f"security review: no, no match in {len(files)} changed paths and {len(lines)} source diffs"
+    forced = demanded(table, found)
+    if skip and not forced:
+        return "security review: no, the plan has security: skip. The plan merge records for the milestone review: " + " ".join(touched_paths(found))
     out = ["security review: yes"]
-    for name, instructions, reasons in found:
+    if skip:
+        out.append(f"security: skip does not hold, the plan touched {', '.join(forced)}")
+    for name, instructions, reasons, _ in found:
         out.append(f"boundary {name}: {'; '.join(reasons)}")
         out.append(f"  {instructions}")
     include = table.get("include", [])
@@ -250,20 +318,68 @@ def project_binding():
     return binding(project)
 
 
-def scope(commit):
+def extensions():
+    project = load_project() if PROJECT_FILE.exists() else {}
+    return [extension for entry in project.get("language", []) for extension in entry.get("extensions", [])]
+
+
+def scope(commit, skip=False):
     """The scope text of the commits of the plan itself since the commit: the touched trust boundaries, or that no
     security review runs."""
-    extensions = [extension for entry in load_project().get("language", []) for extension in entry.get("extensions", [])]
-    return plan_scope(project_binding(), extensions, commit)
+    return plan_scope(project_binding(), extensions(), commit, skip=skip)
 
 
-def plan_scope(table, extensions, commit, cwd=None):
+def plan_scope(table, extensions, commit, cwd=None, skip=False):
     """The scope text of the changes that `plan_diff` gives since the commit. A sync of the milestone branch adds none."""
     diff = plan_diff(commit, ["-U0", "--no-prefix", "--no-color", "--no-renames"], cwd)
     files = git_paths("ls-files", "-o", "--exclude-standard", "-z", cwd=cwd)
     for start, end, names in plan_ranges(commit, cwd):
         files.update(changed_paths(start, end, names, cwd))
-    return scope_text(table, sorted(files), changed_lines(diff, extensions))
+    return scope_text(table, sorted(files), changed_lines(diff, extensions), skip)
+
+
+def range_changes(extensions, start, end, cwd=None):
+    """The changed paths and the changed source lines between two commits."""
+    code, diff = shell(["git", "diff", "-U0", "--no-prefix", "--no-color", "--no-renames", start, end], cwd=cwd)
+    if code != 0:
+        fail(f"security: git diff {start} {end} failed:\n{diff.strip()}")
+    return sorted(changed_paths(start, end, cwd=cwd)), changed_lines(diff, extensions)
+
+
+def range_touched(table, extensions, start, end, cwd=None):
+    return touched(table, *range_changes(extensions, start, end, cwd))
+
+
+def skipped_ids(plan_id, found):
+    """The ids of the milestone record `security skipped`: the plan and each touched boundary path, quoted."""
+    return [plan_id, *(quote(name) for name in touched_paths(found))]
+
+
+def milestone_base(records, start, cwd=None):
+    """The start of the open security scope of a milestone, and its records: the last security pass, else `start`."""
+    for index in reversed(range(len(records))):
+        ids = records[index]["ids"]
+        if records[index]["type"] == REVIEWED and ids and shell(["git", "merge-base", "--is-ancestor", ids[0], "HEAD"], cwd=cwd)[0] == 0:
+            return ids[0], records[index + 1:]
+    return start, records
+
+
+def milestone_scope(table, extensions, records, start, cwd=None):
+    """The inputs of the security review of a milestone: the start commit, the recorded paths of each plan with
+    `security: skip` first, then the scope text of the boundary diff."""
+    base, later = milestone_base(records, start, cwd)
+    lines = [f"start commit: {base}"]
+    for record in later:
+        if record["type"] == SKIPPED:
+            lines.append(f"read first, plan {record['ids'][0]} had no security review: " + " ".join(unquote(name) for name in record["ids"][1:]))
+    return "\n".join([*lines, scope_text(table, *range_changes(extensions, base, "HEAD", cwd))])
+
+
+def milestone_errors(table, extensions, records, start, cwd=None):
+    """The error of a milestone whose boundary diff changed since its start or since its last security pass."""
+    if not bound(table) or not range_touched(table, extensions, milestone_base(records, start, cwd)[0], "HEAD", cwd):
+        return []
+    return ["the boundary diff of the milestone has no passed security review, run python -m tools.milestone_close security"]
 
 
 SAMPLE = {
@@ -323,6 +439,82 @@ def sync_scopes(expect):
         names = changed_paths("HEAD^", "HEAD", cwd=folder)
         expect("the plan audit sees both names of each rename", names == {"control socket.rs", "old.rs", "deps.lock", "old list.txt"})
     return synced, later, added, deleted
+
+
+def plan_checks(expect):
+    """The plan field, the scope of a plan with `security: skip` and the demand of the plan gate."""
+    critical = {**SAMPLE, "boundary": [SAMPLE["boundary"][0], {**SAMPLE["boundary"][1], "critical": True}]}
+    usual = scope_text(SAMPLE, ["src/control.rs"], {}, skip=True)
+    expect("a skipped plan gets no review and names its touched boundary path", usual.startswith("security review: no, the plan has security: skip") and usual.endswith(" src/control.rs"))
+    expect("a plan marked close gets the review", scope_text(SAMPLE, ["src/control.rs"], {}).startswith("security review: yes"))
+    for title, table, name in (("a manifest", SAMPLE, "deps.lock"), ("a critical boundary", critical, "src/control.rs")):
+        forced = scope_text(table, [name], {}, skip=True)
+        expect(f"a skipped plan with {title} gets the review after all", forced.startswith("security review: yes\nsecurity: skip does not hold"))
+        found = touched(table, [name], {})
+        expect(f"the plan gate asks a skipped plan with {title} for the review", "plan_close reviewed in tree" in " ".join(verdict_errors(table, found, "skip", False, "tree")))
+        expect(f"a security verdict settles a skipped plan with {title}", verdict_errors(table, found, "skip", True, "tree") == [])
+    control = touched(SAMPLE, ["src/control.rs"], {})
+    expect("the plan gate accepts a skipped plan with a usual boundary", verdict_errors(SAMPLE, control, "skip", False, "tree") == [])
+    for title, found in (("a usual boundary", control), ("a manifest alone", touched(SAMPLE, ["deps.lock"], {}))):
+        expect(f"the plan gate asks a plan marked close with {title} for the review", "no security review: the plan touched" in " ".join(verdict_errors(SAMPLE, found, "close", False, "tree")))
+        expect(f"a security verdict settles a plan marked close with {title}", verdict_errors(SAMPLE, found, "close", True, "tree") == [])
+    expect("a plan marked close without a touched boundary owes no review", verdict_errors(SAMPLE, touched(SAMPLE, ["docs/guide.md"], {}), "close", False, "tree") == [])
+    expect("critical must be a truth value", binding_errors({"security": {"boundary": [{**SAMPLE["boundary"][1], "critical": "yes"}]}}))
+    expect("the critical binding passes", binding_errors({"security": critical}) == [])
+    reason = "The plan changes shader files only."
+    for title, meta, running, table, wanted in (
+        ("a plan without the field in a project without boundaries", {}, False, {}, False),
+        ("a running plan without the field", {}, True, SAMPLE, False),
+        ("a draft without the field in a project with boundaries", {"security": "", "security_reason": ""}, False, SAMPLE, True),
+        ("skip with a reason", {"security": "skip", "security_reason": reason}, False, SAMPLE, False),
+        ("close without a reason", {"security": "close"}, False, SAMPLE, True),
+        ("an unknown value", {"security": "later", "security_reason": reason}, True, SAMPLE, True),
+        ("two sentences", {"security": "skip", "security_reason": "No boundary. No input."}, False, SAMPLE, True),
+        ("a reason that YAML reads as a table", {"security": "skip", "security_reason": "Reads: nothing"}, False, SAMPLE, True),
+    ):
+        expect(f"the plan check of {title}", bool(plan_errors(meta, "plan.md", table, running)) == wanted)
+    expect("a plan without the field takes close", plan_mode({"meta": {"security": ""}}) == plan_mode({"meta": {}}) == "close")
+
+
+def milestone_checks(expect):
+    """The security scope and the gate of a milestone: the recorded paths of a skipped plan, and a pass that holds
+    until a boundary changes again."""
+    with tempfile.TemporaryDirectory() as folder:
+
+        def run_git(*args):
+            code, output = shell(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=folder)
+            if code != 0:
+                fail(f"git {' '.join(args)} failed in the sample repository:\n{output}")
+            return output.strip()
+
+        def put(name, text):
+            path = Path(folder) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            run_git("add", "--", name)
+            run_git("commit", "-q", "-m", name)
+            return run_git("rev-parse", "--short=12", "HEAD")
+
+        run_git("init", "-q", "-b", "milestone")
+        start = put("readme.md", "start\n")
+        expect("a milestone without a boundary change needs no security review", milestone_errors(SAMPLE, [".rs"], [], start, folder) == [])
+        put("src/net/peer link.rs", "fn link() {}\n")
+        skipped = {"type": SKIPPED, "ids": skipped_ids("M001-P001", touched(SAMPLE, ["src/net/peer link.rs"], {}))}
+        expect("the milestone record of a skipped plan holds its touched boundary path", skipped["ids"] == ["M001-P001", "src/net/peer%20link.rs"])
+        expect("a project without boundaries sees no demand", milestone_errors({}, [".rs"], [], start, folder) == [])
+        expect("the milestone gate refuses a close without a passed security review", milestone_errors(SAMPLE, [".rs"], [skipped], start, folder))
+        text = milestone_scope(SAMPLE, [".rs"], [skipped], start, folder).splitlines()
+        expect("the milestone scope starts with the paths of the skipped plan",
+               text[:3] == [f"start commit: {start}", "read first, plan M001-P001 had no security review: src/net/peer link.rs", "security review: yes"])
+        passed = [skipped, {"type": REVIEWED, "ids": [run_git("rev-parse", "--short=12", "HEAD")]}]
+        expect("a security pass opens the milestone gate", milestone_errors(SAMPLE, [".rs"], passed, start, folder) == [])
+        put("notes.md", "notes\n")
+        expect("a later change outside the boundaries keeps the pass", milestone_errors(SAMPLE, [".rs"], passed, start, folder) == [])
+        put("src/control.rs", "fn bind() {}\n")
+        expect("a later boundary change needs a new pass", milestone_errors(SAMPLE, [".rs"], passed, start, folder))
+        later = milestone_scope(SAMPLE, [".rs"], passed, start, folder)
+        expect("the next scope starts at the last pass", later.startswith(f"start commit: {passed[1]['ids'][0]}\nsecurity review: yes") and "peer link" not in later)
+        expect("a pass outside the history counts for nothing", milestone_base([{"type": REVIEWED, "ids": ["0" * 12]}], start, folder)[0] == start)
 
 
 def audit_checks(expect):
@@ -418,6 +610,8 @@ def selftest():
     expect("a boundary line that the plan moved and indented gives no scope", later.startswith("security review: no"))
     for text in (added, deleted):
         expect("a matching addition or removal names the file and pattern", r"path and pattern \bFromPeer\b in peer input.rs" in text)
+    plan_checks(expect)
+    milestone_checks(expect)
     audit_checks(expect)
     if failures:
         fail("security selftest failed:\n" + "\n".join(failures))
@@ -428,7 +622,8 @@ def run(args):
     if args == ["selftest"]:
         return selftest()
     if len(args) == 2 and args[0] == "scope":
-        print(scope(args[1]))
+        plan = active_plan()
+        print(scope(args[1], bool(plan) and plan_mode(plan) == "skip"))
     elif args == ["audit-status"]:
         state, detail = audit_status(project_binding())
         print(f"dependency audit: {state}, {detail}")

@@ -11,7 +11,7 @@ The frame of a research file is in `docs/rulesets/RESEARCH_RULES.md`, section Re
 2. List the files of `docs/research/`. Split them into batches of max 15 files.
 3. Start one `reviewer` agent per batch on the tier `standard`, with the scope document review. It judges each file against the section Reasons and writes no file.
 4. The agent reports one line per file: keep or remove, the reason and its proof.
-5. Search each file to remove for a reference to its id. Search `docs/design/`, `docs/wiki/`, the open milestone, each draft and each active plan. A file with a reference stays.
+5. Search each file to remove for a reference to its id. Search `docs/design/`, the open milestone, each draft and each active plan. A file with a reference stays.
 6. List each kept research file that cites a file to remove.
 7. Show the user the files to remove, each with its path, its reason, its proof and its citations of step 6. Ask for the approval of the list.
 8. Remove the approved files with `git rm`. Mark each citation of step 6 in its kept file as removed, with a note that the git history holds the file.

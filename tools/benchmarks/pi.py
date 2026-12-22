@@ -92,20 +92,20 @@ def _response(output):
             raise Fail("Pi CLI returned invalid JSON") from None
         if not isinstance(event, dict) or event.get("error"):
             fail("Pi CLI returned an error or invalid event")
-        kind = event.get("type")
-        if kind == "message_end" and isinstance(event.get("message"), dict):
+        event_type = event.get("type")
+        if event_type == "message_end" and isinstance(event.get("message"), dict):
             completed = event["message"]
             if completed.get("role") == "user" and message is None:
                 continue
             if completed.get("role") != "assistant" or message is not None:
                 fail("Expected one Pi answer without tool results")
             message = completed
-        elif kind == "message_update":
+        elif event_type == "message_update":
             delta = event.get("assistantMessageEvent")
             if (not isinstance(delta, dict) or delta.get("type") not in
                     ("text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end")):
                 fail("Pi CLI returned an unexpected message update")
-        elif (kind not in ("session", "agent_start", "turn_start", "message_start", "turn_end", "agent_end", "agent_settled")
+        elif (event_type not in ("session", "agent_start", "turn_start", "message_start", "turn_end", "agent_end", "agent_settled")
               or event.get("toolResults") or event.get("willRetry") or event.get("aborted")):
             fail("Pi CLI returned a tool request, retry or unexpected event")
     if (message is None or message.get("provider") != PI_PROVIDER or message.get("model") != PI_MODEL

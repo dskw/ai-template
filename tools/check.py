@@ -4,7 +4,7 @@ import shlex
 import shutil
 import subprocess
 
-from tools import approve, architecture, build_wiki_bundle, check_encoding, docs_lint, experiment, memory_lint, migrate, progress, provider, rule_ids
+from tools import approve, architecture, build_wiki_bundle, check_encoding, check_names, docs_lint, experiment, memory_lint, migrate, progress, provider, rule_ids, wiki_write
 from tools._lib import (
     DRAFT_ONLY,
     PROJECT_FILE,
@@ -355,6 +355,7 @@ def run(args):
     if checked:
         print(f"skip lint and format: the full check passed on the staged tree {stored[:12]}")
     checks.append(("encoding", lambda: (check_encoding.errors(files, history), [])))
+    checks.append(("names", lambda: check_names.check(files, history)))
     checks.append(("docs lint", lambda: docs_lint.lint(documents or None, history) if documents or not staged else ([], [])))
     if touches(files, rule_ids.RULE_FILES):
         checks.append(("rule ids", lambda: (rule_ids.check_errors(template_checkout()), [])))
@@ -377,6 +378,9 @@ def run(args):
     if staged:
         checks.append(("tool files", lambda: (owner_errors(), [])))
         checks.append(("setup paths", lambda: (setup_path_errors(), [])))
+        checks.append(("wiki window", lambda: (wiki_write.commit_errors(), [])))
+    if full:
+        checks.append(("wiki search", lambda: (wiki_write.ignore_errors(), [])))
     failed = False
     for name, function in checks:
         try:

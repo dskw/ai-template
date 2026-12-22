@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import sys
 import tempfile
 from functools import cache
 from pathlib import Path
@@ -23,6 +24,7 @@ from tools._lib import (
     text_errors,
     tree_files,
     wiki_off,
+    wiki_reference_errors,
     write,
 )
 
@@ -38,6 +40,10 @@ CONTENT = [
 STATE_PATH = re.compile(r"docs/(?:milestones|plans|design)/([^\s`'\")/]+)")
 FIXED_NAMES = ("archive", "PROGRESS.md", "PROJECT.md")
 WIKI_PAGES = ["docs/wiki/**/*.md"]
+WIKI_FREE = ["docs/plans/*/plan.md", "docs/plans/*/implementation.md", "docs/plans/*/extensions.md", "docs/research/*.md", "docs/memories/**/*.md", "docs/design/**/*.md"]
+WIKI_LOCATION = ["docs/rulesets/*.md"]
+COMMENT_START = re.compile(r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|#|//|/\*|<!--|--|^\s*\*""")
+WIKI_NAME = re.compile(r"docs/wiki(?![\w-])")
 FENCE = re.compile(r"^\s*```")
 CODE_SPAN = re.compile(r"`[^`]*`")
 
@@ -134,6 +140,35 @@ def content_errors(name, text=None):
     return errors
 
 
+def source_files(names):
+    if not PROJECT_FILE.exists():
+        return []
+    found = set()
+    for entry in load_project().get("language", []):
+        roots = tuple(root.rstrip("/") + "/" for root in entry["source"] + entry["tests"])
+        found.update(name for name in names if name.startswith(roots) and name.endswith(tuple(entry["extensions"])))
+    return sorted(found)
+
+
+def wiki_errors(name, text=None, source=False):
+    pages_only = any_match(name, WIKI_LOCATION)
+    if not source and not pages_only and not any_match(name, WIKI_FREE):
+        return []
+    try:
+        text = read(ROOT / name) if text is None else text
+    except UnicodeDecodeError:
+        return []
+    if not source:
+        return wiki_reference_errors(name, text, pages_only)
+    return [f"{name}:{number}: a comment names docs/wiki. The wiki is output only: name the code, the design or a rule (D2450)"
+            for number, line in enumerate(text.split("\n"), 1) if WIKI_NAME.search(comment(line))]
+
+
+def comment(line):
+    """The comment of a source line: the text from the first comment marker that stands outside a code string."""
+    return next((line[match.start():] for match in COMMENT_START.finditer(line) if not match[1]), "")
+
+
 def lint(files=None, history=None):
     excluded = exclusions()
     names = [name for name in (files if files is not None else tree_files()) if (ROOT / name).is_file()]
@@ -143,9 +178,11 @@ def lint(files=None, history=None):
     errors, warnings = vale(prose, excluded, history) if prose else ([], [])
     diagrams = {name: read(ROOT / name) for name in prose if not name.startswith("docs/wiki/")}
     errors += build_wiki_bundle.mermaid_errors(diagrams)
+    sources = source_files(names)
     for name in names:
         if any_match(name, AGNOSTIC):
             errors += content_errors(name)
+        errors += wiki_errors(name, source=name in sources)
     return errors, warnings
 
 
@@ -155,10 +192,32 @@ RECORD_CASES = [
     ("a text change of a step", f"- text changed S03 old: {TWENTY} new: {TWENTY} 2026-12-01", 0),
     ("a feature change", f"- feature changed F04 old: {TWENTY} new: {TWENTY} 2026-12-01", 0),
     ("an unblock record", f"- step unblocked S02 old: N01=open N02=open new: user {TWENTY} 2026-12-01", 0),
+    ("a security record with many paths", "- security skipped M001-P002 " + " ".join(f"src/net/peer%20link{number}.rs" for number in range(30)) + " 2026-12-01", 0),
     ("a long sentence", f"The tool writes {TWENTY} and then {TWENTY}.", 1),
 ]
 # a records file takes no limit per sentence, so its long sentence passes
 RECORDS_FILES = ["problems.md", "extensions.md"]
+WIKI_CASES = [
+    ("a research file that links to a wiki page", "docs/research/R001-routes.md", "See [the store](../wiki/systems/store.md).", False, 1),
+    ("a plan row that links to a wiki page", "docs/plans/M001-P001-routes/plan.md", "| S01 | F01 | Update [the page](../../wiki/README.md) in `docs/wiki/` | TEST a passes | none | deep | I01 |", False, 1),
+    ("an implementation row with a wiki path", "docs/plans/M001-P001-routes/implementation.md", "| I01 | docs/wiki/systems/store.md | Describe the store |", False, 1),
+    ("a memory that names the wiki", "docs/memories/MEM-store.md", "The page docs/wiki/systems/store.md holds the format.", False, 1),
+    ("a design file that names the wiki", "docs/design/STORE.md", "See `docs/wiki/`.", False, 1),
+    ("an archived plan", "docs/plans/archive/M001-P001-routes/plan.md", "Update docs/wiki/README.md.", False, 0),
+    ("a problems file with a wiki location", "docs/plans/M001-P001-routes/problems.md", "| N01 | plan | 1 | Nit | D2428 | page | docs/wiki/systems/store.md:12 |", False, 0),
+    ("a ruleset that names the folder as a location", "docs/rulesets/WIKI_RULES.md", "The optional `docs/wiki/figures.json` declares captures. Serve `docs/wiki`.", False, 0),
+    ("a ruleset that names a page in a code block", "docs/rulesets/WRITING_RULES.md", "```\n/docs/wiki/README.md\n```", False, 0),
+    ("a ruleset that names a page as a source", "docs/rulesets/PROJECT_RULES.md", "The format is in `docs/wiki/systems/store.md`.", False, 1),
+    ("a ruleset that links to a page", "docs/rulesets/PROJECT_RULES.md", "See [the store](../wiki/README.md), in docs/wiki.", False, 1),
+    ("a ruleset that links into the wiki folder", "docs/rulesets/PROJECT_RULES.md", "See [the store](../../docs/wiki/systems/).", False, 1),
+    ("a code comment that names the wiki", "src/store.py", "x = 1  # see docs/wiki/systems/store.md", True, 1),
+    ("a code string that names the capture folder", "src/capture.py", 'TARGET = "docs/wiki/assets/shots"', True, 0),
+    ("a code string after an option marker", "src/capture.py", 'parser.add_argument("--out", default="docs/wiki/assets/shots")', True, 0),
+    ("a code string with a URL", "src/capture.js", "const page = 'https://example.org/docs/wiki/start';", True, 0),
+    ("a comment after a code string", "src/capture.js", 'const page = "https://example.org";  // don\'t copy docs/wiki', True, 1),
+    ("a comment line of a block", "src/capture.js", " * The pages of docs/wiki hold the format.", True, 1),
+    ("a document outside the named groups", "README.md", "The [developer wiki](docs/wiki/README.md) covers setup.", False, 0),
+]
 CONTENT_CASES = [
     ("the milestone temporary folder", "Use `docs/milestones/tmp/`.", 0),
     ("a custom milestone folder", "Use `docs/milestones/custom-tmp/`.", 1),
@@ -169,7 +228,9 @@ CONTENT_CASES = [
 ]
 
 
-TEXT_USAGE = f'usage: python -m tools.docs_lint text "<text>" --kind <{"|".join(TEXT_LIMITS)}>'
+# the name of --type before the rename under C010
+DEPRECATED_TYPE = "--kind"
+TEXT_USAGE = f'usage: python -m tools.docs_lint text "<text>" --type <{"|".join(TEXT_LIMITS)}>'
 
 
 def sample_text(count):
@@ -177,14 +238,14 @@ def sample_text(count):
 
 
 def text_cases():
-    """Per kind a text at its upper limit, which passes, and one with one word more, which fails. A text of several
+    """Per type a text at its upper limit, which passes, and one with one word more, which fails. A text of several
     sentences passes as a sentence when each sentence keeps the limit."""
     cases = []
-    for kind, (_, high) in TEXT_LIMITS.items():
-        if kind == "step":
+    for text_type, (_, high) in TEXT_LIMITS.items():
+        if text_type == "step":
             continue
-        cases.append((f"{kind} at the limit", kind, sample_text(high), 0))
-        cases.append((f"{kind} over the limit", kind, sample_text(high + 1), 1))
+        cases.append((f"{text_type} at the limit", text_type, sample_text(high), 0))
+        cases.append((f"{text_type} over the limit", text_type, sample_text(high + 1), 1))
     high = TEXT_LIMITS["sentence"][1]
     cases.append(("two sentences at the limit", "sentence", f"{sample_text(high)}. {sample_text(high)}.", 0))
     cases.append(("a step at both limits", "step", f"{sample_text(25)}. {sample_text(15)}.", 0))
@@ -199,11 +260,19 @@ def text_cases():
     return cases
 
 
+def text_option(args):
+    """The text type of the arguments and whether the deprecated option names it."""
+    old = take_option(args, DEPRECATED_TYPE)
+    return take_option(args, "--type") or old, old is not None
+
+
 def check_text(args):
-    kind = take_option(args, "--kind")
-    if kind not in TEXT_LIMITS or len(args) != 1:
+    text_type, deprecated = text_option(args)
+    if deprecated:
+        print(f"warning: {DEPRECATED_TYPE} is deprecated and leaves with the next version, use --type", file=sys.stderr)
+    if text_type not in TEXT_LIMITS or len(args) != 1:
         fail(TEXT_USAGE)
-    found = text_errors(args[0], kind)
+    found = text_errors(args[0], text_type)
     if found:
         fail("\n".join(found))
     print("ok")
@@ -212,10 +281,13 @@ def check_text(args):
 def selftest():
     errors = []
     cases = text_cases()
-    for title, kind, text, wanted in cases:
-        found = text_errors(text, kind)
+    for title, text_type, text, wanted in cases:
+        found = text_errors(text, text_type)
         if len(found) != wanted:
             errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
+    for title, args, wanted in (("the type option", ["a", "--type", "topic"], ("topic", False)), ("the deprecated option", ["a", DEPRECATED_TYPE, "topic"], ("topic", True))):
+        if text_option(args) != wanted or args != ["a"]:
+            errors.append(f"{title}: {args}")
     with tempfile.TemporaryDirectory() as folder:
         for index, (title, line, wanted) in enumerate(RECORD_CASES):
             path = Path(folder) / f"case{index}.md"
@@ -240,9 +312,16 @@ def selftest():
         found = content_errors(".agents/skills/case/SKILL.md", f"# Case\n\n{text}\n")
         if len(found) != wanted:
             errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
+    for title, name, text, source, wanted in WIKI_CASES:
+        found = wiki_errors(name, f"# Case\n\n{text}\n", source)
+        if len(found) != wanted:
+            errors.append(f"{title}: {len(found)} errors, expected {wanted}: {found}")
+    rule = next((line for line in read(DOCS / "rulesets" / "ARCHITECTURE_RULES.md").split("\n") if line.startswith("| AR001 |")), "")
+    if "`docs/ARCHITECTURE.md`" not in rule or 'wiki = "off"' in rule or wiki_errors("docs/rulesets/ARCHITECTURE_RULES.md", rule):
+        errors.append(f"AR001 keeps the decision sentence in docs/ARCHITECTURE.md alone: {rule}")
     if errors:
         fail("docs_lint selftest failed:\n" + "\n".join(errors))
-    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES) + len(RECORDS_FILES)} record checks, {len(CONTENT_CASES)} content checks")
+    print(f"docs_lint selftest passed: {len(cases)} text checks, {len(RECORD_CASES) + len(RECORDS_FILES)} record checks, {len(CONTENT_CASES)} content checks, {len(WIKI_CASES) + 1} wiki reference checks")
 
 
 def run(args):

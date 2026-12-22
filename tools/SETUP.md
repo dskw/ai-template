@@ -24,8 +24,9 @@ Use a trusted PATH. Set `SETUP_TOOL_NAME` (NAME in upper case) to an absolute ex
 
 | Binding | Contract |
 |---|---|
+| `version` | Optional. Restore refuses each other probed version. Without it, restore accepts each probed version that passes `verify`, and no command uses `{version}`. |
 | `probe` | Print only the installed version and exit zero. Exit 3 only for a missing component. A missing program on PATH also counts as missing. Use an adapter for other formats. |
-| `install` | Use `{version}` for the exact release. Make partial installs safe to resume. Omit for manual setup. Only missing requirements trigger this command. |
+| `install` | With a bound `version`, use `{version}` for the exact release. Make partial installs safe to resume. Omit for manual setup. Only missing requirements trigger this command. |
 | `verify` | Check a small functional fixture in the temporary working directory. Return zero only for the expected result. Use `{tool}` for the probe program. |
 | All commands | Start with a program name. Pass each checkout input as `{root}/relative/file`. Use separate arguments for placeholders. Keep credentials in the environment. |
 

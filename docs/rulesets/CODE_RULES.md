@@ -12,12 +12,12 @@
 | C007 | No fallback, legacy path or migration without an entry in `DEPLOYMENT.md`. A default value for a missing field of a config or settings file is no fallback. |
 | C008 | No narrative comments. Tool-directed annotations only. |
 | C009 | UI text follows `docs/design/`. A label is max 3 words. A tooltip is max 12 words. |
-| C010 | Prefer the word type for a category in names, comments and rule texts. Use the word kind only when type already has a meaning in the same context. |
+| C010 | Name a category with the word type, never with the word kind, in names, comments and rule texts. Where the language reserves the bare word or the word hides a built-in, qualify it by what it categorizes, for example `check_type` or `resourceType`. A second category in the same place gets a qualified or a more specific name too. A name that the project does not own stays, such as a type of a library or a fixed field of a file format. A foreign name of the setup has a row in the table Foreign names. A foreign name of the project has its row in the table Foreign names of `docs/rulesets/PROJECT_RULES.md`. The name `*` covers each name of the path. `python -m tools.check_names` fails on each other hit and proposes a name. A hit of `docs/RENAMES.md` is a warning until its rename, and `python -m tools.check_names prune` drops the finished rows. |
 | C013 | A fix removes the cause of a defect. A longer limit, a retry, a tolerance or a delay is not a fix. A changed budget, warmup, sample, tolerance or expected value of a check is not a fix either. Such a change needs a decision of the user, and the report of the agent asks for it as an open question. |
 | C014 | A step that adds an outside library, asset or code pattern checks its license against the free list of `tools/project.toml`. A license outside the list adds a row to `docs/LICENSES.md` in the same step. A license that the license answers of the bindings forbid blocks the step. |
 | C016 | When an external program resolves a path against the wrong folder, each call of it goes through a wrapper tool. The wrapper turns each path argument into an absolute path in the worktree of the caller. It refuses a path outside that worktree. The agent guard refuses a direct call of the program. |
 | C017 | The tag `template-takeover` marks the last commit before conversion. Only unchanged project lines can keep a style violation from that commit. Git blame follows file renames and first parents. A change to the line ends the exception, even after a revert. Without the tag, its history or a clear match, apply every rule. Keep setup, security and correctness checks in force. |
-| C018 | C017 covers C102, Vale blocklist matches, long sentences in unchanged paragraphs and explicit style diagnostics. A language command can report a rule that depends only on one line as `style: src/file.py:12: message` with exit code 1. Use the repository path and line number. Keep other diagnostics separate. Other failures block the check. The commit hook needs the staged and working copies of each staged file to agree when C017 applies. |
+| C018 | C017 covers C102, the word of C010, Vale blocklist matches, long sentences in unchanged paragraphs and explicit style diagnostics. A language command can report a rule that depends only on one line as `style: src/file.py:12: message` with exit code 1. Use the repository path and line number. Keep other diagnostics separate. Other failures block the check. The commit hook needs the staged and working copies of each staged file to agree when C017 applies. |
 
 ## Security rules
 | ID | Rule |
@@ -77,6 +77,19 @@ flowchart TD
 | docs/wiki/assets/** |
 | vendor/mermaid.min.js |
 | DEPLOYMENT.md |
+
+## Foreign names
+| Path | Name | Owner |
+|---|---|---|
+| docs/rulesets/CODE_RULES.md | `kind` | The rule C010 and this table |
+| tools/check_names.py | * | The name check |
+| tools/check_names_test.py | * | The name check |
+| tools/migrations/** | * | The released migrations |
+| tools/docs_lint.py | `kind` | The deprecated option of the text check |
+| tools/measurements.py | `kind` | The measurement logs of an earlier setup |
+| tools/local_status.py | `kind` | The status format of the model broker |
+| vendor/** | * | Vendored code |
+| docs/wiki/assets/** | * | Vendored viewer code |
 
 ## Languages
 | Language | Formatter | Linter | Naming | Source | Tests |

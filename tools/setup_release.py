@@ -13,6 +13,7 @@ from pathlib import Path
 from tools import migrate
 from tools._lib import ROOT, Fail, branch, dirty_files, fail, head, main, write, write_bytes
 from tools.build_wiki_bundle import LIBRARIES
+from tools.wiki_write import STARTER, starter_name
 from tools.setup_finding import issue_reporter
 from tools.setup_growth import APPLIED, REVIEWED
 from tools.setup_archive import LOCK, LOCK_SCHEMA, MANIFEST, REPOSITORY, load_zip, lock, manifest, owner, validate_path, version
@@ -90,6 +91,7 @@ def project_files(revision, number, schema=LOCK_SCHEMA):
         if not legacy:
             files[UPDATE] = archive.read("tools/distribution/setup-update/SKILL.md")
             files["AGENTS.md"] = project_agents(files["AGENTS.md"])
+            files.update({target: data for name, data in list(files.items()) if (target := starter_name(name))})
     files[LOCK] = f'schema = {1 if legacy else schema}\nrepository = "{REPOSITORY}"\nversion = "{number}"\nrevision = "{revision}"\n'.encode()
     if not legacy:
         digest = hashlib.sha256(files["README.md"]).hexdigest()
@@ -284,7 +286,7 @@ def install(files, path, previous):
         if previous:
             for name, data in (
                 ("docs/milestones/tmp/logs/agent-runs.jsonl", b'{"agent":"reviewer","tokens":7}\n'),
-                ("docs/milestones/tmp/logs/measurements/start.json", b'{"kind":"start","plan":"M001-P001","step":"S01","at":1}\n'),
+                ("docs/milestones/tmp/logs/measurements/start.json", b'{"type":"start","plan":"M001-P001","step":"S01","at":1}\n'),
                 ("docs/research/tmp/models/raw.jsonl", b'{"task":"local"}\n'),
                 ("docs/reviews/20260101-1200-Workflow-Tuning.html", b"Prior report\n"),
                 ("tools/benchmark_local.py", b"LOCAL = True\n"),
@@ -349,6 +351,8 @@ def install(files, path, previous):
         tool(root, "experiment", "check")
         if not all((root / "docs/wiki/assets" / name).is_file() for name in LIBRARIES):
             fail("the project needs the offline wiki assets")
+        if any(not (root / STARTER / name).is_file() for name in ("WIKI_PLAN.md", "wiki/README.md", "wiki/_sidebar.md", "wiki/start/glossary.md")):
+            fail("the project needs the starter wiki of the switch to off")
         tool(root, "build_wiki_bundle", "check")
         tool(root, "check")
         tool(root, "benchmark", "report")
@@ -438,6 +442,8 @@ def selftest():
                 and all(owner(rules, name) == "setup" for name in (*RETIRED_BENCHMARKS, "tools/benchmark.py")),
                 "wiki ownership": owner(rules, "vendor/mermaid.min.js") == "setup" and all(
                     owner(rules, "docs/wiki/" + name) == "project" for name in ("README.md", "index.html", "assets/theme.css", "assets/offline.js")
+                ) and owner(rules, STARTER + "wiki/README.md") == "setup" and (starter_name("docs/wiki/README.md"), starter_name("docs/wiki/index.html"), starter_name("docs/WIKI_PLAN.md")) == (
+                    STARTER + "wiki/README.md", None, STARTER + "WIKI_PLAN.md"
                 ),
                 "reproducible archive": digest == again and archive.namelist() == ["a", "b"] and archive.read("a") == b"first",
                 "approval covers issues": preview("v1.0.1", "abc", digest, notes("v1.0.1", "", []))[1]

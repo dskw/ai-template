@@ -5,7 +5,7 @@
 |---|---|
 | RV001 | Step review: read the diff of the step and of the plan since the `Plan created:` commit. Check it against the step text and its dependencies. |
 | RV002 | Plan review: read the diff of the plan. Check it against `plan.md`, `implementation.md` (each change where it says, each boundary kept), `extensions.md` and the wiki pages that the plan touches. |
-| RV003 | Security review: read the diff of a step or plan that touches a trust boundary, as `python -m tools.security scope <commit>` prints it. Check it against the security rules of `docs/rulesets/CODE_RULES.md` and `[security]` in `tools/project.toml`. |
+| RV003 | Security review: read the diff of a plan or a milestone that touches a trust boundary, as `python -m tools.security scope <commit>` or `python -m tools.milestone_close security` prints it. Check it against the security rules of `docs/rulesets/CODE_RULES.md` and `[security]` in `tools/project.toml`. A step gets none. |
 | RV004 | Document review: read a new or changed milestone, plan, implementation or extensions file. Check it against `docs/rulesets/PLAN_RULES.md`, `docs/rulesets/MILESTONE_RULES.md` and the milestone. |
 | RV005 | Milestone review: read the design, research and problems files and the list of changed files. Check them against the design and the rules. |
 | RV006 | Audit review: read each file of one batch of `python -m tools.audit next` whole. Check it against the failure, project and audit patterns and the dependency rows. |
@@ -26,7 +26,7 @@
 | RV104 | Never list a file that controls behavior through text. |
 | RV105 | The plan reviewer checks the whole plan and each `review deferred` entry in `problems.md` against its step, dependencies and evidence. |
 | RV106 | Read the original change of a deferred step with `git diff <revision>^ <revision>` and check the final result too. |
-| RV107 | Report problems against the plan. The separate security review still covers the full plan scope. |
+| RV107 | Report problems against the plan. The separate security review of a plan with `security: close` still covers the full plan scope. |
 
 ## Procedure
 | ID | Rule |
@@ -53,7 +53,7 @@
 9. Post the problems that remain. Start the summary with the count. `0 problems` is valid.
 
 ## Security review
-1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that `python -m tools.security scope <commit>` prints. The trigger rules are D2931, D2960 and D2961 in `.agents/skills/project-init/BINDINGS.md`.
+1. Read only the diff of the scope and the code that a changed line calls. Follow the instructions of each boundary that the scope output prints. In a milestone review, read the recorded paths of the skipped plans first. The trigger rules are D627, D1113 and D1311, and D2931, D2960 and D2961 in `.agents/skills/project-init/BINDINGS.md`.
 2. First pass: collect candidates in these categories: injection, authentication and authorization, data exposure, cryptography, and the validation of untrusted input. Collect logic races, insecure configuration, the supply chain and code execution through deserialization too.
 3. Second pass: try to prove each candidate false. Keep a candidate only when a concrete exploit path exists: the untrusted input, the code path and the effect.
 4. Drop denial of service, rate limits and resource exhaustion, unless `include` of `[security]` names the category. For each included category, check the limits on work, memory and requests per client and across clients. Check them before allocation, decompression or queue insertion. Drop a candidate that needs an attacker who already controls the machine of the player or the repository.
@@ -72,7 +72,7 @@
 2. Which problems came back over the plans?
 3. Which fix hides an effect, under the candidate of C013 and T205?
 4. Which rule of a ruleset file is missing?
-5. Does the page plan cover delivered behavior? Follow one task across pages with the reader check of RV011. With `wiki = "off"`, skip this question.
+5. Does the page plan cover delivered behavior? Follow one task across pages with the reader check of RV011, inside the read window of D2452. With `wiki = "off"` or an active plan, skip this question.
 6. Read the diff of a file only where a question needs it.
 
 ## Candidates
@@ -87,7 +87,6 @@
 | Does the change write code where no code, reuse of the code base, the standard library or an installed dependency would serve? The first solution in that order wins. | C003, C005 |
 | Do the tests of the step follow the test rules? | T rules |
 | Does a changed skill, agent definition or `AGENTS.md` add text where an adjustment gives the same result? | D rules |
-| Does a name, a comment or a rule text use the word kind where the word type has no other meaning? | C010 |
 | Does a refactor step change behavior, or apply a different change at one of its places? | D602 |
 | In a plan document: do the steps of one feature share one test, also a step that names a dependency row? | T001, D606 |
 | In a plan document of a tool with several outputs: does the first step define their data model in the project bindings? Does it name the tool that they extend? Does a later step add a special case per output, or a project fact as a constant of a setup tool? | D625, D626 |
@@ -130,7 +129,7 @@ Fix: return before the division when points is empty
 |---|---|
 | RV601 | Style, formatting and logging are out of scope. The lint owns them. |
 | RV602 | Comments are out of scope when each language of `tools/project.toml` binds a `comments` check. Otherwise check the comment rule of `docs/rulesets/CODE_RULES.md`. |
-| RV603 | Of the naming, only the word choice of C010 is in scope. |
+| RV603 | Naming is out of scope. The name check owns the word choice of C010. |
 | RV604 | For C017, drop only an unchanged convention violation. Check the affected lines with `git blame --first-parent ^refs/tags/template-takeover -- PATH`. |
 | RV605 | Check each new, changed or restored line. Keep findings on behavior, callers, credentials, security and setup integrity in every review scope. |
 
@@ -162,6 +161,7 @@ Fix: return before the division when points is empty
 | .agents/** |
 | AGENTS.md |
 | docs/rulesets/*.md |
+| docs/.ignore |
 | .vale.ini |
 | .claude/** |
 | .codex/** |

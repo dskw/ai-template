@@ -120,7 +120,7 @@ def takeover(args):
         fail("unexpected file in the release")
     remove, overwrite = set(args.remove), set(args.replace)
     if any(name.startswith("docs/wiki/") for name in tracked):
-        print('keep existing docs/wiki/ and omit all wiki seeds. Bind wiki = "off" until the full rewrite (D2952)')
+        print('keep existing docs/wiki/ and omit all wiki seeds. Bind wiki = "off", then switch it off with python -m tools.wiki_write off after the initialization (D2453)')
         files = {name: data for name, data in files.items() if not name.startswith("docs/wiki/") and name != "docs/WIKI_PLAN.md"}
     custom = {name for name in tracked - files.keys() - remove if name.startswith(".agents/") and owner(rules, name) != "generated"}
     if custom and not blocked:

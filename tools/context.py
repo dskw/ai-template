@@ -9,7 +9,7 @@ from pathlib import Path
 from tools import architecture, measurements, memory_index, progress, rule_ids, step_close, test, workers
 from tools._lib import (
     PROJECT_FILE, ROOT, STEP_ID, any_match, approval_patterns, fail, find_step, git, head,
-    load_project, main, plan_ranges, read_meta, rel, setup_patterns, split_row, table_span,
+    load_project, main, plan_ranges, read_meta, rel, setup_patterns, split_row, table_span, wiki_path,
 )
 from tools.approve import step_base
 
@@ -255,10 +255,13 @@ def prepare(options):
     if not re.fullmatch(r"HEAD(?:~[0-9]{1,6})?|[0-9a-fA-F]{4,64}", base):
         fail("use HEAD, HEAD~N or a commit hash")
     base = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}")
+    wiki = "wiki" in options.trigger or (options.role == "reviewer" and options.plan)
+    if not wiki and any(wiki_path(spec.split(":")[0].replace("\\", "/")) for spec in options.evidence):
+        fail("only a wiki task reads docs/wiki: add --trigger wiki for the wiki writer or the wiki reviewer")
     ranges = evidence(options.evidence)
     focused = {spec.split(":")[0] for spec in ranges}
     scope = "step" if options.step else "plan" if options.plan else "standalone"
-    changed = sorted(changes(base, scope != "standalone"), key=lambda row: (row["path"] not in focused, "guard" not in row, row["path"]))
+    changed = sorted((row for row in changes(base, scope != "standalone") if wiki or not wiki_path(row["path"])), key=lambda row: (row["path"] not in focused, "guard" not in row, row["path"]))
     memory = list(memories(options.role))
     data = {
         "role": options.role, "scope": scope, "task": task, **contract(options.role),

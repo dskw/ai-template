@@ -55,7 +55,7 @@ sys.setprofile(profile)
             return output.strip()
 
         for pattern in ("tools/*.py", "tools/providers/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
-                        ".vale.ini", ".gitignore", ".gitattributes", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
+                        ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
                         ".agents/source/agents/*.md", "docs/rulesets/*.md",
                         "docs/ARCHITECTURE.md", "docs/LICENSES.md", "docs/wiki/assets/*", "docs/wiki/index.html", "vendor/mermaid.min.js"):
             for path in ROOT.glob(pattern):
@@ -68,7 +68,7 @@ sys.setprofile(profile)
         write(root / "docs/wiki/README.md", "# Hilltop Atlas\n\nSee the [glossary](start/glossary.md).\n")
         write(root / "docs/wiki/start/glossary.md", "# Glossary\n\n| Term | Meaning |\n|---|---|\n")
         write(root / "docs/wiki/_sidebar.md", "- [Overview](/README.md)\n- [Glossary](/start/glossary.md)\n")
-        write(root / "docs/WIKI_PLAN.md", "# Wiki page plan\n\n## Pages\n| Page | Kind | Questions |\n|---|---|---|\n| README.md | overview | |\n| start/glossary.md | glossary | |\n")
+        write(root / "docs/WIKI_PLAN.md", "# Wiki page plan\n\n## Pages\n| Page | Type | Questions |\n|---|---|---|\n| README.md | overview | |\n| start/glossary.md | glossary | |\n")
         viewer = root / "docs/wiki/index.html"
         custom = read(viewer) + "<!-- Project viewer -->\n"
         write(viewer, custom)
@@ -112,7 +112,7 @@ sys.setprofile(profile)
         command(*python, "tools.milestone_create", "open", "M001")
         command(*python, "tools.plan_create", "start", "feature", "route")
         path = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(path).replace("features: []", "features: [F01]").replace("\n\n## Fix", "\n| S01 | F01 | Draw route | TEST route passes | none | deep | I01 |\n\n## Fix")
+        text = read(path).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.").replace("\n\n## Fix", "\n| S01 | F01 | Draw route | TEST route passes | none | deep | I01 |\n\n## Fix")
         write(path, text + "- TEST route passes\n")
         write(path.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
         command(*python, "tools.plan_create", "commit")

@@ -3,7 +3,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from tools import check_package, docs_lint, progress
+from tools import check_package, docs_lint, progress, security, wiki_write
 from tools._lib import (
     BUG_ID,
     DOCS_CHECK,
@@ -38,6 +38,8 @@ from tools._lib import (
     save_plan,
     table_lines,
     text_errors,
+    WIKI_FOLDER,
+    WIKI_PLACE,
     words,
     write,
     write_table,
@@ -51,6 +53,8 @@ TEMPLATE = """---
 id: {id}
 milestone: {milestone}
 type: {type}
+security:
+security_reason:
 {field}: []
 done: []
 status: draft
@@ -133,6 +137,8 @@ def implementation_errors(plan, name, running):
             known.add(row["ID"])
             if not all(row.values()):
                 errors.append(f"{path}: the row {row['ID']} has an empty cell")
+            if any(WIKI_FOLDER in cell for cell in row.values()):
+                errors.append(f"{path}: the row {row['ID']} names {WIKI_FOLDER}: {WIKI_PLACE}")
     used = set()
     for step in plan["steps"]:
         named = step["Implements"].split()
@@ -177,11 +183,12 @@ def context():
         fail("no open milestone, run milestone-create")
     require_main()
     require_branch()
+    wiki_write.require_closed()
     return milestone
 
 
-def start(kind, name):
-    if kind not in PLAN_TYPES:
+def start(plan_type, name):
+    if plan_type not in PLAN_TYPES:
         fail("the type must be feature, fix or refactor")
     if not PLAN_DIR.match(f"M000-P000-{name}"):
         fail("the name must have lower case letters, digits and hyphens")
@@ -194,9 +201,9 @@ def start(kind, name):
     numbers = [int(plan["id"][6:]) for plan in plans() if plan["meta"]["milestone"] == milestone["id"]]
     plan_id = f"{milestone['id']}-P{max(numbers, default=0) + 1:03d}"
     folder = PLANS / f"{plan_id}-{name}"
-    field = "bugs" if kind == "fix" else "features"
+    field = "bugs" if plan_type == "fix" else "features"
     title = name.replace("-", " ").capitalize()
-    write(folder / "plan.md", TEMPLATE.format(id=plan_id, milestone=milestone["id"], type=kind, field=field, title=title))
+    write(folder / "plan.md", TEMPLATE.format(id=plan_id, milestone=milestone["id"], type=plan_type, field=field, title=title))
     skeleton(folder)
     print(f"draft: {rel(folder)}/plan.md")
 
@@ -235,6 +242,8 @@ def validate(plan, milestone, running=False):
         errors.append(f"{name}: the Fix steps table must be empty")
     for step in all_steps(plan):
         errors += [f"{name}: {step['Step']}: {error}" for error in text_errors(step["Text"], "step")]
+        if WIKI_FOLDER in step["Text"]:
+            errors.append(f"{name}: {step['Step']}: the step text names {WIKI_FOLDER}: {WIKI_PLACE}")
     acceptance = {row["ID"]: row["Acceptance"] for row in milestone["bugs"]}
     for number, step in enumerate(plan["steps"], 1):
         if step["Step"] != f"S{number:02d}":
@@ -249,6 +258,7 @@ def validate(plan, milestone, running=False):
         if step["Tier"] not in ("", *TIERS):
             errors.append(f"{name}: {step['Step']}: the tier must be empty or one of {', '.join(TIERS)}")
     errors += model_errors(plan, name)
+    errors += security.plan_errors(plan["meta"], name, security.project_binding(), running)
     errors += implementation_errors(plan, name, running)
     if plan["field"] == "features":
         refactors = {row["ID"] for row in milestone["features"] if row["Type"] == "refactor"}
@@ -387,14 +397,14 @@ def selftest():
         shutil.rmtree(SAMPLE, ignore_errors=True)
     if errors:
         fail("plan_create selftest failed:\n" + "\n".join(errors))
-    print("plan_create selftest passed: 23 checks")
+    print("plan_create selftest passed: 26 checks")
 
 
 def implementation_cases():
     errors = []
     text = lambda rows: implementation_text({**SAMPLE_ROWS, **rows})
     changes = SAMPLE_ROWS["Changes"] + [{"ID": "I02", "Module or file": "tools/more.py", "Change": "Add more"}]
-    for title, content, implements, running, kind, wanted in (
+    for title, content, implements, running, plan_type, wanted in (
         ("a valid file", None, "I01", False, "feature", None),
         ("an unknown id in a step", None, "I01 I09", False, "feature", "I09 is no id"),
         ("an id that no step names", text({"Changes": changes}), "I01", False, "feature", "I02 is named by no step"),
@@ -405,10 +415,12 @@ def implementation_cases():
         ("a feature plan with an empty Boundaries table", text({"Boundaries": []}), "I01", False, "feature", "'Boundaries' is empty"),
         ("a feature plan with an empty Messages table", text({"Messages": []}), "I01", False, "feature", None),
         ("a fix plan with an empty Later changes table", text({"Later changes": []}), "I01", False, "fix", None),
+        ("a wiki page in the Changes table", text({"Changes": [{"ID": "I01", "Module or file": "docs/wiki/systems/outputs.md", "Change": "Describe the outputs"}]}), "I01", False, "feature", "I01 names docs/wiki"),
+        ("a wiki page in the Later changes table", text({"Later changes": [{"ID": "L01", "A developer must be able to change": "the page", "Where": "docs/wiki/README.md"}]}), "I01", True, "feature", "L01 names docs/wiki"),
         ("a feature plan without the Boundaries table", "# Implementation\n\n## Changes\n" + "\n".join(table_lines(IMPLEMENTATION_TABLES[0][1], SAMPLE_ROWS["Changes"])) + "\n", "I01", False, "feature", "'Boundaries' is missing"),
     ):
         plan, _ = sample(("Add the first output",), [])
-        plan["meta"]["type"] = kind
+        plan["meta"]["type"] = plan_type
         plan["steps"][0]["Implements"] = implements
         target = SAMPLE / IMPLEMENTATION
         if content is False:
@@ -434,6 +446,7 @@ def base_cases():
         ("a long step sentence", (docs_lint.sample_text(26),), [], "sentence"),
         ("no outputs field", ("Add the first output",), [], None),
         ("an output of two words", (model,), ["alpha beta", "gamma"], "one word"),
+        ("a step text that names a wiki page", ("Describe the outputs in docs/wiki/systems/outputs.md",), [], "step text names docs/wiki"),
     ):
         try:
             found = validate(*sample(texts, outputs))

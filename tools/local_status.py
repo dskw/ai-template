@@ -103,7 +103,7 @@ def selftest():
         "broker": ready("broker", free) and not ready("broker", {}),
         "queue": ready("broker", {**free, "owner": {"kind": "queue"}}),
         "paused": not ready("broker", {**free, "paused": True}),
-        "blocked owner": all(not ready("broker", {**free, "owner": {"kind": kind}}) for kind in ("machine", "external", "paused", "unknown")),
+        "blocked owner": all(not ready("broker", {**free, "owner": {"kind": owner}}) for owner in ("machine", "external", "paused", "unknown")),
         "running": not ready("broker", {**free, "services": {"strata": {"status": "running"}}}),
     }
     temp = ROOT / "docs/milestones/tmp"

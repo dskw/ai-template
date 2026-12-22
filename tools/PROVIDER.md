@@ -72,6 +72,9 @@ Codex checks the transcript of the stopping agent for build calls and waits.
 This requires recorded calls, session ids and terminal results. Keep waiting until the tool returns a result.
 Claude checks explicit background requests. Both providers also check active runs.
 
+The read hook of `wiki_write` refuses a read of `docs/wiki` outside a wiki window in Claude, Pi and Antigravity. The ignore file `docs/.ignore` keeps the folder out of each search above it, for each search tool that reads ignore files.
+Codex reads through the shell, so no hook refuses that read. The write hook, the commit check and the step gate hold for each provider.
+
 Claude records Read ranges. In Codex use `python -m tools.audit read <file>`.
 Only a successful response with the entire framed file in the hook output earns an automatic record.
 If the client omits the output or limits delivery, read every remaining line first.

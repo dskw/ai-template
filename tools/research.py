@@ -24,6 +24,7 @@ from tools._lib import (
     require_plan,
     run as shell,
     today,
+    wiki_reference_errors,
     write,
 )
 
@@ -102,7 +103,7 @@ def frame_errors(path):
         end = next((index for index, line in enumerate(body) if line.startswith("## ")), len(body))
         if not any(body[:end]):
             errors.append(f"{name}: the section {SOURCES} is empty")
-    return errors
+    return errors + wiki_reference_errors(name, "\n".join(lines))
 
 
 def find(item):

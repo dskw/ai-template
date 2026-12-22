@@ -88,30 +88,30 @@ def snapshot(groups):
     return revision, scopes
 
 
-def prepare(provider, profile, kind=None, task=None, groups=None, logs=None, *, project=None, jobs=None, slots=None, no_native=False):
-    shared = (kind, task, groups)
+def prepare(provider, profile, job_type=None, task=None, groups=None, logs=None, *, project=None, jobs=None, slots=None, no_native=False):
+    shared = (job_type, task, groups)
     if (jobs is not None and any(value is not None for value in shared)) or (jobs is None and not all(shared)):
-        fail("use repeated --job or supply --kind, --task and --path")
+        fail("use repeated --job or supply --type, --task and --path")
     if jobs is None:
-        jobs = [(kind, task, *group) for group in sorted(groups)]
+        jobs = [(job_type, task, *group) for group in sorted(groups)]
     if not jobs or (slots is not None and slots < (0 if no_native else 1)):
         fail("choose at least one job and a positive slot limit")
     specs = {}
     for spec in jobs:
         if not 3 <= len(spec) <= 6 or spec[0] not in ROLES:
-            fail(f"use --job KIND GOAL FILE [FILE ...] with one to four files and a kind from {', '.join(ROLES)}")
-        kind, task, *paths = spec
+            fail(f"use --job TYPE GOAL FILE [FILE ...] with one to four files and a type from {', '.join(ROLES)}")
+        job_type, task, *paths = spec
         group = tuple(sorted(set(path.replace("\\", "/") for path in paths)))
-        specs[kind, field(task, 300).strip(), group] = None
+        specs[job_type, field(task, 300).strip(), group] = None
     groups = [group for _, _, group in specs]
     revision, scopes = snapshot(groups)
     targets = {agent: route(provider, profile, agent=agent, tier="light", project=project, no_native=no_native)
-               for agent in {ROLES[kind] for kind, _, _ in specs}}
+               for agent in {ROLES[job_type] for job_type, _, _ in specs}}
     limit = min([slots or len(specs)] + [target["limit"] for target in targets.values() if target["limit"] is not None])
     jobs = []
-    for index, ((kind, task, _), (sources, _)) in enumerate(zip(specs, scopes)):
-        binding = request(targets[ROLES[kind]], logs=logs)
-        context = {"task": task, "kind": kind, "revision": revision, "sources": sources}
+    for index, ((job_type, task, _), (sources, _)) in enumerate(zip(specs, scopes)):
+        binding = request(targets[ROLES[job_type]], logs=logs)
+        context = {"task": task, "type": job_type, "revision": revision, "sources": sources}
         context["id"] = binding["invocation"]
         jobs.append({"wave": index // limit + 1, "route": binding, "input": context})
     batch = {"limit": limit, "groups": groups, "jobs": jobs}
@@ -206,7 +206,7 @@ def consolidate(jobs, replies, outcomes, errors):
         if status != "ok":
             errors.append(f"{key} {status}")
         context = job["input"]
-        result = {"id": key, "kind": context["kind"], "task": context["task"], "status": status}
+        result = {"id": key, "type": context["type"], "task": context["task"], "status": status}
         if "retry" in job:
             result["retry"] = job["retry"]
         results.append(result)
@@ -230,7 +230,7 @@ def check_routes(jobs, provider, batch, project):
     targets = {}
     for key, job in jobs.items():
         binding = job["route"]
-        role = ROLES[job["input"]["kind"]]
+        role = ROLES[job["input"]["type"]]
         if binding["provider"] != provider:
             fail("worker provider differs from current session")
         if role not in targets:
@@ -450,7 +450,7 @@ def selftest():
         cases["focused retry"] = (
             retried["retry"] == {"id": failed_id, "status": "invalid"}
             and retried["input"]["id"] == retried["route"]["invocation"] != failed_id
-            and retried["input"]["kind"] == "correctness" and retried["wave"] == 2
+            and retried["input"]["type"] == "correctness" and retried["wave"] == 2
         )
         cases["tamper"] = rejected(advance, {**retry, "replies": {}}, 1)
         exhausted = advance(retry, 1, files[1:])
@@ -483,8 +483,8 @@ def run(args):
     start.add_argument("--provider", choices=PROVIDERS, required=True)
     start.add_argument("--profile", choices=PROFILES)
     start.add_argument("--slots", type=int, help="positive cap for all waves")
-    start.add_argument("--job", action="append", nargs="+", help="repeat KIND GOAL FILE[:START-END] ... for mixed jobs")
-    start.add_argument("--kind", choices=ROLES)
+    start.add_argument("--job", action="append", nargs="+", help="repeat TYPE GOAL FILE[:START-END] ... for mixed jobs")
+    start.add_argument("--type", choices=ROLES)
     start.add_argument("--task")
     start.add_argument("--path", action="append", nargs="+", help="one job per --path, with 1 to 4 FILE[:START-END] scopes")
     advance = commands.add_parser("next")
@@ -510,7 +510,7 @@ def run(args):
             if output.exists() or scratch.exists() or scratch.is_symlink():
                 fail("choose a new output file")
         if options.command == "prepare":
-            result = prepare(options.provider, options.profile, options.kind, options.task, options.path,
+            result = prepare(options.provider, options.profile, options.type, options.task, options.path,
                              jobs=options.job, slots=options.slots, no_native=options.no_native)
         elif options.command == "next":
             result = next_wave(load(options.batch, MAX_STATE), options.provider, options.slots, options.results, no_native=options.no_native)
