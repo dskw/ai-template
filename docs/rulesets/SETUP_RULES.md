@@ -27,16 +27,18 @@
 | D2521 | Check prior work with Git, the plan, problem rows and evidence. Never infer a review pass from a missing report. Check the original requirements and repeat missing analysis in the open round. |
 | D2522 | Previous conversations, agent logs and worker outputs are optional. A provider switch needs no change to the project. |
 | D2523 | A benchmark experiment uses a separate runner in the template checkout with approved historical excerpts. Keep each run on one provider. Never use benchmark sessions for project work or pass them any session context. |
-| D2524 | Set the visible title at each agent launch, including each worker of a batch. Use the most specific work id followed by the activity, with the plan id before a step id. |
-| D2525 | A research title is the full research id and a short topic. Work without an id gets a short description. A client that cannot show the full title shows it in the task list or the launch report. |
-| D2526 | When Codex restricts `task_name`, use a unique name of lowercase letters, digits and underscores, such as `m001_p002_s03_review`. Keep the agent role, the routing options, the request marker and the task text unchanged. |
+| D2524 | Set the visible title at each agent launch, including each worker of a batch. Start with the most specific work id when available, with the plan id before a step id. Give the activity and at least two words that describe the subject. |
+| D2525 | For a plan lead, review or close, include the full plan title. For research, use the full research id and the topic. For a worker, name the subject of its question. When the client limits the title, keep a short topic and show the full title in the task list or launch report. |
+| D2526 | When Codex restricts `task_name`, convert the title to a unique name with lowercase letters, digits and underscores, such as `m016_p003_lead_keyboard_shortcuts`. Keep the agent role, the routing options, the request marker and the task text unchanged. |
 
 | Work | Session titles |
 |---|---|
-| Step | `M001-P002 S03 Implement`, `M001-P002 S03 Review`, `M001-P002 S03 Close` |
-| Research | `M001-P002-R01 Input timing` |
-| Plan | `M001-P002 Review`, `M001-P002 Close` |
-| Milestone | `M001 Review`, `M001 Close` |
+| Plan | `M016-P003 Lead Keyboard shortcuts`, `M016-P003 Review Keyboard shortcuts`, `M016-P003 Close Keyboard shortcuts` |
+| Step | `M016-P003 S03 Implement key bindings`, `M016-P003 S03 Review key bindings`, `M016-P003 S03 Close key bindings` |
+| Research | `M016-P003-R01 Input timing` |
+| Milestone | `M016 Review keyboard navigation`, `M016 Close keyboard navigation` |
+| Worker | `M016-P003 S03 Check duplicate bindings` |
+| Work without an id | `Lead agent session naming` |
 
 | ID | Rule |
 |---|---|
