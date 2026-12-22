@@ -872,6 +872,16 @@ def save_milestone(milestone):
     write(milestone["path"], text)
 
 
+def document_title(document):
+    """The title after the milestone or plan id in the heading."""
+    prefix = f"# {document['id']} "
+    return next((line[len(prefix):].strip() for line in document["text"].splitlines() if line.startswith(prefix)), "")
+
+
+def milestone_title(milestone):
+    return document_title(milestone) or milestone["name"]
+
+
 def milestones():
     return [load_milestone(path) for path in milestone_files()]
 

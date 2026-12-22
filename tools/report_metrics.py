@@ -88,8 +88,6 @@ def _summary(milestone, plans, runs, events):
         valid = False
     if not valid:
         _lib.fail(f"{milestone['rel']}: closed must be a date in YYYY-MM-DD format")
-    prefix = f"# {milestone['id']} "
-    title = next((line[len(prefix):].strip() for line in milestone["text"].splitlines() if line.startswith(prefix)), "")
     counts = Counter()
     bugs = set()
     records = []
@@ -111,7 +109,7 @@ def _summary(milestone, plans, runs, events):
     return {
         "schema": 1,
         "id": milestone["id"],
-        "title": title or milestone["name"],
+        "title": _lib.milestone_title(milestone),
         "closed": closed,
         "features": sum(row["State"] == "done" for row in milestone["features"]),
         "plans": len(plans),

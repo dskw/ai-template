@@ -31,6 +31,8 @@ from tools._lib import (
     branch,
     commit,
     dirty_files,
+    document_title,
+    milestone_title,
     evidence_data,
     evidence_source,
     extension_rows,
@@ -415,10 +417,18 @@ def plan_line(name, kind, finished, total, closed):
 
 
 def milestone_line(milestone):
-    identifier = milestone["id"]
-    heading = re.search(rf"^# {identifier} (.+)$", milestone["text"], re.MULTILINE)
-    title = heading.group(1).strip() if heading else ""
-    return f"Current Milestone: {identifier} {title or milestone['name']}"
+    return f"Current Milestone: {milestone['id']} {milestone_title(milestone)}"
+
+
+def milestone_lines(current, drafts, active):
+    lines = []
+    for milestone in ([current] if current else []) + drafts:
+        lines.append(f"{milestone['id']} ({milestone['meta']['status']}) {milestone_title(milestone)}")
+        for plan in active:
+            if plan["meta"]["milestone"] == milestone["id"]:
+                number = plan["id"].split("-")[1]
+                lines.append(f"- {number} {document_title(plan)}".rstrip())
+    return lines or ["No open or draft milestones."]
 
 
 def overview():
@@ -876,7 +886,15 @@ def overview_cases():
     ):
         if plan_line(*args) != wanted:
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
-    return errors, 7
+    current = {**milestone, "meta": {"status": "open"}}
+    drafts = [{"id": name, "meta": {"status": "draft"}, "text": "", "name": "later"} for name in ("M005", "M004")]
+    active = [{"id": "M003-P001", "meta": {"milestone": "M003"}, "text": "# M003-P001 Research architecture"}]
+    expected = ["M003 (open) Route planning", "- P001 Research architecture", "M005 (draft) later", "M004 (draft) later"]
+    if milestone_lines(current, drafts, active) != expected:
+        errors.append("the milestone list must group plans and preserve draft order")
+    if milestone_lines(None, drafts, []) != expected[2:] or milestone_lines(None, [], []) != ["No open or draft milestones."]:
+        errors.append("the milestone list must handle drafts alone and an empty project")
+    return errors, 9
 
 
 def setup_acceptance_cases():
@@ -923,6 +941,8 @@ def run(args):
         print("progress ok")
     elif command == "status":
         status()
+    elif command == "milestones" and not rest:
+        print(*milestone_lines(open_milestone(), draft_order(milestones()), active_plans()), sep="\n")
     elif command == "overview" and not rest:
         overview()
     elif command == "add-feature" and len(rest) == 4:
@@ -945,7 +965,7 @@ def run(args):
         drop_bug(rest[0], user_reason(answer, f"Drop {rest[0]}: what is the reason of the user?"))
     else:
         fail(
-            "usage: python -m tools.progress [check | status | overview | selftest"
+            "usage: python -m tools.progress [check | status | milestones | overview | selftest"
             ' | add-feature <milestone> <new|update|refactor> "<text>" "<acceptance>"'
             ' | drop-feature <feature> --answer "<reason of the user>"'
             ' | set-feature <feature> "<text>" --answer yes|no'
