@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-from tools import agent_guard
+from tools import agent_guard, fixture
 from tools._lib import MILESTONES, ROOT, read, write
 
 
@@ -78,6 +78,13 @@ head = git("rev-parse", "--short=12", "HEAD")
 sample.records.append(sample.parse(f"- on demand passed S01 {title} {head} 2026-12-02", 1))
 assert test.earlier_pass([sample], title, test.ON_DEMAND_RECORDS)[0]
 assert not test.earlier_pass([sample], title.split()[-1], test.ON_DEMAND_RECORDS)[0]
+other = Problems({"dir": Path("other"), "archived": True})
+for line in (f"- manual passed S01 perf_scene {head} 2026-12-02", f"- on demand passed S02 perf_scene {head} 2026-12-02"):
+    other.records.append(other.parse(line, 1))
+assert test.earlier_pass([other], "perf_scene", test.ON_DEMAND_RECORDS)[0]["ids"] == ["S02", "perf_scene", head]
+other.record(test.ON_DEMAND_RECORDS[1], "F02", "perf_scene", head)
+assert not test.earlier_pass([other], "perf_scene", test.ON_DEMAND_RECORDS)[0]
+assert test.earlier_pass([other], "perf_scene", test.MANUAL_RECORDS)[0]
 assert test.demand_target("TEST", "test_perf") == "tests.test_file test_perf"
 ''' + GATE
 
@@ -89,8 +96,8 @@ def runner_cases():
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         root = Path(temp)
         tree = root / ".worktrees/M001-P001"
-        for name in ("__init__.py", "_lib.py", "test.py", "agent_guard.py"):
-            write(root / "tools" / name, read(ROOT / "tools" / name))
+        fixture.share()
+        write(root / "tools/_lib.py", read(ROOT / "tools/_lib.py"))
         write(root / ".agents/source/agents/reviewer.md", read(ROOT / ".agents/source/agents/reviewer.md"))
         write(root / "check.py", CHECKER)
         write(root / "tests/test_file.py", "def test_save(): pass\nchapter_heading = True\n")
@@ -115,9 +122,10 @@ extensions = [".py", ".ts"]
         rule = "chapter_heading"
         label = "saves a route & exits"
         full = f"tests/routes.test.ts {label}"
-        write(tree / "rules.txt", f"{full}\na shared title\nb shared title\na tools\n{rule}\n{rule}_large\n{title}\nrepeat\nrepeat\ntests\nunit file::test_save\n")
         catalogue = f"test_list = '{runner} --list'\n"
-        write(tree / "tools/project.toml", catalogue + bindings)
+        for folder in (root, tree):
+            write(folder / "rules.txt", f"{full}\na shared title\nb shared title\na tools\n{rule}\n{rule}_large\n{title}\nrepeat\nrepeat\ntests\nunit file::test_save\n")
+            write(folder / "tools/project.toml", catalogue + bindings)
 
         def check(mode, *args, cwd=tree, code=0, selected=None, output="", module="tools.test"):
             nonlocal count
@@ -125,24 +133,30 @@ extensions = [".py", ".ts"]
             marker = cwd / "selected"
             marker.unlink(missing_ok=True)
             write(cwd / "mode", mode)
-            result = subprocess.run([sys.executable, "-B", "-m", module, *args], cwd=root if "--worktree" in args else cwd, capture_output=True,
-                                    env={**os.environ, "CI": "1"}, encoding="utf-8")
+            result = fixture.call(module, *args, cwd=root if "--worktree" in args else cwd)
             text = result.stdout + result.stderr
             ran = json.loads(read(marker)) if marker.exists() else None
             if result.returncode != code or output not in text or ran != selected:
                 errors.append(f"{mode} {args}: selected {ran}, exit {result.returncode}: {text}")
 
+        count += 1
+        result = fixture.process([sys.executable, "-B", "-m", "tools.test", "lint"], cwd=tree, env={"CI": None}, input="")
+        if result.returncode or "exit: 0" not in result.stdout:
+            errors.append(f"a command run in its own process below this tool must pass: {result.stdout}{result.stderr}")
         chosen = ("--worktree", str(tree))
-        for review in ((), ("--review",)):
-            check("clean", *review, *chosen, rule, selected=[rule], output="passed 1")
-            check("clean", *review, *chosen, "test_save", selected=["unit file::test_save"], output="passed 1")
-            check("clean", *review, *chosen, f"TEST {title} passes", selected=[title], output="passed 1")
-            for selector in ((label,), (full,), ("--encoded", quote(full, safe="")), (f"TEST {label} passes",)):
-                check("qualified", *review, *chosen, *selector, selected=[full], output="passed 1")
-            check("mismatch", *review, *chosen, label, selected=[full], code=1, output="unexpected checks")
-            check("clean", *review, *chosen, "shared title", code=1, output="ambiguous")
-            for name in ("repeat", "tests", "tools", "chapter*", "chapter", "unknown"):
-                check("clean", *review, *chosen, name, code=1)
+        check("clean", *chosen, rule, selected=[rule], output="passed 1")
+        check("clean", *chosen, "unknown", code=1)
+        check("qualified", "--review", *chosen, f"TEST {label} passes", selected=[full], output="passed 1")
+        check("clean", "--review", rule, cwd=root, selected=[rule], output="passed 1")
+        check("clean", "--review", "test_save", cwd=root, selected=["unit file::test_save"], output="passed 1")
+        check("clean", "--review", f"TEST {title} passes", cwd=root, selected=[title], output="passed 1")
+        for selector in ((label,), (full,), ("--encoded", quote(full, safe=""))):
+            check("qualified", "--review", *selector, cwd=root, selected=[full], output="passed 1")
+        check("mismatch", "--review", label, cwd=root, selected=[full], code=1, output="unexpected checks")
+        check("clean", "--review", "shared title", cwd=root, code=1, output="ambiguous")
+        for name in ("repeat", "tests", "tools", "chapter*", "chapter", "unknown"):
+            check("clean", "--review", name, cwd=root, code=1)
+        write(root / "tools/project.toml", bindings)
         check("clean", "--review", *chosen, code=1)
         check("clean", "--review", *chosen, "lint")
         check("clean", "--review", *chosen, "list")

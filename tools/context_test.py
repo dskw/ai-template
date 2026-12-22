@@ -4,8 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import architecture, milestone_create, plan_create
-from tools._lib import PROGRESS_HEADER, ROOT, fail, read, table_lines, write, write_bytes
+from tools import architecture, fixture, milestone_create, plan_create
+from tools._lib import PROGRESS_HEADER, ROOT, fail, read, table_lines, write
 
 
 def selftest():
@@ -17,12 +17,12 @@ def selftest():
         tree = Path(temp) / "M001-P001"
 
         def command(*args, cwd=tree, reject=False, expected=0):
-            result = subprocess.run(args, cwd=cwd, capture_output=True)
+            result = fixture.process(args, cwd=cwd)
             if reject:
-                return result.returncode == 1 and not result.stdout and b"Traceback" not in result.stderr
+                return result.returncode == 1 and not result.stdout and "Traceback" not in result.stderr
             if result.returncode != expected:
-                fail(f"context sample {args}: {result.stderr.decode('utf-8', errors='replace')}")
-            return result.stdout
+                fail(f"context sample {args}: {result.stderr}")
+            return result.stdout.encode("utf-8")
 
         def prepare(role, *args, **options):
             return command(sys.executable, "-B", "-m", "tools.context", "prepare", "--role", role, *args, **options)
@@ -44,9 +44,8 @@ def selftest():
             command("git", "add", ".", cwd=cwd)
             command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", message, cwd=cwd)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", "AGENTS.md", "docs/rulesets/*.md"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, (".agents/source/agents/*.md", "AGENTS.md", "docs/rulesets/*.md"))
         write(root / "docs/MEMORY.md", "- [project] [all] MEM-one: Shared\n- [feedback] [reviewer] MEM-two: Review\n")
         dependency = "| DEP-02 | app, model | Route | Check state | TEST state passes |\n"
         write(root / architecture.NAME, architecture.TEMPLATE.replace("\n## Records", dependency + "\n## Records"))

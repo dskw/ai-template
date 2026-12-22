@@ -5,10 +5,10 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from tools import milestone_create
+from tools import fixture, milestone_create
 from tools._lib import MILESTONES, ROOT, fail, read, run, write, write_bytes
 from tools.recovery_test import BINDINGS
-from tools.wiki_write import IGNORE, IGNORE_LINE, PLAN, STARTER, SUBJECT, VIEWER, bound_off, starter, starter_name
+from tools.wiki_write import IGNORE, IGNORE_LINE, PLAN, REPAIR_HINT, STARTER, SUBJECT, VIEWER, bound_off, moved, starter, starter_name
 
 PAGE = "docs/wiki/systems/store.md"
 
@@ -25,7 +25,12 @@ def starter_files():
 
 def binding_cases():
     table = '[commands]\nwiki = "none"\n'
+    pairs = [("src/old/move.py", "src/new/move.py")]
     return {
+        "a renamed file gives its new path to a citation of its end": moved("old/move.py", pairs) == "src/new/move.py" and moved("./move.py", pairs) == "src/new/move.py",
+        "a name that a renamed file shares with another removed or renamed file gives no new path": (
+            moved("move.py", [("lib/move.py", None), *pairs]) is None and moved("move.py", [("lib/move.py", "lib/shift.py"), *pairs]) is None),
+        "a renamed folder gives its new path": moved("src/old/", pairs) == "src/new" and moved("src/other.py", pairs) is None,
         "a binding without the key gets the line before the first table": bound_off('ci = "none"\n' + table) == 'ci = "none"\nwiki = "off"\n' + table,
         "a binding with the key on changes its line": bound_off('wiki = "on"\nci = "none"\n' + table) == 'wiki = "off"\nci = "none"\n' + table,
         "a binding that is off stays": bound_off('wiki = "off"\n' + table) == 'wiki = "off"\n' + table,
@@ -80,6 +85,18 @@ def window_cases(root, command):
     tool("close")
     command("git", "rm", "-q", "--", "docs/milestones/M001-route.md")
     save("Milestone removed")
+    tool("open", "repair", "--answer", "yes", refused="no stale citation")
+    command("git", "mv", "data/routes.toml", "data/ways.toml")
+    stale = "docs/wiki/README.md:3: the path data/routes.toml does not exist (D2414)"
+    code, output = fixture.shell([sys.executable, "-B", "-m", "tools.check", "docs/wiki/README.md"], cwd=root)
+    cases["the check of a stale citation outside a plan names the repair window"] = code == 1 and stale in output and REPAIR_HINT in output
+    tool("open", "repair", refused="Ask the user")
+    tool("open", "repair", "--answer", "no", refused="the wiki window stays closed")
+    cases["a repair window stays closed without the yes of the user"] = tool("state") == "closed"
+    cases["the repair window lists the stale citation with its new path"] = f"each one: 1\n{stale}, now data/ways.toml" in tool("open", "repair", "--answer", "yes") and tool("state") == "repair"
+    write(root / "docs/wiki/README.md", read(root / "docs/wiki/README.md").replace("routes.toml", "ways.toml"))
+    save("Routes renamed")
+    tool("close")
     return cases
 
 
@@ -91,7 +108,7 @@ def selftest():
         root = Path(temp)
 
         def command(*args, refused=""):
-            code, output = run(list(args), cwd=root)
+            code, output = fixture.shell(args, cwd=root)
             if bool(code) != bool(refused) or refused not in output:
                 fail(f"wiki_write selftest: {args}, expected {refused or 'success'}, got {output}")
             return output.strip()
@@ -102,10 +119,9 @@ def selftest():
         def tracked(revision="HEAD"):
             return set(command("git", "ls-tree", "-r", "--name-only", revision, "--", "docs/wiki").splitlines())
 
-        for pattern in ("tools/*.py", "tools/wiki/*", "docs/rulesets/*.md", "vendor/mermaid.min.js", ".gitignore"):
-            for path in ROOT.glob(pattern):
-                if path.is_file():
-                    write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("tools/wiki/*", "docs/rulesets/*.md", ".gitignore"))
+        write(root / "vendor/mermaid.min.js", "parser\n")
         viewer = {f"docs/wiki/{name}" for name in VIEWER if (ROOT / "docs/wiki" / name).is_file() and name != "assets/mermaid.min.js"}
         for name in viewer:
             write_bytes(root / name, (ROOT / name).read_bytes())
@@ -114,7 +130,8 @@ def selftest():
             write_bytes(root / name, data)
         wanted = {"docs/" + name.removeprefix(STARTER): data for name, data in default.items()}
         write(root / "tools/project.toml", BINDINGS)
-        write(root / "docs/wiki/README.md", "# Hilltop Atlas\n\nSee the [glossary](start/glossary.md) and the [store](systems/store.md).\n")
+        write(root / "docs/wiki/README.md", "# Hilltop Atlas\n\nSee the [glossary](start/glossary.md) and the [store](systems/store.md) of `data/routes.toml`.\n")
+        write(root / "data/routes.toml", 'first = "north"\n')
         write(root / "docs/wiki/start/glossary.md", "# Glossary\n\n| Term | Meaning |\n|---|---|\n| Trailhead | The start of a route. |\n")
         write(root / PAGE, "# Store\n\n![Store](../assets/shots/store.png)\n")
         write(root / "docs/wiki/_sidebar.md", "- [Overview](/README.md)\n- [Glossary](/start/glossary.md)\n- [Store](/systems/store.md)\n")

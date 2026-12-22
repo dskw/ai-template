@@ -5,6 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import fixture
 from tools._lib import MILESTONES, ROOT, fail, read, write, write_bytes
 
 RUNNER = """import os, subprocess, sys, tempfile
@@ -33,8 +34,9 @@ def selftest():
         subprocess.run(["git", "init", "-q"], cwd=root, check=True)
 
         def call(*args, expected="", module="experiment"):
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + module, *args], cwd=root, capture_output=True)
-            out = (result.stdout + result.stderr).decode("utf-8", "replace")
+            # the program of a run writes to the output that it inherits, so a run and a close keep their process
+            result = fixture.process([sys.executable, "-B", "-m", "tools." + module, *args], cwd=root, input="" if args[0] in ("run", "close") else None)
+            out = result.stdout + result.stderr
             if bool(result.returncode) != bool(expected) or expected not in out:
                 fail(f"experiment selftest {args}: expected {expected or 'success'}, got {out}")
             return out.replace("\r", "").strip()

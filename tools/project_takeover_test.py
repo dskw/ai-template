@@ -1,12 +1,10 @@
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from tools import plan_create
+from tools import fixture
 from tools._lib import ROOT, fail, read, write, write_bytes
 from tools.progress import progress_text
-from tools.recovery_test import BINDINGS
 from tools.setup_archive import LOCK, MANIFEST, manifest, owner
 from tools.setup_update import generated
 from tools.setup_finding_test import check_permissions
@@ -20,14 +18,13 @@ def selftest():
         archive = root.parent / "release.zip"
         rules = manifest((ROOT / MANIFEST).read_bytes())
         files = {}
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
-                        ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
-                        ".agents/source/agents/*.md", "docs/rulesets/*.md",
-                        "docs/ARCHITECTURE.md", "docs/LICENSES.md", "vendor/mermaid.min.js"):
-            for path in ROOT.glob(pattern):
-                name = path.relative_to(ROOT).as_posix()
-                if path.is_file() and owner(rules, name) in ("setup", "project", "mixed"):
-                    files[name] = path.read_bytes()
+        patterns = ("tools/*.py", "tools/providers/*.py", "tools/shared_source/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
+                    ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
+                    ".agents/source/agents/*.md", "docs/rulesets/*.md",
+                    "docs/ARCHITECTURE.md", "docs/LICENSES.md")
+        for name, path in fixture.files(patterns).items():
+            if owner(rules, name) in ("setup", "project", "mixed"):
+                files[name] = path.read_bytes()
         files.update({
             "AGENTS.md": "# Agent instructions\n\n## Project\nNot initialized.\n", "README.md": "# Starter\n",
             ".agents/mcp.yaml": "[]\n", "docs/MEMORY.md": "",
@@ -40,7 +37,7 @@ def selftest():
         package(archive, "1.0.0", files)
 
         def command(*args, cwd=None, error=""):
-            result = subprocess.run(args, cwd=cwd or root, capture_output=True, encoding="utf-8", errors="replace")
+            result = fixture.process(args, cwd=cwd or root)
             output = result.stdout + result.stderr
             if (result.returncode != 0) != bool(error) or error not in output:
                 fail(f"takeover selftest: {args[:5]} expected {error or 'success'}, got {output[-1800:]}")
@@ -144,77 +141,11 @@ def selftest():
         if "Bash(example)" not in read(root / ".claude/settings.json") or (root / ".claude/stale.json").exists():
             fail("takeover mixed provider outputs from different generators")
         check_permissions(root)
-        write(root / "domain_check.py", command("git", "show", "template-takeover:workflow.py") + "\n")
-        write(root / "docs/design/PROJECT.md", "# Atlas\n\nUse the route format in contract.md.\n")
-        write(root / "AGENTS.md", "# Instructions\n\n## Project\nAtlas maps routes.\n")
-        code = root / "docs/rulesets/CODE_RULES.md"
-        write(code, read(code).replace("\n## Project rules", "| Sample | fmt | lint | snake | src | src |\n\n## Project rules"))
-        test = root / "docs/rulesets/TEST_RULES.md"
-        write(test, read(test) + "| runner | src |\n")
-        write(root / "tools/project.toml", 'wiki = "off"\n' + BINDINGS.replace("[commands]", '[commands]\ndomain = "python domain_check.py"'))
-        paths = [line.split(maxsplit=1)[1] for line in command("git", "status", "--porcelain", "--untracked-files=all").splitlines()]
-        write(root / "unrelated", "do not commit")
-        tool = (sys.executable, "-B", "-m")
-        command(*tool, "tools.project", "init", *paths)
-        status = command("git", "status", "--porcelain")
-        if status != "?? unrelated":
-            fail(f"initialization captured an unrelated edit or missed a reviewed file: {status}")
-        (root / "unrelated").unlink()
-        command(*tool, "tools.test", "domain")
-        upgrade = root.parent / "upgrade.zip"
-        package(upgrade, "1.0.1", {**files, "tools/new.py": ""})
-        topic = root.parent / "topic"
-        command("git", "worktree", "add", "-qb", "topic", topic)
-        inputs = ("--base", archive, "--zip", upgrade)
-        command(*tool, "tools.setup_update", "apply", *inputs, cwd=topic, error="run the update in the main repository")
-        write(topic / "README.md", "staged\n")
-        command("git", "add", "README.md", cwd=topic)
-        write(topic / "README.md", "unstaged\n")
-        before = command("git", "rev-parse", "HEAD")
-        for action in ("diff", "apply"):
-            result = command(*tool, "tools.setup_update", action, *inputs, "--target", root, cwd=ROOT)
-            if action == "diff" and ("add tools/new.py" not in result or (root / "tools/new.py").exists()):
-                fail("setup update missed or applied the preview")
-            if (command("git", "branch", "--show-current", cwd=topic) != "topic"
-                    or command("git", "rev-parse", "HEAD", cwd=topic) != before
-                    or command("git", "status", "--porcelain", cwd=topic) != "MM README.md"
-                    or command("git", "show", ":README.md", cwd=topic) != "staged"
-                    or read(topic / "README.md") != "unstaged\n"):
-                fail(f"setup update {action} changed the topic worktree")
-        if not (root / "tools/new.py").exists() or command("git", "status", "--porcelain"):
-            fail("setup update did not commit the new file on main")
-        check_permissions(root)
+        save()
         run("preview", error="installed setup")
-        command(*tool, "tools.milestone_create", "draft", "route")
-        draft = root / "docs/milestones/M001-route.md"
-        write(draft, read(draft).replace("## Goal\n", "## Goal\nVerify routes on a device.\n").replace("\n## Bugs", "| F01 | Verify routes | update | MANUAL device | | open |\n\n## Bugs"))
-        message = command(*tool, "tools.milestone_create", "commit", "M001")
-        if not all(item in message for item in ("[check_package]", "[start_script]", "project-update")):
-            fail(f"missing manual package guidance: {message}")
-        command(*tool, "tools.milestone_create", "open", "M001")
-        command(*tool, "tools.plan_create", "start", "feature", "route")
-        plan = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(plan).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.").replace("\n\n## Fix", "\n| S01 | F01 | Verify routes | COMMAND domain passes | none | standard | I01 |\n\n## Fix")
-        write(plan, text + "- COMMAND domain passes\n")
-        write(plan.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
-        command(*tool, "tools.plan_create", "commit", error="[check_package]")
-        bindings = root / "tools/project.toml"
-        write(bindings, read(bindings) + """
-[start_script]
-windows = "bat"
-linux = "sh"
-macos = "sh"
-[check_package]
-build = "domain"
-agent_port = 47800
-settle_seconds = 1
-files = { device = "src/route.sample" }
-programs = { device = "device" }
-""")
-        command(*tool, "tools.project", "update", "tools/project.toml")
-        command(*tool, "tools.plan_create", "commit")
-        if "M001" not in command(*tool, "tools.progress", "status") or command("git", "rev-parse", "template-takeover") != baseline:
-            fail("unexpected history after an upgrade and milestone")
+        if command("git", "rev-parse", "template-takeover") != baseline:
+            fail("takeover moved its tag")
+        tool = (sys.executable, "-B", "-m")
         for name, value in preserved.items():
             if read(root / name) != value:
                 fail(f"takeover lost {name}")

@@ -373,6 +373,13 @@ def ignored(path):
     return shell(["git", "check-ignore", "-q", "--no-index", "--", path.rstrip("/")])[0] == 0
 
 
+def stale(texts=None):
+    if wiki_off():
+        return []
+    articles = {name: text for name, text in (pages() if texts is None else texts).items() if name != "_sidebar.md"}
+    return reference_errors(articles, tree_files(), source_text(), wiki_names(), ignored)
+
+
 def check_errors(with_references=True, warnings=None, rules=True):
     """The errors of the wiki. `warnings` is a list that receives the guidance of the page check. `rules` adds the page plan and the page
     types. A wiki that is off has no error."""
@@ -390,8 +397,7 @@ def check_errors(with_references=True, warnings=None, rules=True):
             warnings += guidance
     errors += figure_errors(WIKI, texts, local_links)
     if with_references:
-        articles = {name: text for name, text in texts.items() if name != "_sidebar.md"}
-        errors += reference_errors(articles, tree_files(), source_text(), wiki_names(), ignored)
+        errors += stale(texts)
     return errors + mermaid_errors({f"docs/wiki/{name}": text for name, text in texts.items()})
 
 

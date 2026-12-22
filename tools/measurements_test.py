@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from tools import _lib, architecture, measurements, milestone_create, plan_create
+from tools import _lib, architecture, fixture, measurements, milestone_create, plan_create
 from tools._lib import PROGRESS_HEADER, ROOT, fail, read, table_lines, write, write_bytes
 from tools.recovery_test import BINDINGS
 
@@ -21,18 +21,16 @@ def selftest():
         tree = Path(temp) / "M001-P001"
 
         def command(*args, cwd=root, provider="", expected=0):
-            env = dict(os.environ, SETUP_PROVIDER=provider)
-            result = subprocess.run(args, cwd=cwd, env=env, capture_output=True)
-            if result.returncode != expected or b"Traceback" in result.stderr:
-                fail(f"measurement sample {args}: {result.stderr.decode('utf-8', errors='replace')}")
+            result = fixture.process(args, cwd=cwd, env={"SETUP_PROVIDER": provider})
+            if result.returncode != expected or "Traceback" in result.stderr:
+                fail(f"measurement sample {args}: {result.stderr}")
             return result.stdout
 
         def tool(name, *args, **options):
             return command(sys.executable, "-B", "-m", "tools." + name, *args, cwd=tree, **options)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "docs/rulesets/*.md", "AGENTS.md", ".gitignore"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("docs/rulesets/*.md", "AGENTS.md", ".gitignore"))
         write(root / "tools/project.toml", BINDINGS)
         write(root / architecture.NAME, architecture.TEMPLATE)
         write(root / "docs/MEMORY.md", "")

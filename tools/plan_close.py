@@ -22,6 +22,7 @@ from tools._lib import (
     all_steps,
     approval_errors,
     close_setup_errors,
+    dropped_ids,
     ask,
     asked_review,
     branch,
@@ -49,6 +50,7 @@ from tools._lib import (
     milestones,
     open_important,
     open_milestone,
+    open_steps,
     parse_check,
     plan_branch,
     plans,
@@ -60,7 +62,6 @@ from tools._lib import (
     require_main,
     require_plan,
     require_worktree,
-    required_steps,
     run as shell,
     save_milestone,
     save_plan,
@@ -108,17 +109,6 @@ def context():
         fail(f"the milestone of plan {plan['id']} is not open")
     require_branch()
     return plan, milestone, Problems(plan)
-
-
-def dropped_ids(problems):
-    """The ids that the user dropped for this plan in its worktree. The merge writes the drop to the milestone."""
-    return {r["ids"][1] for r in problems.records if r["type"] == "plan unblocked" and r["ids"][:1] == ["drop"] and len(r["ids"]) > 1}
-
-
-def open_steps(plan, milestone, problems=None):
-    dropped = dropped_ids(problems) | stopped_ids(problems) if problems else set()
-    required = {step["Step"] for step in required_steps(plan, milestone) if step["Feature"] not in dropped}
-    return [row["Step"] for row in plan["progress"] if row["Step"] in required and row["State"] != "complete"]
 
 
 def target_row(plan, milestone, item):

@@ -46,6 +46,7 @@
 | T311 | A call of `python -m tools.test` waits max nine minutes. Then it prints `still running` and the run goes on. Call `python -m tools.test wait` in the foreground until it prints the result. A run for another worktree takes `--worktree <path>` before `wait`. The last lines of each run are the line `summary:` and the failed tests. |
 | T312 | With `--review`, use only catalogue names under T301, test functions, qualified function paths or commands of `review_commands`. For shell punctuation, percent-encode the test name as UTF-8, for example `--review --encoded A%26B` for `A&B`. Discovery needs reviewer permission under D2924. The tool refuses the suite, other commands, folders, patterns and ambiguous names. |
 | T313 | A nonzero exit or a runner error fails a run even when all selected tests pass. A missing, skipped or incomplete result cannot pass a selected test. Count only completed tests from the current run. |
+| T314 | A test writes to the disk only what its case reads back. Prefer memory to a file. Share a read-only fixture in place of a copy per test. Create no repository, build output, log or temporary file that a cheaper case makes needless. |
 
 ## Test selection
 ```mermaid

@@ -4,6 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import fixture
 from tools._lib import ROOT, fail, write, write_bytes
 
 
@@ -14,11 +15,10 @@ def selftest():
         root = Path(temp)
 
         def command(*args, expected=0):
-            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-            result = subprocess.run(args, cwd=root, env=env, capture_output=True)
+            result = fixture.process(args, cwd=root, env={key: None for key in os.environ if key.startswith("GIT_")})
             if result.returncode != expected:
-                fail(f"growth selftest: {args}: {result.stderr.decode(errors='replace')}")
-            return (result.stderr if expected else result.stdout).decode("utf-8").replace("\r\n", "\n").strip()
+                fail(f"growth selftest: {args}: {result.stderr}")
+            return (result.stderr if expected else result.stdout).replace("\r\n", "\n").strip()
 
         def git(*args):
             return command("git", *args)
@@ -32,9 +32,8 @@ def selftest():
             if body.count("Template growth") != 1 or report not in body or any(line not in body for line in expected):
                 fail(f"growth selftest: expected {expected} and {report!r} in {body!r}")
 
-        for pattern in ("tools/*.py", "tools/providers/*.py"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("tools/setup_growth.py",))
         git("init", "-qb", "main")
         for key, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
             git("config", key, value)

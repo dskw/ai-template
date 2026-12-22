@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tomllib
 
+from tools import _lib
 from tools._lib import (
     DOCS,
     PROJECT_FILE,
@@ -14,6 +15,7 @@ from tools._lib import (
     WIKI_OFF,
     WIKI_PLACE,
     Fail,
+    Problems,
     active_plan,
     active_plans,
     ask,
@@ -31,10 +33,10 @@ from tools._lib import (
     main,
     merging,
     open_milestone,
+    plan_diff,
     read,
     require_branch,
     require_main,
-    required_steps,
     setup_root,
     take_option,
     today,
@@ -45,11 +47,14 @@ from tools._lib import (
     write,
     write_bytes,
 )
-from tools.build_wiki_bundle import LIBRARIES
+from tools.build_wiki_bundle import LIBRARIES, stale
 
-USAGE = """usage: python -m tools.wiki_write open <update|rewrite|review> [--answer <yes|no>] | close | off [--answer <yes|no>] | state | read | selftest
-  open update    the wiki update of a plan close, in the worktree of a plan without an open step
+USAGE = """usage: python -m tools.wiki_write open <update|rewrite|repair|review> [--answer <yes|no>] | close | off [--answer <yes|no>] | state | read | selftest
+  open update    the wiki update of a plan close, in the worktree of a plan without an open step. It prints each
+                 stale citation with its page and line, and the new path of a renamed file
   open rewrite   Full rewrite in the main repository, with the answer of the user
+  open repair    the removal or replacement of stale citations in the main repository without an active plan,
+                 with the answer of the user
   open review    read only, for the milestone review in the main repository without an active plan. It holds
                  until the next commit. Before the milestone is ready for its close it needs the answer of the user
   close          ends the window after the commit of the pages
@@ -57,7 +62,7 @@ USAGE = """usage: python -m tools.wiki_write open <update|rewrite|review> [--ans
   state          prints unguarded, closed or the open window
   read           hook entry that refuses a read of docs/wiki outside a window"""
 WINDOW = "setup-wiki-window"
-WRITE = ("update", "rewrite")
+WRITE = ("update", "rewrite", "repair")
 WINDOW_TYPES = (*WRITE, "review")
 UNGUARDED = "unguarded"
 CLOSED = "closed"
@@ -68,6 +73,7 @@ VIEWER = {"index.html", "assets/offline.js", "assets/theme.css", *(f"assets/{nam
 TAG = "wiki/"
 SUBJECT = "Wiki switched off: "
 WRITE_MESSAGE = f"Write protected. A wiki page changes only in a wiki window: {WIKI_PLACE}, or Full rewrite of wiki-write."
+REPAIR_HINT = "Without an active plan, python -m tools.wiki_write open repair opens the pages for the repair of a stale citation, with the answer of the user (D2455)."
 READ_MESSAGE = "The wiki is output for people. Read the code, the design and the rules. A wiki task opens the window with python -m tools.wiki_write (D2449)."
 BINDING = re.compile(r"^wiki[ \t]*=.*$", re.M)
 IGNORE = "docs/.ignore"
@@ -83,9 +89,55 @@ def open_steps():
     plan = active_plan()
     if not in_worktree() or not plan:
         return None
-    required = required_steps(plan, find_milestone(plan["meta"]["milestone"]))
-    done = {row["Step"] for row in plan["progress"] if row["State"] == "complete"}
-    return [step["Step"] for step in plan["steps"] if step in required and step["Step"] not in done]
+    planned = {step["Step"] for step in plan["steps"]}
+    return [step for step in _lib.open_steps(plan, find_milestone(plan["meta"]["milestone"]), Problems(plan)) if step in planned]
+
+
+def step_open():
+    try:
+        return bool(open_steps())
+    except Fail:
+        return False
+
+
+def repairable():
+    try:
+        return guarded() and not in_worktree() and not active_plans()
+    except Fail:
+        return False
+
+
+def renames(base):
+    options = ["-M", "--name-status", "--diff-filter=RD"]
+    text = plan_diff(base, options) if base else git("diff", *options, "HEAD")
+    return [(parts[1], parts[2] if len(parts) > 2 else None) for parts in (line.split("\t") for line in text.splitlines()) if len(parts) > 1]
+
+
+def moved(token, pairs):
+    name = token.removeprefix("./").rstrip("/")
+    found = set()
+    for old, new in pairs:
+        if old == name or old.endswith("/" + name):
+            found.add(new)
+        elif new:
+            before, after = old.split("/"), new.split("/")
+            while before and after and before[-1] == after[-1]:
+                before.pop()
+                after.pop()
+            if "/".join(before) == name and after:
+                found.add("/".join(after))
+    return found.pop() if len(found) == 1 else None
+
+
+def stale_lines(base=None):
+    found = stale()
+    pairs = renames(base) if found else []
+    lines = []
+    for line in found:
+        path = re.search(r": the path (\S+) does not exist", line)
+        new = moved(path[1], pairs) if path else None
+        lines.append(line + (f", now {new}" if new and (ROOT / new).exists() else ""))
+    return lines
 
 
 def condition(window_type):
@@ -96,6 +148,8 @@ def condition(window_type):
         return f"the wiki update belongs to the plan close, open steps: {' '.join(steps)}" if steps else None
     if in_worktree():
         return f"a {window_type} window opens in the main repository"
+    if window_type == "repair" and active_plans():
+        return "a plan is active: the wiki update of its plan close repairs the stale citations"
     if window_type == "review" and active_plans():
         return "a plan is active: its plan review reads the wiki inside the window of its wiki update"
     if window_type == "review" and not open_milestone():
@@ -179,12 +233,25 @@ def open_window(window_type, answer):
     error = condition(window_type)
     if error:
         fail(error)
+    lines = []
+    if window_type == "update":
+        from tools.approve import created_commit
+
+        lines = stale_lines(created_commit(active_plan()))
+    if window_type == "repair":
+        lines = stale_lines()
+        if not lines:
+            fail("no stale citation: the repair window opens only for a page that cites a removed path or name")
+        if not ask(f"Repair of {len(lines)} stale citations of the wiki: open docs/wiki for their removal or replacement?", answer):
+            fail("the wiki window stays closed")
     if window_type == "rewrite" and not ask("Full rewrite of the wiki: open docs/wiki for writes?", answer):
         fail("the wiki window stays closed")
     if window_type == "review" and not ready(open_milestone()) and not ask("The milestone is not ready for its close. Milestone review on request of the user: open docs/wiki for reads?", answer):
         fail("the wiki window stays closed")
     write(git_dir() / WINDOW, f"{window_type} {git('rev-parse', 'HEAD')}\n")
     print(f"wiki window open: {window_type}. End it with python -m tools.wiki_write close")
+    if lines:
+        print(f"stale citations, remove or replace each one: {len(lines)}\n" + "\n".join(lines))
 
 
 def close_window():

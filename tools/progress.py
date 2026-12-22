@@ -56,6 +56,7 @@ from tools._lib import (
     plan_branch,
     plans,
     read,
+    read_meta,
     read_table,
     record_lines,
     rel,
@@ -386,7 +387,7 @@ def branch_text(plan, name):
 
 
 def branch_state(plan):
-    """The steps and their states as the branch of an active plan holds them: its worktree writes them there."""
+    """The status, the steps and their states as the branch of an active plan holds them: its worktree writes them there."""
     if plan["archived"]:
         return plan
     text, progress = branch_text(plan, "plan.md"), branch_text(plan, "progress.md")
@@ -395,6 +396,7 @@ def branch_state(plan):
     name = f"{plan_branch(plan['id'])}:{plan['rel']}"
     return {
         **plan,
+        "meta": {**plan["meta"], "status": read_meta(text, f"{name}/plan.md")["status"]},
         "steps": read_table(text, "Steps", STEP_HEADER, f"{name}/plan.md", OLD_STEP_HEADER),
         "fixes": read_table(text, "Fix steps", FIX_HEADER, f"{name}/plan.md"),
         "progress": read_table(progress, None, PROGRESS_HEADER, f"{name}/progress.md"),
@@ -423,30 +425,29 @@ def milestone_line(milestone):
     return f"Current Milestone: {milestone['id']} {milestone_title(milestone)}"
 
 
-def milestone_lines(current, drafts, active):
+def milestone_lines(current, drafts, found):
     lines = []
     for milestone in ([current] if current else []) + drafts:
         lines.append(f"{milestone['id']} ({milestone['meta']['status']}) {milestone_title(milestone)}")
-        for plan in active:
-            if plan["meta"]["milestone"] == milestone["id"]:
+        for plan in found:
+            state = plan["meta"]["status"]
+            if plan["meta"]["milestone"] == milestone["id"] and state != "closed" and not plan.get("archived"):
                 number = plan["id"].split("-")[1]
-                lines.append(f"- {number} {document_title(plan)}".rstrip())
+                lines.append(f"- {number} ({'open' if state == 'in progress' else state}) {document_title(plan)}".rstrip())
     return lines or ["No open or draft milestones."]
 
 
-def overview():
-    """Prints the overview of the open milestone."""
+def overview_lines():
     milestone = open_milestone()
     if not milestone:
-        print("no open milestone")
-        return
+        return ["no open milestone"]
     lines = [milestone_line(milestone), *feature_lines(milestone["features"])]
     for plan in plans():
         if plan["meta"]["milestone"] != milestone["id"] or plan["meta"]["status"] == "draft":
             continue
         finished, total = plan_steps(plan, milestone)
         lines.append(plan_line(plan["id"].split("-")[1], plan["meta"]["type"], finished, total, plan["meta"]["status"] == "closed"))
-    print("\n".join(lines))
+    return lines
 
 
 def check_text(text, limit, name):
@@ -891,11 +892,13 @@ def overview_cases():
             errors.append(f"the plan line of {args}: {plan_line(*args)!r}, expected {wanted!r}")
     current = {**milestone, "meta": {"status": "open"}}
     drafts = [{"id": name, "meta": {"status": "draft"}, "text": "", "name": "later"} for name in ("M005", "M004")]
-    active = [{"id": "M003-P001", "meta": {"milestone": "M003"}, "text": "# M003-P001 Research architecture"}]
-    expected = ["M003 (open) Route planning", "- P001 Research architecture", "M005 (draft) later", "M004 (draft) later"]
-    if milestone_lines(current, drafts, active) != expected:
-        errors.append("the milestone list must group plans and preserve draft order")
-    if milestone_lines(None, drafts, []) != expected[2:] or milestone_lines(None, [], []) != ["No open or draft milestones."]:
+    states = {"P001": "in progress", "P002": "closed", "P003": "draft", "P004": "blocked"}
+    found = [{"id": f"M003-{name}", "meta": {"milestone": "M003", "status": state}, "text": f"# M003-{name} Research {name}"} for name, state in states.items()]
+    found.append({**found[0], "id": "M003-P005", "archived": True})
+    expected = ["M003 (open) Route planning", "- P001 (open) Research P001", "- P003 (draft) Research P003", "- P004 (blocked) Research P004", "M005 (draft) later", "M004 (draft) later"]
+    if milestone_lines(current, drafts, found) != expected:
+        errors.append(f"the milestone list must show each open and draft plan with its state, no closed plan, and preserve draft order: {milestone_lines(current, drafts, found)}")
+    if milestone_lines(None, drafts, []) != expected[4:] or milestone_lines(None, [], []) != ["No open or draft milestones."]:
         errors.append("the milestone list must handle drafts alone and an empty project")
     return errors, 9
 
@@ -911,11 +914,14 @@ def setup_acceptance_cases():
     return errors, 3
 
 
-def selftest():
-    from tools.recovery_test import recovery_cases
+def selftest(modes):
+    from tools.recovery_test import MODES, recovery_cases
 
+    if any(mode not in (*MODES, "units") for mode in modes):
+        fail("usage: python -m tools.progress selftest [units | " + " | ".join(MODES) + "] ...")
     errors, count = [], 0
-    for cases in (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases, setup_acceptance_cases, recovery_cases):
+    units = (feature_cases, text_cases, cause_cases, evidence_cases, overview_cases, setup_acceptance_cases) if not modes or "units" in modes else ()
+    for cases in (*units, lambda: recovery_cases([mode for mode in modes if mode != "units"] if modes else MODES)):
         found, number = cases()
         errors += found
         count += number
@@ -929,8 +935,8 @@ def run(args):
     evidence = take_option(args, "--evidence")
     command = args[0] if args else ""
     rest = args[1:]
-    if args == ["selftest"]:
-        selftest()
+    if command == "selftest":
+        selftest(rest)
     elif command == "":
         regenerate()
         errors = check_errors()
@@ -945,9 +951,9 @@ def run(args):
     elif command == "status":
         status()
     elif command == "milestones" and not rest:
-        print(*milestone_lines(open_milestone(), draft_order(milestones()), active_plans()), sep="\n")
+        print(*milestone_lines(open_milestone(), draft_order(milestones()), [branch_state(plan) for plan in plans()]), "", *overview_lines(), sep="\n")
     elif command == "overview" and not rest:
-        overview()
+        print(*overview_lines(), sep="\n")
     elif command == "add-feature" and len(rest) == 4:
         add_feature(*rest)
     elif command == "drop-feature" and len(rest) == 1:

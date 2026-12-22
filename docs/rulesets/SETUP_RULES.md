@@ -136,7 +136,7 @@
 | `setup` | Installs hooks, packages, the wiki bundle and provider files. Previews and restores approved project tools on request. |
 | `provider` | Generates and checks the provider files of `.agents/` and `AGENTS.md`. |
 | `agent_report` | Hooks of an agent task: refuses a background build and holds a stop, as D2507 names it. |
-| `selftests` | Runs the selftests side by side. `--changed [BASE]` runs only the selftests that the changes reach. The release check runs each of them once. |
+| `selftests` | Runs the selftests in suites side by side, each suite in one process. A selftest calls a tool in its own process, and a fixture project takes the tools from the checkout. Only a case of a process boundary starts a process. `--changed [BASE]` runs only the selftests whose recorded tool use the changes reach. In the template, a run refreshes that record of its selftests in `tools/selftests.toml`. It ends with the request to commit a changed record. The record needs Python 3.12 or later. The release check runs each of them once and fails on a changed record. |
 | `check` | Runs the lint, format, encoding, document, rule id, memory, provider, wiki and progress checks, and prints the setup sizes. |
 | `pre_write`, `post_write` | Hook entries that block a protected write and check a changed file. |
 | `timing` | Hook entries that log the duration of each tool call, and their report. |

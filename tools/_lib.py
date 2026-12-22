@@ -276,7 +276,35 @@ def text_errors(text, text_type):
     return errors
 
 
+# the answers of Git that hold until a process changes the repository
+_GIT = {}
+GIT_OPTIONS = ("--no-optional-locks", "--literal-pathspecs", "--no-replace-objects")
+GIT_READS = ("rev-parse", "log", "show", "cat-file", "diff", "ls-files", "check-ignore", "merge-base", "status", "--version")
+
+
+def git_read(command):
+    """Whether a command is a Git query that changes no branch and no revision."""
+    if isinstance(command, str) or list(command[:1]) != ["git"]:
+        return False
+    args = [arg for arg in command[1:] if arg not in GIT_OPTIONS]
+    return args[:1] in ([name] for name in GIT_READS)
+
+
+def git_facts():
+    """The Git folder, the shared Git folder and the branch from one Git process, or None outside a repository and
+    before the first commit. The branch holds until `run` starts a process that can change it."""
+    if "dir" not in _GIT:
+        result = subprocess.run(["git", "rev-parse", "--git-dir", "--git-common-dir", "--symbolic-full-name", "HEAD"], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+        lines = result.stdout.splitlines()
+        if result.returncode != 0 or len(lines) != 3 or not (lines[2] == "HEAD" or lines[2].startswith("refs/heads/")):
+            return None
+        _GIT.update(dir=lines[0], common=lines[1], branch=lines[2].removeprefix("refs/heads/") if lines[2] != "HEAD" else "")
+    return _GIT
+
+
 def run(command, stdin=None, env=None, cwd=None, timeout=None):
+    if not git_read(command):
+        _GIT.pop("branch", None)
     result = subprocess.run(
         command,
         cwd=cwd or ROOT,
@@ -389,7 +417,8 @@ def current_version():
 
 
 def git_dir():
-    return ROOT / git("rev-parse", "--git-dir")
+    facts = git_facts()
+    return ROOT / (facts["dir"] if facts else git("rev-parse", "--git-dir"))
 
 
 def merging():
@@ -398,7 +427,12 @@ def merging():
 
 
 def branch():
-    return git("symbolic-ref", "--short", "-q", "HEAD", check=False)
+    facts = git_facts()
+    if facts is None:
+        return git("symbolic-ref", "--short", "-q", "HEAD", check=False)
+    if "branch" not in facts:
+        facts["branch"] = git("symbolic-ref", "--short", "-q", "HEAD", check=False)
+    return facts["branch"]
 
 
 def milestone_branch(milestone):
@@ -428,7 +462,8 @@ _MAIN_ROOT = []
 def common_dir():
     """The Git folder that the main repository and each worktree share."""
     if not _MAIN_ROOT:
-        code, output = run(["git", "rev-parse", "--git-common-dir"])
+        facts = git_facts()
+        code, output = (0, facts["common"]) if facts else run(["git", "rev-parse", "--git-common-dir"])
         folder = (ROOT / output.strip()).resolve() if code == 0 else ROOT.resolve() / ".git"
         _MAIN_ROOT.append(folder)
     return _MAIN_ROOT[0]
@@ -1098,6 +1133,17 @@ def required_steps(plan, milestone):
         return [step for step in all_steps(plan) if step["Feature"] not in dropped]
     known = {row["ID"] for row in milestone["bugs"]} | set(plan["meta"]["done"])
     return [step for step in all_steps(plan) if step["Feature"] in known]
+
+
+def dropped_ids(problems):
+    """The ids that the user dropped for this plan in its worktree. The merge writes the drop to the milestone."""
+    return {r["ids"][1] for r in problems.records if r["type"] == "plan unblocked" and r["ids"][:1] == ["drop"] and len(r["ids"]) > 1}
+
+
+def open_steps(plan, milestone, problems=None):
+    dropped = dropped_ids(problems) | stopped_ids(problems) if problems else set()
+    required = {step["Step"] for step in required_steps(plan, milestone) if step["Feature"] not in dropped}
+    return [row["Step"] for row in plan["progress"] if row["Step"] in required and row["State"] != "complete"]
 
 
 def next_id(prefix, used, width=2):

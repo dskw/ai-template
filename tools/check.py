@@ -202,7 +202,14 @@ SIZE_GROUPS = [
 def wiki_bundle(references):
     def run():
         warnings = []
-        return build_wiki_bundle.check_errors(references, warnings), warnings
+        deferred = references and wiki_write.step_open()
+        errors = build_wiki_bundle.check_errors(references and not deferred, warnings)
+        count = len(build_wiki_bundle.stale()) if deferred else 0
+        if count:
+            warnings.append(f"{count} stale wiki citations: the wiki update of the plan close lists and repairs them (D2455)")
+        if any("(D2414)" in error for error in errors) and wiki_write.repairable():
+            errors.append(wiki_write.REPAIR_HINT)
+        return errors, warnings
     return run
 
 

@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from tools._lib import ROOT, dirty_files, fail, read, write, write_bytes
-from tools import migrate
+from tools import fixture, migrate
 from tools.migrate_test import ROW, SCRIPT, TABLE
 from tools.setup_archive import LOCK, MANIFEST, REPOSITORY, lock
 from tools.setup_update import git
@@ -33,8 +33,8 @@ def selftest():
         old, new = root.parent / "old.zip", root.parent / "new.zip"
 
         def command(*args, expected="", cwd=root):
-            result = subprocess.run(args, cwd=cwd, capture_output=True)
-            output = (result.stdout + result.stderr).decode("utf-8", "replace")
+            result = fixture.process(args, cwd=cwd)
+            output = result.stdout + result.stderr
             if expected not in output or (result.returncode != 0) != bool(expected):
                 fail(f"setup_update selftest: {args}, expected {expected or 'success'}, got {output}")
             return output
@@ -50,9 +50,8 @@ def selftest():
         update("check", "unsafe setup path")
         write(new.with_suffix(".sha256"), "wrong\n")
         update("check", "SHA256 mismatch")
-        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, (".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"))
         write(root / skill, source)
         write(root / ".agents/skills/local/SKILL.md", source.replace("sample", "local"))
         write(root / ".codex/local.toml", "custom = true\n")
@@ -157,8 +156,8 @@ def migrations():
         old, new = root.parent / "old.zip", root.parent / "new.zip"
 
         def command(*args, expected="", cwd=root):
-            result = subprocess.run(args, cwd=cwd, capture_output=True)
-            output = (result.stdout + result.stderr).decode("utf-8", "replace")
+            result = fixture.process(args, cwd=cwd)
+            output = result.stdout + result.stderr
             if expected not in output or (result.returncode != 0) != bool(expected):
                 fail(f"setup_update selftest: {args}, expected {expected or 'success'}, got {output}")
             return output
@@ -173,10 +172,8 @@ def migrations():
         package(old, "4.4.0", {rules: "one\ntwo\nthree\n", "AGENTS.md": "base\n"}, 1, owners)
         files = {moved: "one\ntwo\nthree\nfour\n", "AGENTS.md": "base\n", migrate.FOLDER + "4.5.0.md": TABLE + ROW, migrate.FOLDER + "4.6.0.py": script}
         package(new, "4.6.0", files, 2, owners)
-        for pattern in ("tools/*.py", "tools/providers/*.py", ".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"):
-            for path in ROOT.glob(pattern):
-                if path.is_file():
-                    write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, (".agents/source/agents/*.md", ".agents/hooks.yaml", ".gitignore", ".gitattributes"))
         for name, text in ((rules, "zero\none\ntwo\nthree\n"), ("AGENTS.md", "base\n"), ("docs/IDEAS.md", "idea\n"), ("CHANGELOG.md", "old\n"),
                            ("docs/notes.md", "See docs/IDEAS.md.\n"), (".agents/mcp.yaml", "[]\n"),
                            (".agents/skills/sample/SKILL.md", "---\nname: sample\ndescription: Show a sample\n---\n")):
@@ -217,8 +214,18 @@ def migrations():
         for name in ("foreign.txt", ".git/fail", ".git/checks"):
             (root / name).unlink()
         package(new, "4.6.0", files, 2, owners)
-        update("apply")
-        subjects = command("git", "log", "--format=%s", f"{start.strip()}..HEAD").splitlines()
+        topic = root.parent / "topic"
+        command("git", "worktree", "add", "-qb", "topic", topic)
+        command(sys.executable, "-B", "-m", "tools.setup_update", "apply", "--target", topic, "--base", old, "--zip", new, expected="run the update in the main repository", cwd=ROOT)
+        write(topic / "AGENTS.md", "staged\n")
+        command("git", "add", "AGENTS.md", cwd=topic)
+        write(topic / "AGENTS.md", "unstaged\n")
+        state = [command("git", *args, cwd=topic) for args in (("branch", "--show-current"), ("rev-parse", "HEAD"), ("status", "--porcelain"), ("show", ":AGENTS.md"))]
+        for action in ("diff", "apply"):
+            update(action)
+            if state != [command("git", *args, cwd=topic) for args in (("branch", "--show-current"), ("rev-parse", "HEAD"), ("status", "--porcelain"), ("show", ":AGENTS.md"))] or read(topic / "AGENTS.md") != "unstaged\n":
+                fail(f"setup_update selftest: {action} changed the worktree of another branch")
+        subjects =command("git", "log", "--format=%s", f"{start.strip()}..HEAD").splitlines()
         state = lock((root / LOCK).read_bytes())
         if subjects != ["Setup updated: 4.6.0", "Setup migration: 4.6.0"] or state["version"] != "4.6.0" or state.get("pending") != "4.5.0":
             fail(f"setup_update selftest: expected one commit per version and a pending lock, got {subjects} {state}")

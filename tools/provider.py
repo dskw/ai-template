@@ -392,6 +392,7 @@ def selftest():
         expect("claude gets the hook of a sub agent stop", stop_settings.get("SubagentStop", [{}])[0].get("matcher") == ".*")
         expect("codex gets the hook of a sub agent stop", bool(json.loads(stop_files[".codex/hooks.json"])["hooks"].get("SubagentStop")))
         expect("Pi gets the hook of a sub agent stop and Antigravity leaves it out", "agent_before_settle" in stop_files[pi.EXTENSION] and "tools.agent_report" in stop_files[pi.EXTENSION] and "agent_report" not in stop_files[".agents/hooks.json"])
+    from tools import fixture
     from tools.setup_finding_test import check_permissions
 
     check_permissions(ROOT)
@@ -430,9 +431,10 @@ def selftest():
         expect("the generated background hook refuses a test without a project-specific command", result.returncode == 2 and "foreground" in result.stderr)
         checkout = Path(folder) / "checkout"
         checkout.mkdir()
+        fixture.share()
         env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
         subprocess.run(["git", "init", "-q"], cwd=checkout, env=env, check=True)
-        shutil.copytree(ROOT / "tools", checkout / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        write(checkout / "tools/_lib.py", read(ROOT / "tools/_lib.py"))
         shutil.copytree(ROOT / ".agents/source", checkout / ".agents/source")
         (checkout / "docs").mkdir()
         command = generated_hooks["SubagentStop"][0]["hooks"][0]["command"]

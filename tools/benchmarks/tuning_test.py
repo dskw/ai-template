@@ -5,7 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools._lib import ROOT, fail, read, run, write, write_bytes
+from tools import fixture
+from tools._lib import ROOT, fail, read, run, write
 from tools.routing import PI_MODEL
 
 
@@ -13,12 +14,11 @@ def selftest():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         reviews = root / "docs/reviews"
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/benchmarks/*.py", "tools/benchmarks/tuning.html"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("tools/benchmarks/tuning.html",))
 
         def command(*paths, refused=""):
-            code, output = run([sys.executable, "-B", "-m", "tools.benchmarks.tuning", *paths], cwd=root)
+            code, output = fixture.shell([sys.executable, "-B", "-m", "tools.benchmarks.tuning", *paths], cwd=root)
             if (refused and (not code or refused not in output)) or (not refused and code):
                 fail(f"tuning selftest: expected {refused or 'success'}, got {output}")
             return output.strip()

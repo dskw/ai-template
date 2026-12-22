@@ -4,7 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools._lib import ROOT, fail, write, write_bytes
+from tools import fixture
+from tools._lib import ROOT, fail, write
 
 
 def selftest():
@@ -12,11 +13,11 @@ def selftest():
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         root = Path(temp)
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env = {key: None for key in os.environ if key.startswith("GIT_")}
 
         def command(*args, expected=()):
-            result = subprocess.run(args, cwd=root, env=env, capture_output=True)
-            output = (result.stdout + result.stderr).decode("utf-8", "replace")
+            result = fixture.process(args, cwd=root, env=env)
+            output = result.stdout + result.stderr
             if result.returncode != int(bool(expected)) or any(part not in output for part in expected):
                 fail(f"inherited checks: {args}, expected {expected or 'success'}, got {output}")
 
@@ -26,10 +27,9 @@ def selftest():
         def check(*args, expected=()):
             command(sys.executable, "-B", "-m", "tools.check", *args, expected=expected)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/vale/styles/Project/*.yml", ".vale.ini",
-                        "docs/rulesets/CODE_RULES.md", "docs/rulesets/WRITING_RULES.md", "docs/rulesets/REVIEW_RULES.md"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("tools/vale/styles/Project/*.yml", ".vale.ini",
+                            "docs/rulesets/CODE_RULES.md", "docs/rulesets/WRITING_RULES.md", "docs/rulesets/REVIEW_RULES.md"))
         git("init", "-qb", "main")
         for key, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"),
                            ("core.autocrlf", "false"), ("core.hooksPath", ".no-hooks")):
@@ -105,4 +105,9 @@ raise SystemExit(bool(errors))
         git("checkout", "-q", "--orphan", "unrelated")
         git("commit", "-qm", "Other history")
         check(guide, expected=("blocklist",))
+        rules = root / "docs/rulesets/CODE_RULES.md"
+        write(rules, rules.read_text(encoding="utf-8") + "x" * 99 + "\n")
+        sizes = fixture.process([sys.executable, "-B", "-m", "tools.check", "sizes", "--since", "main"], cwd=root, env=env)
+        if sizes.returncode or not sizes.stdout.startswith("Setup sizes since main:\n") or f"{rules.stat().st_size} bytes (+100," not in sizes.stdout:
+            fail(f"inherited checks: the size report of a project must name its base and each change since: {sizes.stdout}{sizes.stderr}")
     print("inherited convention checks passed")

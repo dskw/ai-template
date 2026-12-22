@@ -3,6 +3,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import fixture
 from tools._lib import MILESTONES, ROOT, fail, read, run, write, write_bytes
 
 
@@ -12,13 +13,14 @@ def check_wiki():
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         root = Path(temp)
         wiki = root / "docs/wiki"
-        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki_check.py", "tools/wiki_figures.py", "tools/wiki/mermaid_parse.js", "vendor/mermaid.min.js", ".gitignore"):
+        for name in ("tools/_lib.py", "tools/build_wiki_bundle.py", "tools/wiki_check.py", "tools/wiki_figures.py", "tools/wiki/mermaid_parse.js", ".gitignore"):
             write_bytes(root / name, (ROOT / name).read_bytes())
+        write(root / "vendor/mermaid.min.js", "parser\n")
         if run(["git", "init", "-q"], cwd=root)[0]:
             fail("wiki selftest: cannot create fixture")
 
         def command(*args, error=""):
-            code, output = run([sys.executable, "-B", "-m", "tools.build_wiki_bundle", *args], cwd=root)
+            code, output = fixture.shell([sys.executable, "-B", "-m", "tools.build_wiki_bundle", *args], cwd=root)
             if bool(code) != bool(error) or error not in output:
                 fail(f"wiki selftest: expected {error or 'success'}, got {output}")
             return output
@@ -64,6 +66,8 @@ def check_wiki():
             fail("wiki selftest: offline export missed a page or included a vendor manual")
         if any(read(wiki / name) != value for name, value in authored.items()):
             fail("wiki selftest: changed an authored file")
+        (root / "vendor/mermaid.min.js").unlink()
+        fixture.link(root, "vendor/mermaid.min.js")
         for name, change, error in [
             (page, "[Missing](../missing.md)", "missing target"),
             (page, "[Here](#lost)", "missing anchor"),

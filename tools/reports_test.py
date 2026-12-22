@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import licenses, milestone_create, plan_create, reports
+from tools import fixture, licenses, milestone_create, plan_create, reports
 from tools._lib import PROGRESS_HEADER, ROOT, fail, read, run, table_lines, write, write_bytes
 
 
@@ -19,7 +19,7 @@ def selftest():
         log = milestones / "tmp/logs/agent-runs.jsonl"
 
         def command(*args, refused=""):
-            code, output = run(args, cwd=root)
+            code, output = fixture.shell(args, cwd=root)
             if (refused and (not code or refused not in output)) or (not refused and code):
                 fail(f"reports selftest: {args} expected {refused or 'success'}, got {output}")
             return output.strip()
@@ -31,9 +31,8 @@ def selftest():
             command("git", "add", ".")
             command("git", "commit", "-qm", title)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/report.html", ".agents/source/agents/*.md"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
+        fixture.copy(root, ("tools/report.html", ".agents/source/agents/*.md"))
         write(root / ".gitignore", "docs/milestones/tmp/\n__pycache__/\n")
         changelog = root / "CHANGELOG.md"
         previous = "# v1.2.3 - 2020-04-02 12:00:00\n- New feature: Map\n"

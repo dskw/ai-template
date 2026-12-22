@@ -5,7 +5,7 @@ description: Writes the developer wiki from the source. It updates the pages tha
 # wiki-write
 
 The rules are in `docs/rulesets/WIKI_RULES.md`. The model page is `tools/wiki/example-system-page.md`.
-With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on. The access rules are D2449 to D2454.
+With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on. The access rules are D2449 to D2455.
 
 ## Page plan
 1. Read the section Wiki of `docs/rulesets/PROJECT_RULES.md`, `docs/WIKI_PLAN.md`, an existing reader brief of the design and the source tree.
@@ -15,7 +15,7 @@ With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on. The ac
 
 ## Update
 1. At a plan close, run `python -m tools.wiki_write open update`, then `python -m tools.step_close diff plan`. Trace each changed behavior through its callers and consumers. Search for removed names too. A search reaches the pages only with `docs/wiki` as its path.
-2. Name the sections of the planned pages that the change affects. For a new page, follow Page plan first.
+2. Name the sections of the planned pages that the change affects, and each stale citation that the window printed. For a new page, follow Page plan first.
 3. Start a fresh `implementor` on the tier `deep` with the worktree, the pages and their sections. Use `light` only for a link or name repair.
 4. The agent reads the code of each affected section and rewrites the section from it under D2400 to D2448. It appends no change note.
 5. The agent adds each new term to the glossary and each new page to the page map of `README.md`. It rechecks the figures and captions of the changed sections.
@@ -32,3 +32,8 @@ With `wiki = "off"`, skip Update. Only Full rewrite switches the wiki on. The ac
 7. Run step 6 of Update after each step. Each commit passes the check.
 8. Start a fresh `reviewer` on the tier `standard` per page for the reader check of RV011 in `docs/rulesets/REVIEW_RULES.md`.
 9. Commit the fixes and run `python -m tools.wiki_write close`.
+
+## Repair
+1. Use it when the check names a stale citation of D2455 without an active plan. Ask the user and run `python -m tools.wiki_write open repair --answer <yes|no>` alone.
+2. Start a fresh `implementor` on the tier `light` with the printed citations. It removes or replaces each one from the source and changes no other line.
+3. Run step 6 of Update. Commit the pages and run `python -m tools.wiki_write close`.

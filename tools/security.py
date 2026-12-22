@@ -518,25 +518,26 @@ def milestone_checks(expect):
 
 
 def audit_checks(expect):
+    from tools import fixture
+
+    fixture.share()
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
 
         def check(title, args, expected, code=0):
-            result, output = shell([sys.executable, "-B", *args], cwd=root)
+            result, output = fixture.shell([sys.executable, "-B", *args], cwd=root)
             expect(f"{title} (exit {result}, expected {code} and {expected!r})", result == code and expected in output and "private detail" not in output)
 
         if shell(["git", "init", "-q"], cwd=root)[0]:
             fail("cannot initialize the audit sample repository")
-        for name in ("tools/__init__.py", "tools/_lib.py", "tools/security.py"):
-            write(root / name, read(ROOT / name))
         write(root / "gate.py", "import sys\nfrom tools.security import audit_errors, project_binding\n"
               "errors = audit_errors(project_binding(), sys.argv[1:] or None)\nprint(*errors)\nsys.exit(bool(errors))\n")
         write(root / "scan.py", "from pathlib import Path\nprint('private detail')\nraise SystemExit(3 if Path('problem').exists() else 0)\n")
         project = root / "tools/project.toml"
         status = ["-m", "tools.security", "audit-status"]
         audit = ["-m", "tools.security", "audit"]
-        plan = ["gate.py", "src/fight.rs"]
-        milestone = ["gate.py"]
+        plan = ["-m", "gate", "src/fight.rs"]
+        milestone = ["-m", "gate"]
         check("no command is unconfigured", status, "unconfigured", 1)
         check("a gate with no binding skips the audit", milestone, "unconfigured")
         check("an explicit audit needs a command", audit, "unconfigured", 1)
@@ -545,13 +546,13 @@ def audit_checks(expect):
         write(project, config)
         write(root / "app/deps.lock", "first")
         check("no result is stale", status, "stale", 1)
-        check("a manifest change runs the command", ["gate.py", "app/deps.lock"], "passed")
+        check("a manifest change runs the command", ["-m", "gate", "app/deps.lock"], "passed")
         write(root / "problem", "")
         check("a recent result skips a periodic run", [*audit, "--due"], "passed")
         check("a milestone always reruns the audit", milestone, "failed", 1)
         check("a failed audit replaces a previous pass", status, "failed", 1)
         check("an unchanged manifest skips the plan audit by default", plan, "")
-        check("a manifest change still blocks the plan", ["gate.py", "app/deps.lock"], "failed", 1)
+        check("a manifest change still blocks the plan", ["-m", "gate", "app/deps.lock"], "failed", 1)
         write(project, config + "audit_max_age_days = 2\n")
         check("an overdue plan audit blocks a close on failure", plan, "failed", 1)
         (root / "problem").unlink()

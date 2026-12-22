@@ -5,7 +5,8 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from tools._lib import MILESTONES, ROOT, fail, read, run, write, write_bytes
+from tools import fixture
+from tools._lib import MILESTONES, ROOT, fail, read, run, write
 
 TOOLS = """
 [environment.engine]
@@ -80,14 +81,12 @@ def selftest():
                "FIXTURE_PRIVATE": "private-fixture-value", "INTERRUPT": "0", "FAIL_RUN": "0"}
 
         def command(*args, module="setup", refusal=""):
-            code, output = run([sys.executable, "-B", "-m", "tools." + module, *args], cwd=root, env=env)
+            code, output = fixture.shell([sys.executable, "-B", "-m", "tools." + module, *args], cwd=root, env=env)
             if bool(code) != bool(refusal) or refusal not in output or env["FIXTURE_PRIVATE"] in output:
                 fail(f"environment selftest failed for {module} {args}, expected {refusal or 'success'}")
             return output
 
-        for pattern in ("tools/*.py", "tools/providers/*.py"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
         write(root / "AGENTS.md", "# Sample\n")
         write(root / ".agents/skills/sample/SKILL.md", "---\nname: sample\ndescription: Check a sample\n---\n")
         write(root / ".agents/mcp.yaml", "[]\n")

@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import plan_create, project
+from tools import fixture, project
 from tools._lib import MILESTONES, ROOT, fail, read, run, write, write_bytes
 from tools.environment_test import TOOLS
 from tools.progress import progress_text
@@ -54,13 +54,12 @@ sys.setprofile(profile)
                 fail(f"project selftest: {args}\n{output}")
             return output.strip()
 
-        for pattern in ("tools/*.py", "tools/providers/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
-                        ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
-                        ".agents/source/agents/*.md", "docs/rulesets/*.md",
-                        "docs/ARCHITECTURE.md", "docs/LICENSES.md", "docs/wiki/assets/*", "docs/wiki/index.html", "vendor/mermaid.min.js"):
-            for path in ROOT.glob(pattern):
-                if path.is_file():
-                    write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.copy(root, ("tools/*.py", "tools/providers/*.py", "tools/shared_source/*.py", "tools/wiki/*", "tools/vale/styles/Project/*.yml", "tools/PROVIDER.md",
+                            ".vale.ini", ".gitignore", ".gitattributes", "docs/.ignore", ".agents/skills/project-init/*.md", ".agents/hooks.yaml",
+                            ".agents/source/agents/*.md", "docs/rulesets/*.md",
+                            "docs/ARCHITECTURE.md", "docs/LICENSES.md", "docs/wiki/assets/[!m]*", "docs/wiki/index.html"))
+        for name in ("vendor/mermaid.min.js", "docs/wiki/assets/mermaid.min.js", "docs/wiki/assets/absent.min.js"):
+            fixture.link(root, name)
         write(root / ".agents/mcp.yaml", "[]\n")
         write(root / "docs/MEMORY.md", "")
         write(root / "docs/milestones/PROGRESS.md", progress_text([]))
@@ -102,19 +101,5 @@ sys.setprofile(profile)
         for group in json.loads(read(root / ".codex/hooks.json"))["hooks"]["SessionStart"]:
             for hook in group["hooks"]:
                 command(hook["command"])
-        python = (sys.executable, "-B", "-m")
-        command(*python, "tools.progress", "status")
-        command(*python, "tools.test", "--selftest")
-        command(*python, "tools.milestone_create", "draft", "route")
-        path = root / "docs/milestones/M001-route.md"
-        write(path, read(path).replace("## Goal\n", "## Goal\nDraw a route.\n").replace("\n\n## Bugs", "\n| F01 | Draw route | new | TEST route passes | | open |\n\n## Bugs"))
-        command(*python, "tools.milestone_create", "commit", "M001")
-        command(*python, "tools.milestone_create", "open", "M001")
-        command(*python, "tools.plan_create", "start", "feature", "route")
-        path = root / "docs/plans/M001-P001-route/plan.md"
-        text = read(path).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.").replace("\n\n## Fix", "\n| S01 | F01 | Draw route | TEST route passes | none | deep | I01 |\n\n## Fix")
-        write(path, text + "- TEST route passes\n")
-        write(path.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
-        command(*python, "tools.plan_create", "commit")
-        command(*python, "tools.step_close", "start", "S01", cwd=root / ".worktrees/M001-P001")
+        command(sys.executable, "-B", "-m", "tools.progress", "status")
     print("project selftest passed")

@@ -5,7 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import milestone_create, plan_create, project
+from tools import fixture, milestone_create, plan_create, project
+from tools.wiki_check import SAMPLE_RULES
 from tools._lib import PROGRESS_HEADER, ROOT, fail, read, table_lines, write, write_bytes
 
 BINDINGS = """product_terms = ["Route"]
@@ -34,17 +35,26 @@ format = ""
 lint = ""
 """
 
+SETUP_PAGE = "# Setup\n\n## Stops\nEdit `data/stops.toml` and set `stop_limit`.\n\n## First run\nOpen the map.\n"
+WIKI_SAMPLE = {
+    "docs/WIKI_PLAN.md": "# Wiki page plan\n\n## Pages\n| Page | Type | Questions |\n|---|---|---|\n| README.md | overview | |\n| start/glossary.md | glossary | |\n| start/setup.md | how-to | Where are the stops? |\n",
+    "docs/rulesets/PROJECT_RULES.md": SAMPLE_RULES,
+    "docs/wiki/README.md": "# Wiki\n\nSee the [glossary](start/glossary.md) and the [setup](start/setup.md).\n",
+    "docs/wiki/start/glossary.md": "# Glossary\n\n| Term | Meaning |\n|---|---|\n| Stop | One halt of a route. |\n",
+    "docs/wiki/start/setup.md": SETUP_PAGE,
+    "data/stops.toml": 'first = "north"\nsecond = "south"\nthird = "east"\nstop_limit = 3\n',
+}
 
-def recovery_cases():
-    """The cases of each mode. A mode builds its own repository, so the modes run side by side."""
-    from concurrent.futures import ThreadPoolExecutor
+MODES = ("guards", "full", "default", "stale", "revert", "deferred", "plan-mode", "plan-mutation", "set-text", "shared", "extensions", "ideas", "wiki")
 
-    modes = ("guards", "full", "default", "boundary", "stale", "revert", "deferred", "plan-mode", "plan-skip", "plan-forced", "plan-mutation", "set-text", "shared", "extensions", "ideas", "wiki")
+
+def recovery_cases(modes=MODES):
+    """The cases of each named mode. A mode builds its own repository."""
     errors, count = [], 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for found, extra in pool.map(review_cases, modes):
-            errors += found
-            count += extra
+    for mode in modes:
+        found, extra = review_cases(mode)
+        errors += found
+        count += extra
     return errors, count
 
 
@@ -65,14 +75,18 @@ def review_cases(mode):
             command("git", "add", ".", cwd=cwd)
             command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", title, cwd=cwd)
 
-        def status(*wanted):
-            output = command(sys.executable, "-B", "-m", "tools.progress", "status")
+        def status(*wanted, cwd=tree):
+            output = tool("progress", "status", cwd=cwd).strip()
             if any(value not in output for value in wanted):
                 errors.append(f"expected {wanted}, got {output}")
+            return output
 
         def tool(name, *args, refused="", cwd=tree, data=None):
-            env = dict(os.environ, SETUP_PROVIDER="codex", SETUP_PROFILE="balanced") if name == "routing" else None
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, env=env, input=json.dumps(data) if data else None, capture_output=True, encoding="utf-8", errors="replace")
+            env = dict(SETUP_PROVIDER="codex", SETUP_PROFILE="balanced") if name == "routing" else None
+            if data or name == "agent_guard":
+                result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=cwd, env=env and {**os.environ, **env}, input=json.dumps(data) if data else None, capture_output=True, encoding="utf-8", errors="replace")
+            else:
+                result = fixture.call("tools." + name, *args, cwd=cwd, env=env)
             output = result.stdout + result.stderr
             if (refused and (not result.returncode or refused not in output)) or (not refused and result.returncode):
                 fail(f"{name} {args}, expected {refused or 'success'}, got {output}")
@@ -81,9 +95,7 @@ def review_cases(mode):
         def verdict(target, number, revision, scope, count="0", refused=""):
             tool("step_close", "complete-review", target, number, revision, scope, count, refused=refused)
 
-        for pattern in ("tools/*.py", "tools/providers/*.py"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
         write(root / "tools/project.toml", BINDINGS)
         write(root / ".gitignore", "docs/plans/*/tmp/\n__pycache__/\n")
         write(root / "docs/rulesets/REVIEW_RULES.md", read(ROOT / "docs/rulesets/REVIEW_RULES.md"))
@@ -114,12 +126,15 @@ def review_cases(mode):
         elif mode != "full":
             write(root / guide, "# Route\nOpen the map.\n")
             binding = "" if mode == "default" else 'review_mode = "plan"\n' if mode.startswith("plan-") else f'defer_text_reviews = ["{guide}"]\n'
-            boundary = '[[security.boundary]]\nname = "guide"\npaths = ["docs/guide/**"]\ninstructions = "Readers follow the guide."\n' if mode == "plan-skip" else ""
-            write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode in ("boundary", "plan-forced") else BINDINGS) + boundary)
+            boundary = '[[security.boundary]]\nname = "guide"\npaths = ["docs/guide/**"]\ninstructions = "Readers follow the guide."\n' if mode == "plan-mode" else ""
+            write(root / "tools/project.toml", binding + (BINDINGS.replace("src/route.sample", guide) if mode == "deferred" else BINDINGS) + boundary)
             path = root / plan / "plan.md"
             write(path, read(path).replace("TEST route passes | | deep", "COMMAND docs_lint passes | none | standard"))
-            if mode in ("plan-skip", "plan-forced"):
+            if mode in ("plan-mode", "deferred"):
                 write(path, read(path).replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan changes the guide only."))
+        if mode == "wiki":
+            for name, sample in WIKI_SAMPLE.items():
+                write(root / name, sample)
         command("git", "init", "-qb", "milestone/M001-route", cwd=root)
         for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", ".no-hooks"), ("core.excludesFile", ".gitignore")):
             command("git", "config", name, value, cwd=root)
@@ -235,8 +250,11 @@ def review_cases(mode):
             write(root / "milestone.txt", "change\n")
             save("Plan created: M001-P001", root)
             path = tree / plan / "plan.md"
-            write(path, read(path) + "\n")
+            write(path, read(path).replace("status: in progress", "status: blocked"))
             save("Edit plan")
+            listed = tool("progress", "milestones", cwd=root).split("\n")
+            if listed[:5] != ["M001 (open) Route", "- P001 (blocked) Route", "- P002 (draft) Route", "", "Current Milestone: M001 Route"] or not listed[-2].startswith("P001 (F):   0% "):
+                errors.append(f"the milestone list must show each plan with the state of its branch, then a blank line and the overview: {listed}")
             tool("plan_close", "park", "M001-P001", "first", cwd=root)
             if command("git", "rev-parse", "HEAD") != base:
                 errors.append("parking missed the shared creation commit on the plan branch")
@@ -251,7 +269,7 @@ def review_cases(mode):
             if f"start commit: {base[:12]}" not in output or "required verdicts: review security" not in output:
                 errors.append(f"shared plan review missed its base or security scope: {output}")
             status(f"start commit: {base[:12]}", "missing review verdict")
-            return errors, 4
+            return errors, 5
         if mode == "guards":
             report = "docs/milestones/tmp/report.md"
             reviewer = {"agent_type": "reviewer", "agent_id": "review", "tool_input": {"file_path": report}}
@@ -297,7 +315,8 @@ def review_cases(mode):
             if command("git", "show", "HEAD:route.txt") != "final" or "bug verified withdrawn B01" not in command("git", "show", f"HEAD:{plan.as_posix()}/problems.md"):
                 errors.append("the resumed sync missed the final resolution or withdrawal")
             return errors, 14
-        status("next step S01", "start S01 before implementation")
+        if mode == "full":
+            status("next step S01", "start S01 before implementation")
         progress = tree / plan / "progress.md"
         problems = tree / plan / "problems.md"
         if mode == "set-text":
@@ -333,18 +352,23 @@ def review_cases(mode):
             staged = command("git", "diff", "--cached", "--name-only").splitlines()
             if [file.read_bytes() for file in files[2:]] != before[2:] or set(staged) != {f"{plan.as_posix()}/progress.md", guide}:
                 errors.append("the step text change included unrelated changes")
-            return errors, 7
+            return errors, 6
         base = command("git", "rev-parse", "--short=12", "HEAD")
         write(progress, read(progress).replace("open", "in progress"))
         write(problems, read(problems) + f"- step started S01 {base} 2026-01-01\n")
         save("Step started: M001-P001 S01")
         if mode == "wiki":
-            page = "docs/wiki/systems/route.md"
+            page = "docs/wiki/start/setup.md"
             edit = {"tool_input": {"file_path": page}}
+            path, name = f"{page}:4: the path data/stops.toml does not exist (D2414)", f"{page}:4: the name stop_limit occurs in no source or test file (D2414)"
+            deferred = "warning: 2 stale wiki citations"
+
+            def check(*args):
+                result = fixture.call("tools.check", *args, cwd=tree)
+                return result.stdout + result.stderr
 
             def staged():
-                result = subprocess.run([sys.executable, "-B", "-m", "tools.check", "--staged"], cwd=tree, capture_output=True, encoding="utf-8", errors="replace")
-                return result.stdout + result.stderr
+                return check("--staged")
 
             if tool("wiki_write", "state").strip() != "closed":
                 errors.append("a running step has no wiki window")
@@ -365,40 +389,74 @@ def review_cases(mode):
             tool("wiki_write", "close", cwd=root)
             if "wiki window" in tool("progress", "status", cwd=root):
                 errors.append("the status names a closed wiki window")
-            write(tree / page, "# Route\n")
+            tool("wiki_write", "open", "repair", "--answer", "yes", refused="main repository")
+            tool("wiki_write", "open", "repair", "--answer", "yes", cwd=root, refused="a plan is active")
+            command("git", "mv", "data/stops.toml", "data/halts.toml")
+            write(tree / "data/halts.toml", read(tree / "data/halts.toml").replace("stop_limit", "halt_limit"))
+            command("git", "add", "data")
+            for title, found in (("commit check", staged()), ("full check of the step gate", check())):
+                if "ok wiki bundle" not in found or deferred not in found or "(D2414)" in found:
+                    errors.append(f"the {title} of an open step must warn for the stale citations of a renamed file and pass the wiki check: {found}")
+            save("Rename the stops")
+            write(tree / page, SETUP_PAGE + "\nMore.\n")
             command("git", "add", page)
             if "FAIL wiki window" not in staged() or "a commit changes docs/wiki only in a wiki window" not in staged():
                 errors.append(f"a commit of a wiki page during a step passed the commit check: {staged()}")
             save("Describe the route")
-            tool("step_close", "close", "S01", refused="a step never changes docs/wiki (docs/wiki/systems/route.md)")
+            tool("step_close", "close", "S01", refused=f"a step never changes docs/wiki ({page})")
             write(progress, read(progress).replace("in progress", "complete"))
             save("Step closed: M001-P001 S01")
-            if "wiki window open: update" not in tool("wiki_write", "open", "update") or tool("wiki_write", "state").strip() != "update":
+            strict = check()
+            if "FAIL wiki bundle" not in strict or path not in strict or name not in strict or deferred in strict:
+                errors.append(f"the full check of a plan without an open step must refuse the stale citations: {strict}")
+            write(tree / "tools/project.toml", 'wiki = "off"\n' + BINDINGS)
+            if "ok wiki bundle" not in check():
+                errors.append("the full check of a project with the wiki off must skip the stale citations")
+            write(tree / "tools/project.toml", BINDINGS)
+            opened = tool("wiki_write", "open", "update")
+            if "wiki window open: update" not in opened or tool("wiki_write", "state").strip() != "update":
                 errors.append("the wiki update of the plan close did not open the window")
+            if f"each one: 2\n{path}, now data/halts.toml\n{name}\n" not in opened:
+                errors.append(f"the wiki update must list each stale citation by page and line, a renamed file with its new path: {opened}")
             tool("pre_write", data=edit)
             tool("wiki_write", "read", data=edit)
-            write(tree / page, "# Route\n\nThe route holds stops.\n")
+            write(tree / page, SETUP_PAGE.replace("stops.toml", "halts.toml").replace("stop_limit", "halt_limit"))
             command("git", "add", page)
-            if "ok wiki window" not in staged():
-                errors.append(f"a commit of a wiki page inside the wiki update failed the commit check: {staged()}")
+            repaired = staged()
+            if "ok wiki bundle" not in repaired or "stale" in repaired:
+                errors.append(f"the check must pass after the wiki update repaired the citations: {repaired}")
+            if "ok wiki window" not in repaired:
+                errors.append(f"a commit of a wiki page inside the wiki update failed the commit check: {repaired}")
             tool("wiki_write", "close", refused="commit the pages before the close")
             save("Wiki update")
             tool("wiki_write", "close")
             tool("pre_write", data=edit, refused="wiki window")
             tool("wiki_write", "read", data=edit, refused="output for people")
+            fixes = "| Step | Feature | Problem | Text | Verification |\n|---|---|---|---|---|\n"
+            write(tree / plan / "plan.md", read(tree / plan / "plan.md").replace(fixes, fixes + "| S02-fix | F01 | 1 | Repair the page | COMMAND docs_lint passes |\n"))
+            write(progress, read(progress) + "| S02-fix | F01 | open | | |\n")
+            if "wiki window open: update" not in tool("wiki_write", "open", "update"):
+                errors.append("an open fix step of the plan review closed the wiki update")
+            tool("wiki_write", "close")
+            write(progress, read(progress).replace("complete", "open"))
+            write(problems, read(problems) + "- plan stopped F01 reason: later 2026-01-01\n")
+            tool("wiki_write", "open", "update")
+            tool("wiki_write", "close")
             write(tree / "tools/project.toml", 'wiki = "off"\n' + BINDINGS)
             if "wiki off" not in tool("wiki_write", "open", "update") or tool("wiki_write", "state").strip() != "closed":
                 errors.append("a wiki that is off opened a window for the update")
-            return errors, 27
+            return errors, 34
         if mode != "full":
             write(tree / guide, "# Routes\nOpen your map.\n")
             if mode in ("plan-mode", "plan-mutation"):
                 write(tree / "src/other.sample", "route\n")
             save("Clarify route instructions")
             revision = command("git", "rev-parse", "HEAD")
-            tool("step_close", "review", "S01", refused="evidence file")
+            if mode == "default":
+                tool("step_close", "review", "S01", refused="evidence file")
             tool("test", "COMMAND docs_lint passes", "--step", "S01")
-            tool("step_close", "close", "S01", refused="has no review")
+            if mode == "default":
+                tool("step_close", "close", "S01", refused="has no review")
             if mode == "plan-mutation":
                 evidence = tree / plan / "evidence/S01-test.txt"
                 write(evidence, "=== run\nname: route\nexpect: fail\nmutation: route.patch\nexit: 1\noutput:\nfailed\n=== end\n" + read(evidence))
@@ -437,7 +495,7 @@ def review_cases(mode):
                     tool("step_close", "check-problem", "N01", "re-raised Accumulated drift loses the next input")
                     status("resolve the re-raised problems")
                     return errors, 11
-                return errors, 4
+                return errors, 3
             reported = f"deferred to plan review: S01 {revision} " + ("review_mode plan" if mode.startswith("plan-") else f"isolated plain text replacements in {guide}")
             if reported not in output:
                 fail(f"an isolated guide edit did not defer to plan review: {output}")
@@ -466,17 +524,17 @@ def review_cases(mode):
             write(progress, read(progress).replace("in progress", "complete"))
             save("Step closed: M001-P001 S01")
             status(reported, "mandatory plan review")
-            unreviewed = {"boundary": "no security review: the plan touched dependency list", "plan-forced": "security: skip does not hold, the plan touched dependency list"}
-            tool("plan_close", "merge", "M001-P001", refused=unreviewed.get(mode, "run review-plan"), cwd=root)
+            forced = mode == "deferred"
+            unheld = "security: skip does not hold, the plan touched dependency list"
+            tool("plan_close", "merge", "M001-P001", refused=unheld if forced else "run review-plan", cwd=root)
             output = tool("plan_close", "reviewed")
             if reported not in output:
                 errors.append("plan review did not identify deferred work")
-            forced = mode in ("boundary", "plan-forced")
             if ("required verdicts: review security\n" if forced else "required verdicts: review\n") not in output:
                 errors.append(f"{mode}: wrong scopes of the plan review, got {output}")
-            if mode == "plan-skip" and f"security: skip. The plan merge records for the milestone review: {guide}" not in output:
+            if mode == "plan-mode" and f"security: skip. The plan merge records for the milestone review: {guide}" not in output:
                 errors.append(f"a skipped plan did not name its touched boundary path, got {output}")
-            if mode == "plan-forced" and "security: skip does not hold, the plan touched dependency list" not in output:
+            if forced and unheld not in output:
                 errors.append(f"a skipped plan with a manifest change got no security review, got {output}")
             status(reported, "tier: deep", "missing review verdict")
             revision = command("git", "rev-parse", "HEAD")
@@ -507,7 +565,7 @@ def review_cases(mode):
         tool("step_close", "review", "S01")
         revision = command("git", "rev-parse", "HEAD")
         status("step review round 1 started", "tier: deep", f"start commit: {base}", f"{revision} review <count>")
-        if "security" in command(sys.executable, "-B", "-m", "tools.progress", "status"):
+        if "security" in status():
             errors.append("a step with a manifest change demanded a security review")
         tool("routing", "review", "S01", "--scope", "security", refused="not required")
         tool("step_close", "close", "S01", refused="missing review verdict")
@@ -568,6 +626,7 @@ def review_cases(mode):
         status("uncommitted step S01: complete", "uncommitted step transition")
         save("Step closed: M001-P001 S01")
         tool("step_close", "import-problems", "plan", "1", str(report), refused="no review round")
+        tool("plan_close", "merge", "M001-P001", refused="no security review: the plan touched dependency list", cwd=root)
         tool("plan_close", "reviewed")
         revision = command("git", "rev-parse", "HEAD")
         status("no open step, run plan-close", "plan review round 1 started", "missing review verdict", "failed test names",
@@ -611,9 +670,9 @@ def review_cases(mode):
         tool("plan_close", "review-passed")
         status("plan review pass recorded")
         command("git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--squash", "plan/M001-P001", cwd=root)
-        if "uncommitted changes in the main repository" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
+        if "uncommitted changes in the main repository" not in status(cwd=root):
             errors.append("missing warning for a staged squash without PLAN_MERGE")
         write(root / ".git/PLAN_MERGE", "M001-P001\n")
-        if "interrupted plan merge" not in command(sys.executable, "-B", "-m", "tools.progress", "status", cwd=root):
+        if "interrupted plan merge" not in status(cwd=root):
             errors.append("missing interrupted plan merge")
-    return errors, 57
+    return errors, 58

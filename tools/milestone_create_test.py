@@ -3,8 +3,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools import milestone_create, plan_create, project, setup_update
-from tools._lib import PROBLEM_HEADER, ROOT, fail, read, row_errors, table_lines, write, write_bytes
+from tools import fixture, milestone_create, plan_create, project, setup_update
+from tools._lib import PROBLEM_HEADER, ROOT, fail, read, row_errors, table_lines, write
 from tools.recovery_test import BINDINGS
 
 
@@ -20,7 +20,7 @@ def selftest():
             return result.stdout.strip()
 
         def tool(name, *args, refused=""):
-            result = subprocess.run([sys.executable, "-B", "-m", "tools." + name, *args], cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+            result = fixture.call("tools." + name, *args, cwd=root)
             output = result.stdout + result.stderr
             if bool(result.returncode) != bool(refused) or refused not in output:
                 errors.append(f"{name} {args}: expected {refused or 'success'}, got {output.strip()}")
@@ -34,21 +34,20 @@ def selftest():
             git("add", "-A")
             git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", title)
 
-        def draft(name):
+        def draft(name, acceptance="TEST route passes"):
             tool("milestone_create", "draft", name)
             path = next((root / "docs/milestones").glob(f"M*-{name}.md"))
-            write(path, read(path).replace("## Goal\n", "## Goal\nDraw a route.\n").replace("\n\n## Bugs", "\n| F01 | Draw route | new | TEST route passes | | open |\n\n## Bugs"))
-            tool("milestone_create", "commit", path.name[:4])
+            write(path, read(path).replace("## Goal\n", "## Goal\nDraw a route.\n").replace("\n\n## Bugs", f"\n| F01 | Draw route | new | {acceptance} | | open |\n\n## Bugs"))
+            return tool("milestone_create", "commit", path.name[:4])
 
         def drafts():
             return [line.split()[2] for line in tool("progress", "status").splitlines() if line.startswith("draft milestone")]
 
-        for pattern in ("tools/*.py", "tools/providers/*.py"):
-            for path in ROOT.glob(pattern):
-                write_bytes(root / path.relative_to(ROOT), path.read_bytes())
+        fixture.share()
         write(root / "tools/project.toml", BINDINGS)
         write(root / ".gitignore", "__pycache__/\n")
         write(root / "docs/milestones/PROGRESS.md", "")
+        fixture.copy(root, (".vale.ini", "tools/vale/styles/Project/*.yml"))
         for name in ("AGENTS.md", "docs/LICENSES.md", "docs/design/PROJECT.md", ".agents/mcp.yaml"):
             write(root / name, "Route\n")
         for name in ("REVIEW_RULES", "WRITING_RULES"):
@@ -61,8 +60,10 @@ def selftest():
         save("Start")
         tool("progress")
         save("Progress")
-        for name in ("alpha", "beta", "gamma"):
-            draft(name)
+        draft("alpha")
+        message = draft("beta", "MANUAL device")
+        check("a draft with a manual check names the missing package bindings", all(item in message for item in ("[check_package]", "[start_script]", "project-update")))
+        draft("gamma")
         check("drafts without an order stand in id order", drafts() == ["M001", "M002", "M003"])
         write(root / "docs/milestones/PROGRESS.md", "")
         check("a PROGRESS.md without rows opens by lowest id", drafts() == ["M001", "M002", "M003"])
@@ -119,6 +120,24 @@ def selftest():
         check("an explicit id opens that draft", git("branch", "--show-current") == "milestone/M002-beta")
         tool("milestone_create", "remove", "M003")
         check("the removal of a parked draft deletes its branch", "M003" not in git("branch", "--list", "milestone/*"))
+        tool("plan_create", "start", "feature", "route")
+        plan = root / "docs/plans/M002-P001-route/plan.md"
+        text = read(plan).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.")
+        write(plan, text.replace("\n\n## Fix", "\n| S01 | F01 | Draw route | COMMAND docs_lint passes | none | standard | I01 |\n\n## Fix") + "- COMMAND docs_lint passes\n")
+        write(plan.parent / plan_create.IMPLEMENTATION, plan_create.implementation_text(plan_create.SAMPLE_ROWS))
+        tool("plan_create", "commit", refused="[check_package]")
+        check("a refused plan commit creates no worktree", not (root / ".worktrees/M002-P001").exists())
+        check("the progress check passes with a draft plan that no commit holds", "progress ok" in tool("progress", "check"))
+        bindings = root / "tools/project.toml"
+        write(bindings, read(bindings) + '[start_script]\nwindows = "bat"\nlinux = "sh"\nmacos = "sh"\n[check_package]\nbuild = "docs_lint"\nagent_port = 47800\n'
+              'settle_seconds = 1\nfiles = { device = "src/route.sample" }\nprograms = { device = "device" }\n')
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "Bind the manual package", "--", "tools/project.toml")
+        tool("plan_create", "commit")
+        tree = root / ".worktrees/M002-P001"
+        result = fixture.call("tools.step_close", "start", "S01", cwd=tree if tree.is_dir() else root)
+        check(f"the first step of a committed plan starts in its worktree: {result.stdout}{result.stderr}", result.returncode == 0)
+        result = fixture.call("tools.progress", "status", cwd=tree if tree.is_dir() else root)
+        check(f"the status of a started step names it: {result.stdout}{result.stderr}", "step S01: in progress" in result.stdout)
     if errors:
         fail("milestone_create selftest failed:\n" + "\n".join(errors))
     print("milestone_create selftest passed")

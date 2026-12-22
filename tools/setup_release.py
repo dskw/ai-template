@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from tools import migrate
+from tools import migrate, selftests
 from tools._lib import ROOT, Fail, branch, dirty_files, fail, head, main, write, write_bytes
 from tools.build_wiki_bundle import LIBRARIES
 from tools.wiki_write import STARTER, starter_name
@@ -374,7 +374,11 @@ def check(path, previous, oldest=None, reason=None):
             fail(f"maintainer file in the ZIP: {name}")
     tool(ROOT, "check")
     # one pass over each selftest, side by side
+    if not selftests.recording():
+        fail("the release check compares the selftest map: run it in the template with a Python that has sys.monitoring")
     tool(ROOT, "selftests")
+    if "tools/selftests.toml" in dirty_files():
+        fail("tools/selftests.toml is stale: the full run of the selftests changed it. Commit the file and check the release again")
     if not previous:
         print("No previous release. Check the first upgrade with a local fixture.")
         previous = fixture(files, path)

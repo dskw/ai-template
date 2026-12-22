@@ -2,6 +2,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import fixture
 from tools._lib import ROOT, fail, run, write, write_bytes
 
 
@@ -32,7 +33,7 @@ def selftest():
             args = [sys.executable, "-B", "-m", "tools.licenses"]
             if notices:
                 args.append("notices")
-            code, output = run(args, cwd=root)
+            code, output = fixture.shell(args, cwd=root)
             cases[title] = code == (0 if success else 1) and expected in output and "Traceback" not in output
             return output
 

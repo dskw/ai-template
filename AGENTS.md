@@ -36,7 +36,7 @@ Run `python -m tools.progress status` at session start when no hook injected its
 - `experiment-run`: list, run, pause or resume an experiment.
 - `experiment-close`: preview cleanup, verify retained results and close an experiment.
 - `review-step`: reviews the step in progress. `step-run` calls it.
-- `overview`: lists open and draft milestones with their active plans, then shows the next action and progress.
+- `overview`: lists open and draft milestones with their open and draft plans and the progress, then names the next action.
 - `progress-show`: shows the open milestone with one progress bar per plan. Use it when the user asks for the progress.
 - `plan-replan`: changes a running plan or an acceptance with an approved edit, or stops the plan. Use it when a step cannot pass, a step is missing or a check is wrong.
 - `plan-close`: closes a plan when no step is open, first in its worktree, then in the main repository.
