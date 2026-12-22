@@ -24,7 +24,7 @@ The format and the rules of a plan file are in `docs/rulesets/PLAN_RULES.md`, se
 14. For a fix plan, continue at step 16. Run `python -m tools.plan_create reviewed`. Follow the routing rules D2527 to D2536 in `docs/rulesets/SETUP_RULES.md` without `--task`. Start a fresh `reviewer` on the tier `standard` for document review with the path of `plan.md`. Include `implementation.md`, the test rules, architecture rules and dependencies in the scope. Keep the context index out of the task.
 15. Fix each problem in the draft. When the review posted an `Important` problem, run step 14 again for the answers and the changed lines only, up to three reviews. Follow the section Document review of `docs/rulesets/RESEARCH_RULES.md`.
 16. Run `python -m tools.plan_create commit`. Fix each item that it names and run it again. It creates the branch and the worktree of the plan and prints the folder.
-17. Tell the user the folder of the worktree. With lead teams, continue with `team-run`. Otherwise a session that works in that folder runs the steps of the plan.
+17. Tell the user the folder of the worktree. A session in that folder runs the steps of the plan.
 
 ## Ids
 - Feature plan: take the features with the state `open` or `in progress` that no active plan holds, in id order, unless the user names different features. A feature of the type `refactor` that they need can join the plan. Its steps come first.

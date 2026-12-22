@@ -31,7 +31,7 @@ from tools._lib import (
 GENERATED_MESSAGE = "Generated file. Edit the source and run the generator."
 OUTSIDE_MESSAGE = "Outside the repository. An agent writes only inside the repository, a temporary file into its tmp folders."
 TOOL_MESSAGE = "Write protected. Every write to this file goes through a tool, see docs/rulesets/ACCESS_RULES.md."
-ORCHESTRATOR_MESSAGE = "The main session orchestrates and writes no source or test file, see D2552 and D2557 of docs/rulesets/SETUP_RULES.md. Start a lead for this work with the skill team-run."
+ORCHESTRATOR_MESSAGE = "The main session cannot write source or test files here. Follow the delegation rules in docs/rulesets/SETUP_RULES.md (D2552 and D2557)."
 # a provider whose hook input names no agent, or that runs no lead team: its main session keeps its writes
 NO_TEAM_HOOKS = ("antigravity", "pi")
 # the first write of an agent binds it to the root of that write; a binding older than this many seconds goes away

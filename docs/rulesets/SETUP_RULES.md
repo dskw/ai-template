@@ -72,13 +72,13 @@
 
 | ID | Rule |
 |---|---|
-| D2551 | A provider runs lead teams when `routing capabilities` prints `teams` as true. The depth of the provider is then 2 or more and `teams` of `tools/project.toml` is on. Confirm in the client that an agent can start agents. |
-| D2552 | With lead teams, the main session orchestrates from the main repository. It writes no source and no test file and leaves implementation, fixes and verification to the leads. As a safeguard, the write hook refuses such a write of its edit tools where the hook input names agents. An unfinished merge in the main repository lifts the refusal. |
-| D2553 | The orchestrator starts one `lead` per plan worktree and per work that no plan binds. It asks the user, runs each command with an answer and runs each merge, one at a time. |
+| D2551 | Start leads only through `team-run` when the user invokes `/team-run` or clearly asks for team coordination. A provider supports lead teams when `routing capabilities` prints `teams` as true. The depth of the provider is then 2 or more and `teams` of `tools/project.toml` is on. Confirm in the client that an agent can start agents. |
+| D2552 | During `team-run`, the main session orchestrates from the main repository. It writes no source and no test file and leaves implementation, fixes and verification to the leads. With `teams` on, the write hook also protects source and test files outside `team-run` where the hook input names agents. An unfinished merge in the main repository lifts the refusal. |
+| D2553 | The orchestrator starts one `lead` per requested plan worktree or requested goal outside a plan. It asks the user, runs each command with an answer and runs each merge, one at a time. |
 | D2554 | A lead takes the part of the main session in its worktree. It writes within its scope, starts its own agents and keeps the integration. Where a rule names the `implementor`, the lead can do that work itself. A fresh `reviewer` then does each check that a rule gives the main session. One agent writes in a worktree at a time. A lead never starts a lead. |
 | D2555 | Give each lead its number of agents. The leads, their agents and the excerpt workers together stay within the limit of D2535. |
-| D2556 | Work that no plan binds runs in the worktree of `python -m tools.team open NAME`. `close NAME` merges it after the check and the suite pass on the merged tree. `drop NAME` deletes it. No step gate and no plan review applies to it. The status of the main repository lists each open team work. Finish the close of a plan before a team close. Close or drop each team work before the milestone closes. |
-| D2557 | Without lead teams, one session per worktree runs the work as the status prints it. |
+| D2556 | During `team-run`, work that no plan binds runs in the worktree of `python -m tools.team open NAME`. `close NAME` merges it after the check and the suite pass on the merged tree. `drop NAME` deletes it. No step gate and no plan review applies to it. The status of the main repository lists each open team work. Finish the close of a plan before a team close. Close or drop each team work before the milestone closes. |
+| D2557 | By default, one session per worktree runs the work as the status prints it. |
 
 | Client | Model selection |
 |---|---|
