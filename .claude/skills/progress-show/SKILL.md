@@ -1,6 +1,6 @@
 ---
 name: progress-show
-description: Shows the progress of the open milestone with one feature line and one progress bar per plan. Use it when the user asks for the progress or an overview of the milestone.
+description: Shows the progress of the open milestone with one feature line and one progress bar per plan. Use it when the user asks for progress on the open milestone.
 ---
 # progress-show
 

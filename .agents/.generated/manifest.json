@@ -1,5 +1,5 @@
 {
-  "source_hash": "6e6f87414a9a52bd3199162e7159d8fcdc16c018e76447dd56376443c7487426",
+  "source_hash": "dd921b16a35ddbe9d9e701e62f3019b22db338fd2c15c9f754d6c08b28c6f976",
   "files": [
     ".agents/agents/implementor.md",
     ".agents/agents/lead.md",
@@ -33,6 +33,7 @@
     ".claude/skills/milestone-close/SKILL.md",
     ".claude/skills/milestone-create/SKILL.md",
     ".claude/skills/milestone-propose/SKILL.md",
+    ".claude/skills/overview/SKILL.md",
     ".claude/skills/plan-close/SKILL.md",
     ".claude/skills/plan-create/FIX.md",
     ".claude/skills/plan-create/SKILL.md",
