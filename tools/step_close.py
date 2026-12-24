@@ -603,13 +603,18 @@ def close(step_id, answer, by=None):
         if error:
             errors.append(error)
     elif check_type == "COMMAND":
-        code, output = test.execute(check_type, name, plan, step_id)
-        if code != 0:
-            errors.append(f"the verification '{step['Verification']}' fails:\n{output}")
+        if note := test.evidence_pass(plan, step_id, check_type, [name]):
+            print(note)
+        else:
+            code, output = test.execute(check_type, name, plan, step_id)
+            if code != 0:
+                errors.append(f"the verification '{step['Verification']}' fails:\n{output}")
     # one call of the runner: the verification and each test file that the step changed or added
     names = [name] if check_type == "TEST" and not target else []
     changed = test.changed_tests(step_base(problems, step_id))
-    if names or changed:
+    if (names or changed) and (note := test.evidence_pass(plan, step_id, "TEST", names, changed)):
+        print(note)
+    elif names or changed:
         code, output = test.execute("TEST", names, plan, step_id, changed=changed)
         if code != 0:
             errors.append(f"the tests {' '.join(names)} fail:\n{output}")

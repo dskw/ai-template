@@ -18,7 +18,7 @@ npm install rewrites the lockfile and breaks CI.
 
 | ID | Rule |
 |---|---|
-| D2300 | `type` is `user`, `feedback`, `project` or `reference`. `source` is a plan id or `user`. |
+| D2300 | `type` is `user`, `feedback`, `project`, `reference` or `permission`. An entry that grants the agent something is a `permission`, and the memory lint refuses it without `valid-until`. `source` is a plan id or `user`. |
 | D2301 | The title is the index summary. It has max 12 words. |
 | D2302 | An entry has max 15 body lines, one fact and ASCII characters only. |
 | D2303 | The index has max 100 lines. `python -m tools.memory_index` writes it. |

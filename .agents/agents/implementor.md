@@ -34,10 +34,10 @@ The task names nothing that this procedure reads itself. Read the memories, the 
 5. Do the `Action` of each dependency row of the step. The step can meet the trigger of a row that it does not name. Then do the action of that row too and name the row in your notes.
 6. Implement the task. Write no doc comment and no narrative comment unless a tool requires it. Record needs outside the step in `extensions.md` with their original source under D803. Leave them for plan close.
 7. Never write a memory entry, a milestone file, a setup finding or a setup path of `docs/rulesets/REVIEW_RULES.md` in the worktree of a plan. Add a row to `extensions.md` with the prefix `Memory:` or `Setup:` instead.
-8. Run the verification of the step with `python -m tools.test "<check>" --step <step>`, the check as the step row holds it. Leave the evidence file uncommitted: the step tool commits it.
-9. Run the tests whose files you changed or added in one call: `python -m tools.test <name> [<name> ...]`. Run no other test.
-10. For a fix plan step, follow `.agents/cases/fix-plan-step.md`.
-11. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
+8. For a fix plan step, follow `.agents/cases/fix-plan-step.md`.
+9. Commit the work with a message of your own. The commit hook runs the full check, so run no manual `python -m tools.check` before a commit.
+10. Run the verification of the step on the committed tree with `python -m tools.test "<check>" --step <step>`, the check as the step row holds it. Leave the evidence file uncommitted: the step tool commits it.
+11. Run the tests whose files you changed or added in one call: `python -m tools.test <name> [<name> ...] --step <step>`. Run no other test. After a fix of a failed run, commit the fix and run both again.
 12. End with the report as your final text. When the stop hook refuses, wait for the run or commit the change that it names, then end again.
 
 ## Regression search
@@ -58,7 +58,7 @@ The best code is the code that the step never writes.
 
 ## Runs
 - The test tool writes the full log into the folder `tmp/logs/` of the plan folder.
-- When a run takes longer than the seconds of `test_run_limit` in `tools/project.toml`, report the hang.
+- When a run takes longer than the seconds of its limit in `tools/project.toml`, report the hang. The limit is `on_demand_run_limit` for a check of `on_demand` when the bindings hold it, else `test_run_limit`.
 - Never start a second build while a build runs. It only waits on the build lock.
 - Run each performance check with the wait mode of the performance tool, for example `--wait <minutes>`. It waits for a quiet machine and repeats a measurement that a build met. Never write an own wait loop.
 - Never run a failed test again by hand to make a gate pass. The test tool runs it again and reports whether it fails each time or only in some runs.

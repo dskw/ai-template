@@ -7,7 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from tools._lib import Fail, fail, main
+from tools._lib import Fail, fail, main, system_temp
 from tools.agent_report import count, rate_limits
 from tools.benchmarks.claude import _OS_KEYS, validate_prompt
 from tools.benchmarks.trials import WINDOWS
@@ -44,7 +44,7 @@ def _command(executable, args):
 def _run(executable, args, timeout, prompt=""):
     command, env = _command(executable, args)
     try:
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=system_temp()) as folder:
             result = subprocess.run(command, input=prompt, encoding="utf-8", capture_output=True,
                                     cwd=folder, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -151,7 +151,7 @@ def _meter(executable):
     _subscription(executable)
     command, env = _command(executable, ["app-server", "--listen", "stdio://", *_SETTINGS])
     try:
-        with tempfile.TemporaryDirectory() as folder, subprocess.Popen(
+        with tempfile.TemporaryDirectory(dir=system_temp()) as folder, subprocess.Popen(
             command, cwd=folder, env=env, encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         ) as process:

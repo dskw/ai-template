@@ -35,7 +35,7 @@ The caller gives you:
 11. In a later round, check each problem of the round before against the new diff and its answer.
 
 ## Runs
-- When a tool prints `still running`, call the `wait` mode of the same tool with the same `--worktree`, for example `python -m tools.test --review --worktree <worktree> wait`, until it prints the result. When a run takes longer than the seconds of `test_run_limit` in `tools/project.toml`, report the hang.
+- When a tool prints `still running`, call the `wait` mode of the same tool with the same `--worktree`, for example `python -m tools.test --review --worktree <worktree> wait`, until it prints the result. When a run takes longer than the seconds of its limit in `tools/project.toml`, report the hang. The limit is `on_demand_run_limit` for a check of `on_demand` when the bindings hold it, else `test_run_limit`.
 - Never change the folder for a test run. The option `--worktree` runs the tests in the worktree of the plan; a run without it tests the code of the main repository.
 - The test tool writes the full log into the folder `tmp/logs/` of the plan folder; read a result there.
 

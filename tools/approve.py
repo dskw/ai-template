@@ -1,4 +1,6 @@
+import os
 import re
+from pathlib import Path
 
 from tools._lib import (
     BUG_HEADER,
@@ -39,6 +41,7 @@ from tools._lib import (
     take_option,
     unclean,
     user_reason,
+    write,
 )
 
 MILESTONE_ID = re.compile(r"M\d{3}")
@@ -164,6 +167,8 @@ def edit(target, answer):
     """Opens the plan file or the milestone file of `target` for the next commit. The record holds the reason of the
     user. The commit check validates the edit, and the next commit closes the files again."""
     require_branch()
+    if target.replace("\\", "/").lower().startswith("docs/design/"):
+        return design_edit(target.replace("\\", "/"), answer)
     if not clean_tree():
         fail(unclean())
     if MILESTONE_ID.fullmatch(target):
@@ -188,6 +193,75 @@ def edit(target, answer):
         path = problems.path
     commit(f"Approval recorded: {target} edit", [path], verify=False)
     print(f"edit approved: {' '.join(edit_files(target))} take the next commit, the commit check validates them")
+
+
+def design_path(target):
+    """The file or the folder under the design folder that an approved edit opens, or None for another path."""
+    path = os.path.normpath(target).replace("\\", "/")
+    inside = path.lower().startswith("docs/design/") and path == path.strip() and not re.search(r"[\x00-\x1f]", path)
+    return path + ("/" if target.endswith("/") else "") if inside else None
+
+
+def design_edit(target, answer):
+    """Opens one file or one folder of the design until the first commit that changes it. The approval commit holds
+    the reason of the user and the tree of its parent, so a change of the work tree and of the index stays as it is."""
+    path = design_path(target)
+    if not path:
+        fail("a design edit names one file or one folder under docs/design/")
+    reason = user_reason(answer, f"Why does the user approve a write of the agent to {path}?")
+    subject = f"Approval recorded: {path} edit"
+    git("update-ref", "-m", subject, "HEAD", git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", subject, "-m", reason))
+    print(f"edit approved: {path} takes the writes of the agent until the first commit that changes it")
+
+
+def design_cases():
+    """The design guard through Git: a project in its initialization takes each write. After the commit of the bindings
+    a write needs the approval, which holds beside an unclean tree and across a commit of another file, also for a path
+    with a space. The first commit that changes the approved path ends it."""
+    import subprocess
+    import tempfile
+
+    from tools import fixture
+
+    errors = []
+    author = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        name = root / "docs/design/route plan.md"
+
+        def save(title, *names):
+            for args in (["add", "--", *names], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", title]):
+                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+        def expect(title, refused):
+            result = fixture.call("tools.pre_write", "docs/design/route plan.md", cwd=root)
+            if result.returncode != (2 if refused else 0):
+                errors.append(f"{title}: exit code {result.returncode}, expected refused {refused}: {result.stderr}")
+
+        fixture.share()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+        write(name, "Route\n")
+        save("Design", "docs/design")
+        expect("a design write before the commit of the bindings", False)
+        write(root / "tools/project.toml", 'main_branch = "main"\n')
+        save("Project initialized", "tools/project.toml")
+        expect("a design write without an approval", True)
+        write(root / "notes.txt", "open\n")
+        result = fixture.call("tools.approve", "docs/design/route plan.md", "edit", "--answer", "The route plan needs the new stop", cwd=root, env=author)
+        if result.returncode:
+            errors.append(f"the approval of a design path beside an unclean tree: {result.stdout}{result.stderr}")
+        expect("a design write after its approval", False)
+        write(name, "Route with a stop\n")
+        save("Notes", "notes.txt")
+        expect("a design write after a commit of another file", False)
+        save("Design changed", "docs/design")
+        expect("a design write after the commit of the approved path", True)
+        fixture.call("tools.approve", "docs/design/route plan.md", "edit", "--answer", "The route plan needs a second stop", cwd=root, env=author)
+        expect("a design write after a second approval", False)
+        write(root / "notes.txt", "closed\n")
+        save("Step closed: M001-P001 S01", "notes.txt")
+        expect("a design write after a step close that left the approved path unchanged", True)
+    return errors
 
 
 def selftest():
@@ -222,9 +296,13 @@ def selftest():
     milestone = {"meta": {"id": "M001"}, "features": [feature], "bugs": [], "records": []}
     if not milestone_change_errors(milestone, {**milestone, "features": [{**feature, "Acceptance": "TEST other passes"}]}, "M001.md"):
         errors.append("a changed done feature")
+    paths = [design_path(name) for name in ("docs/design/PROJECT.md", "docs/design/ui/", "docs/design/../rulesets/A.md", "docs/design/a b.md", "docs/design", "docs/design/a\nb.md")]
+    if paths != ["docs/design/PROJECT.md", "docs/design/ui/", None, "docs/design/a b.md", None, None]:
+        errors.append(f"the path of a design edit: {paths}")
+    errors += design_cases()
     if errors:
         fail("approve selftest failed:\n" + "\n".join(errors))
-    print("approve selftest passed: 8 checks")
+    print("approve selftest passed: 17 checks")
 
 
 def run(args):
@@ -234,7 +312,7 @@ def run(args):
     if len(args) == 2 and args[1] == "edit":
         return edit(args[0], answer)
     if len(args) != 2:
-        fail('usage: python -m tools.approve <plan> <step|close> [--answer yes|no] | <plan or milestone> edit --answer "<reason of the user>" | selftest')
+        fail('usage: python -m tools.approve <plan> <step|close> [--answer yes|no] | <plan, milestone or path under docs/design/> edit --answer "<reason of the user>" | selftest')
     plan = require_plan()
     if plan["id"] != args[0]:
         fail(f"the active plan is {plan['id']}")

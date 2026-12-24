@@ -220,6 +220,7 @@ stateDiagram-v2
 | `approved <step or close> <hash>`, `rejected <step or close> <hash>` | `approve` |
 | `manual passed <id> <check> <hash>`, `manual failed <id> <check> <hash>` | `step_close close`, `plan_close check` |
 | `on demand passed <id> <check> <hash>`, `on demand failed <id> <check> <hash>` | `test --step`, `plan_close check`, `milestone_close check` |
+| `suite passed <id> suite <hash>`, `suite failed <id> suite <hash>`, `command passed <id> <command> <hash>`, `command failed <id> <command> <hash>` | `test`, `plan_close reviewed`, `plan_close merge` |
 | `plan manual passed <check> <hash>`, `plan manual failed <check> <hash>` | `plan_close check` |
 | `milestone manual passed <feature> <check> <hash>`, `milestone manual failed <feature> <check> <hash>` | `milestone_close check` |
 | `bug verified <bug>` | `plan_close verify-bug` |

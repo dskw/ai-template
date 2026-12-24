@@ -70,12 +70,20 @@ Full agents follow this section. The main session and excerpt-only workers skip 
 
 ## Memory
 - Read `docs/MEMORY.md` at session start when no hook injected it. Open an entry file only when its index line is relevant to the task.
-- Save a memory when the user corrects you, confirms an approach that is not obvious, or makes a decision that the code does not show.
-- Save a memory when you find an environment fact that a later session must find again without it.
-- Never save progress, status, architecture, file paths, bug fixes, a rule of the conventions or a fact that the code shows.
+- Route each instruction of the user and each piece of knowledge with the first row that fits:
+
+| # | Input | Destination |
+|---|---|---|
+| 1 | A decided change of what the product is or does. | `docs/design/`. When the write hook refuses, show the user the proposed text. |
+| 2 | An undecided feature. | A feature or an extension when it fits the open milestone, else `idea-add`. |
+| 3 | An instruction without an end that binds the work on the project, a procedure or the use of a tool. The output and the behaviour of the session are row 5. | A row of Work rules in `docs/rulesets/PROJECT_RULES.md`, after the user approves its text. |
+| 4 | A need of every project. | `setup-finding`. |
+| 5 | An instruction with an end, a permission, or an instruction on the output or the behaviour of the session. | `memory-save`, with `valid-until` for an end. A permission has the type `permission`. |
+| 6 | A fact about the user or the environment that a later session must find again. | `memory-save`. |
+| 7 | Progress, status, architecture, a file path, a bug fix, a rule of a ruleset or a fact that the code shows. | None. |
+
 - A memory is a hint to verify, not a fact. When the code contradicts it, correct or delete it in the same turn.
 - Write memory files through `memory-save` only. Never edit `docs/MEMORY.md` by hand.
-- Never save an idea for a feature as a memory. Use `idea-add`.
 
 ## Language
 Every text follows the writing rules of `docs/rulesets/WRITING_RULES.md`.

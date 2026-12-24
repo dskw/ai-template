@@ -20,6 +20,10 @@ if sys.argv[1:] == ["--list"]:
 names = sys.argv[1:]
 Path("selected").write_text(json.dumps(names), encoding="utf-8")
 mode = Path("mode").read_text(encoding="utf-8")
+if mode == "slow":
+    import time
+    time.sleep(2)
+    mode = "clean"
 if mode == "graphics":
     from tools.test import load_project, slot_holders
     if not slot_holders(load_project()):
@@ -136,7 +140,7 @@ extensions = [".py", ".ts"]
             result = fixture.call(module, *args, cwd=root if "--worktree" in args else cwd)
             text = result.stdout + result.stderr
             ran = json.loads(read(marker)) if marker.exists() else None
-            if result.returncode != code or output not in text or ran != selected:
+            if (result.returncode != code if code is not None else not result.returncode) or output not in text or ran != selected:
                 errors.append(f"{mode} {args}: selected {ran}, exit {result.returncode}: {text}")
 
         count += 1
@@ -208,6 +212,9 @@ extensions = [".py", ".ts"]
         check("clean", "test_perf", "test_save", code=1, output="runs alone")
         check("graphics", "--review", *chosen, "test_save", selected=["tests.test_file test_save"])
         check("clean", "test_save", module="gate", selected=["tests.test_file test_save", "tests.test_file test_load"], output="skipped the on-demand check")
+        write(tree / "tools/project.toml", "on_demand_run_limit = 30\n" + limits.replace("graphics_tests", "unused") + catalogue + bindings.replace("test_run_limit = 10", "test_run_limit = 1"))
+        check("slow", "test_perf", selected=["tests.test_file test_perf"], output="passed 1")
+        check("slow", "test_load", code=None, selected=["tests.test_file test_load"], output="hang: the run reached the time limit of 1 seconds")
     return errors, count
 
 

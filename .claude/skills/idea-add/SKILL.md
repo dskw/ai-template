@@ -12,6 +12,5 @@ The ideas file and its rules are in `docs/rulesets/MILESTONE_RULES.md`, section 
 3. Run `python -m tools.ideas add "<idea>" <user|agent|extension-id>`. It takes the next id and commits the file.
 
 ## Rules
-- Never save an idea as a memory.
+- The routing table of the section Memory in `AGENTS.md` decides what an idea is. A decided change of the product goes to the design, not to the ideas.
 - An idea that extends an existing idea changes its text with `idea-edit`. It gets no new row.
-- An idea that fits the open milestone becomes a feature or an extension, not an idea.

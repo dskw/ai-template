@@ -42,6 +42,7 @@ The procedure and the formats are in `BINDINGS.md` beside this file.
 | 17 | Which model runs each of the tiers `light`, `standard` and `deep` for each cloud provider? | single choice per cloud provider | For Codex, the models and efforts in `BINDINGS.md`. For other cloud providers, the small, the middle and the largest model. The model of the session for each tier. Models that the user names. |
 | 18 | Which trust boundaries does the product have? | multiple select | The derived boundaries, for example messages of other machines, a server, a local control socket and outside files. None. |
 | 19 | Who confirms a step close after the answer of the user in the chat? | single choice | `prompt`: the permission prompt asks again, the default. `agent`: the session passes the answer of the chat. |
+| 20 | Can the agent write `docs/design/` in general? | single choice | `approval`: only after the user approves a scoped write, the default. `agent`: in general. With `approval`, the design subfolders that the agent can always write, or none. |
 
 Ask question 1 only when `docs/design/` holds no document.
 

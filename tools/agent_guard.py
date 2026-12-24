@@ -45,6 +45,16 @@ OUTSIDE_VARIABLES = re.compile(
     r"|\$env:(?:TEMP|TMP|USERPROFILE|APPDATA|LOCALAPPDATA|HOME)\b",
     re.IGNORECASE,
 )
+# a variable that names the temporary folder of the system, in its exact case
+TEMP_VARIABLES = re.compile(r"\$\{?(?:TEMP|TMP|TMPDIR)\b|%(?:TEMP|TMP)%|\$env:(?:TEMP|TMP)\b")
+TEMP_ROOT = re.compile(r"/(?:var/)?tmp(?:/|$)")
+# the words of a command: a redirect, a separator of two commands, or a word with its quoted parts
+WORD = re.compile(r"""\d*>>?|[;&|()`\n]+|(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|<>()`"'])+""")
+# a command that changes into a folder, or that creates, copies or moves files into its arguments
+TEMP_COMMANDS = {
+    "cd", "pushd", "set-location", "sl", "mkdir", "md", "touch", "cp", "mv", "tee", "ln", "install", "rsync", "copy", "xcopy",
+    "robocopy", "move", "new-item", "ni", "copy-item", "move-item", "out-file", "set-content", "add-content",
+}
 
 
 def toolchain_folders():
@@ -109,6 +119,36 @@ def outside_paths(command):
         if not inside(native(token), folders):
             found.append(token)
     return found
+
+
+def temp_paths(command, environ=os.environ):
+    """The places of the temporary folder of the system that a command writes or works in: a redirect target, the
+    target of a change of folder and an argument of a command that creates or copies files. A place is a variable,
+    `/tmp` or a path below the value of a temporary variable. A path in a text, a pattern or a command of another
+    machine is none, and a path inside the repository is none."""
+    folders = [environ[key] for key in ("TMPDIR", "TEMP", "TMP") if environ.get(key)]
+    found, words, target = [], [], False
+    for word in WORD.findall(command):
+        if word.endswith(">"):
+            target = True
+            continue
+        if word[0] in ";&|()`\n":
+            words, target = [], False
+            continue
+        words.append(word)
+        token = word[1:-1] if word[0] in "\"'" and word[-1] == word[0] else word
+        token = token.partition("=")[2] if token.startswith("-") and "=" in token else token
+        name = re.sub(r"\.exe$", "", re.split(r"[\\/]", words[0])[-1].lower())
+        place = TEMP_VARIABLES.match(token) or (is_path(token) and not inside(native(token), [str(main_root())]) and (TEMP_ROOT.match(token) or inside(native(token), folders)))
+        if place and (target or (len(words) > 1 and name in TEMP_COMMANDS)):
+            found.append(token)
+        target = False
+    return list(dict.fromkeys(found))
+
+
+def temp_refusal(command, environ=os.environ):
+    found = temp_paths(command, environ)
+    return f"A temporary file goes into a tmp folder of the repository (D1512), never into the temporary folder of the system: {', '.join(found)}" if found else None
 
 
 # a command that starts with a change into a folder: the folder is the root of the work of the command
@@ -190,7 +230,7 @@ def answer_refusal(agent, command):
     return None
 
 
-def delegate(root, args, data):
+def delegate(root, args, data, show=True):
     """Runs the guard of another root with the same hook input and returns its exit code."""
     result = subprocess.run(
         [sys.executable, "-m", "tools.agent_guard", *args],
@@ -199,8 +239,9 @@ def delegate(root, args, data):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    sys.stdout.write(result.stdout.decode("utf-8", errors="replace"))
-    sys.stderr.write(result.stderr.decode("utf-8", errors="replace"))
+    if show:
+        sys.stdout.write(result.stdout.decode("utf-8", errors="replace"))
+        sys.stderr.write(result.stderr.decode("utf-8", errors="replace"))
     return result.returncode
 
 
@@ -317,9 +358,36 @@ def selftest():
     for command, refused in commands:
         if (allowed_refusal("reviewer", meta, command) is not None) != refused:
             errors.append(f"reviewer command {command}: refused {not refused}, expected {refused}")
+    outside = os.path.join(os.path.dirname(main_root()), "scratch").replace("\\", "/")
+    temp_cases = (
+        ("python run.py > /tmp/run.log", ["/tmp/run.log"]),
+        ("python run.py 2>>$TMPDIR/run.log", ["$TMPDIR/run.log"]),
+        ("cd /tmp && ls", ["/tmp"]),
+        ("git status; mkdir -p %TEMP%/run $env:TMP/run ${TMP}", ["%TEMP%/run", "$env:TMP/run", "${TMP}"]),
+        (f'cp docs/a.md "{outside}/a b.log"', [f"{outside}/a b.log"]),
+        (f"Copy-Item a.md --destination={outside}/a.md", [f"{outside}/a.md"]),
+        ('git commit -m "Keep logs out of /tmp"', []),
+        ('rg "/tmp/" src', []),
+        ("docker exec box ls /tmp", []),
+        ('ssh host "mkdir /tmp/run"', []),
+        ("tmp=build; mkdir $tmp %temp% $env:temp", []),
+        ("ls $TMPDIR /var/tmp", []),
+        (f"cp {outside}-other/run.log docs/milestones/tmp/run.log > /dev/null", []),
+        (f"mkdir {main_root().as_posix()}/docs/milestones/tmp/run", []),
+    )
+    for command, wanted in temp_cases:
+        if temp_paths(command, {"TEMP": outside}) != wanted:
+            errors.append(f"the temporary paths of {command}: {temp_paths(command, {'TEMP': outside})}, expected {wanted}")
+    for title, command, wanted in (
+        ("a redirect of the main session into the temporary folder", "python run.py > /tmp/run.log", 2),
+        ("a text of the main session that names the temporary folder", 'git commit -m "Keep logs out of /tmp"', 0),
+    ):
+        code = delegate(ROOT, ["bash"], {"tool_input": {"command": command}}, show=False)
+        if code != wanted:
+            errors.append(f"{title}: exit code {code}, expected {wanted}")
     if errors:
         fail("agent_guard selftest failed:\n" + "\n".join(errors))
-    print(f"agent_guard selftest passed: {len(ANSWER_CASES)} answer commands with both confirmation settings, {len(commands)} reviewer commands")
+    print(f"agent_guard selftest passed: {len(ANSWER_CASES)} answer commands with both confirmation settings, {len(commands)} reviewer commands, {len(temp_cases)} temporary folder commands")
 
 
 def run(args):
@@ -349,7 +417,10 @@ def run(args):
         print(refusal, file=sys.stderr)
         return 2
     if not agent:
-        return 0
+        refusal = temp_refusal(command) if tool_type == "bash" else None
+        if refusal:
+            print(refusal, file=sys.stderr)
+        return 2 if refusal else 0
     paths = []
     if tool_type == "bash":
         root, command = work_root(command)

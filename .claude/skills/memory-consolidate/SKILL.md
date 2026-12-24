@@ -12,9 +12,10 @@ The limits are in `docs/rulesets/MEMORY_RULES.md`, section Local memory.
 3. Review each entry whose `source` is the closing plan and each stale entry.
 4. Decide for each entry: confirm, rewrite or delete.
 5. Delete an entry that the code or a ruleset file now shows.
-6. Merge entries that overlap into one entry.
-7. Remove narrative from an entry. Keep the fact.
-8. For a confirmed or rewritten entry, set `modified` to the date and the time of now.
-9. When the index is over its limit, merge or delete entries until it fits.
-10. Run `python -m tools.memory_index`.
-11. Run `python -m tools.memory_lint --strict`. Fix each item that it names.
+6. Find each entry without `valid-until` that fits row 3 of the routing table of the section Memory in `AGENTS.md`. Propose it to the user as a row of Work rules in `docs/rulesets/PROJECT_RULES.md`. After the approval, write the row and delete the entry.
+7. Merge entries that overlap into one entry.
+8. Remove narrative from an entry. Keep the fact.
+9. For a confirmed or rewritten entry, set `modified` to the date and the time of now.
+10. When the index is over its limit, merge or delete entries until it fits.
+11. Run `python -m tools.memory_index`.
+12. Run `python -m tools.memory_lint --strict`. Fix each item that it names.

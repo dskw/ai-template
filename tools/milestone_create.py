@@ -1,9 +1,13 @@
+import re
+
 from tools import check_package, progress, project
 from tools._lib import (
     FEATURE_TYPES,
     MILESTONE_FILE,
     MILESTONES,
+    ROOT,
     TEXT_LIMITS,
+    any_match,
     commit,
     fail,
     find_milestone,
@@ -19,10 +23,12 @@ from tools._lib import (
     open_milestone,
     parse_check,
     plans,
+    read,
     rel,
     require_branch,
     require_main,
     save_milestone,
+    section,
     today,
     tool_git,
     words,
@@ -50,18 +56,6 @@ closed:
 
 ## Out of scope
 """
-
-
-def section(text, heading):
-    lines = text.split("\n")
-    if f"## {heading}" not in lines:
-        return None
-    body = []
-    for line in lines[lines.index(f"## {heading}") + 1 :]:
-        if line.startswith("## "):
-            break
-        body.append(line)
-    return "\n".join(body).strip()
 
 
 def validate(milestone, all_milestones, draft=True):
@@ -240,6 +234,45 @@ def order(ids):
         print("the order is unchanged")
 
 
+# the places beside the milestone files whose tracked Markdown files can name a draft, and the records in them that keep their text
+RENUMBER_SCOPE = ["docs/research", "docs/memories", "docs/MEMORY.md", "docs/ARCHITECTURE.md", "docs/IDEAS.md", "docs/design", "docs/plans"]
+RENUMBER_KEPT = ["docs/plans/archive/**", "docs/plans/*/evidence/**"]
+
+
+def renumber():
+    """Gives the drafts their own ids in the opening order. It renames each draft file and rewrites each mention of
+    a changed id in the tracked Markdown files of `RENUMBER_SCOPE`, the drafts and the open milestone file. An open or
+    closed milestone keeps its id, and a closed or archived record keeps its text."""
+    require_branch()
+    found = drafts()
+    ids = {old["id"]: new for old, new in zip(found, sorted(m["id"] for m in found)) if old["id"] != new}
+    if not ids:
+        print("the draft ids follow the opening order")
+        return
+    if git("status", "--porcelain", "--", rel(MILESTONES), *RENUMBER_SCOPE):
+        fail(f"these places have changes without a commit, commit or discard them first: {rel(MILESTONES)} {' '.join(RENUMBER_SCOPE)}")
+    branches = [milestone_branch(m) for m in found if m["id"] in ids and parked_branch(milestone_branch(m))]
+
+    def swap(text):
+        return re.sub(r"\bM\d{3}\b", lambda match: ids.get(match.group(), match.group()), text)
+
+    current = open_milestone()
+    tracked = git("ls-files", "--", *RENUMBER_SCOPE).splitlines()
+    names = [m["rel"] for m in found + ([current] if current else [])] + [name for name in tracked if name.endswith(".md") and not any_match(name, RENUMBER_KEPT)]
+    texts = {name: read(ROOT / name) for name in names}
+    texts = {name: text for name, text in texts.items() if swap(name) != name or swap(text) != text}
+    for name in texts:
+        (ROOT / name).unlink()
+    for name, text in texts.items():
+        write(ROOT / swap(name), swap(text))
+    git("add", "--", *map(swap, texts))
+    progress.regenerate(sorted(m["id"] for m in found))
+    commit(f"Milestones renumbered: {' '.join(m['id'] for m in found)}", [progress.PROGRESS, *(ROOT / name for name in {*texts, *map(swap, texts)})])
+    for name in branches:
+        git("branch", "-q", "-m", name, swap(name))
+    print("Milestones renumbered: " + " ".join(f"{old} to {new}" for old, new in ids.items()))
+
+
 def remove(milestone_id):
     milestone = find_draft(milestone_id)
     require_branch()
@@ -276,10 +309,12 @@ def run(args):
         park(args[1])
     elif args[:1] == ["order"] and len(args) >= 2:
         order(args[1:])
+    elif args == ["renumber"]:
+        renumber()
     elif args[:1] == ["remove"] and len(args) == 2:
         remove(args[1])
     else:
-        fail("usage: python -m tools.milestone_create <draft <name> | commit <id> | open [<id>] | park <id> | order <id> ... | remove <id>>")
+        fail("usage: python -m tools.milestone_create <draft <name> | commit <id> | open [<id>] | park <id> | order <id> ... | renumber | remove <id>>")
 
 
 if __name__ == "__main__":

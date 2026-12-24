@@ -8,7 +8,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 from tools import local_status
-from tools._lib import Fail, fail
+from tools._lib import Fail, fail, system_temp
 from tools.agent_report import count
 from tools.benchmarks.claude import validate_prompt as validate_excerpt
 from tools.routing import PI_CONTEXT, PI_MODEL, PI_PROVIDER, pi_profile, unique
@@ -44,7 +44,7 @@ def _run(executable, model, args, timeout, prompt=""):
     allowed = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT")
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     try:
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=system_temp()) as folder:
             _observed(model)
             try:
                 result = subprocess.run([str(path), *args], input=prompt, encoding="utf-8", capture_output=True,

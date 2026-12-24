@@ -14,6 +14,12 @@ The rules of the project start at T400.
 | ID | Rule |
 |---|---|
 
+## Work rules
+The rules on the work, a procedure or the use of a tool that hold without an end. Propose the text of a row to the user and write it after the approval. The rules of the project start at W100.
+
+| ID | Rule |
+|---|---|
+
 ## Foreign names
 The names under C010 that the project does not own, such as a type of a library. The name `*` covers each name of the path.
 

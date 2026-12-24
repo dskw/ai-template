@@ -516,15 +516,19 @@ def review_cases(mode):
                     errors.append("a step with a manifest change demanded a security review")
                 tool("step_close", "close", "S01", refused="missing review verdict")
                 return errors, 8
-            before = command("git", "rev-parse", "HEAD")
+            before, forced = command("git", "rev-parse", "HEAD"), mode == "deferred"
             tool("step_close", "review", "S01")
             if command("git", "rev-parse", "HEAD") != before:
                 errors.append("a repeated deferral changed the revision")
             verdict("S01", "1", revision, "review", refused="no review round")
+            if forced:
+                recorded = tool("test")
+                if "recorded suite passed run suite" not in recorded or command("git", "log", "-1", "--format=%s") != "Test run recorded: M001-P001":
+                    errors.append(f"a suite run in the worktree of a plan did not commit its record: {recorded}")
+                status(reported, "step_close close S01")
             write(progress, read(progress).replace("in progress", "complete"))
             save("Step closed: M001-P001 S01")
             status(reported, "mandatory plan review")
-            forced = mode == "deferred"
             unheld = "security: skip does not hold, the plan touched dependency list"
             tool("plan_close", "merge", "M001-P001", refused=unheld if forced else "run review-plan", cwd=root)
             output = tool("plan_close", "reviewed")
@@ -542,10 +546,18 @@ def review_cases(mode):
             verdict("plan", "1", revision, "review")
             if forced:
                 tool("plan_close", "review-passed", refused=f"{revision}: security")
+                tool("test")
                 verdict("plan", "1", revision, "security")
+                tool("test")
             tool("plan_close", "review-passed")
             status("plan review pass recorded")
-            return errors, 12
+            if forced:
+                code = "from tools import plan_close, _lib; plan_close.record_merge_runs(_lib.active_plans()[0], [('SUITE', '', 'passed 1')])"
+                merged = subprocess.run([sys.executable, "-B", "-c", code], cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+                records = read(root / plan / "problems.md")
+                if merged.returncode or "suite passed merge suite" not in records or command("git", "log", "-1", "--format=%s", cwd=root) != "Test run recorded: M001-P001":
+                    errors.append(f"the merge did not record and commit its passed run: {merged.stdout}{merged.stderr}")
+            return errors, 15
         write(tree / "src/route.sample", "route\n")
         status("step S01: in progress", "uncommitted changes", "outside plan records: none")
         save("Add route")

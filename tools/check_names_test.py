@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ def migration_cases():
     script = (ROOT / migrate.FOLDER / f"{MIGRATION}.py").read_bytes()
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
         write(root / "docs/WIKI_PLAN.md", OLD_PLAN)
         write(root / "src/resource.rs", SOURCE)
         write(root / "tests/save_test.py", "def test_save(kind):\n    return kind\n")

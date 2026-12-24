@@ -138,7 +138,18 @@ def passes(acceptance, item, problems):
         if not passed:
             print(f"{item} {acceptance}: {note}, run python -m tools.plan_close check {item}")
         return passed
-    return not unbound(acceptance, item) and test.execute(check_type, name)[0] == 0
+    if unbound(acceptance, item):
+        return False
+    passed, note = run_check(problems, check_type, name)
+    if note:
+        print(f"{item} {acceptance}:{note}")
+    return passed
+
+
+def run_check(problems, check_type, name):
+    """Whether a test or a command passes, and the note of the recorded pass that stands in for its run."""
+    note = test.accepted_pass(problems, check_type, name)
+    return (True, f"\n{note}") if note else (test.execute(check_type, name)[0] == 0, "")
 
 
 def demand_check(plan, problems, args):
@@ -183,7 +194,8 @@ def check(args, answer, by=None):
             passed, note = test.on_demand_check([problems], problems, item, target, check_type)
             source = f"\n{note}"
         else:
-            passed = test.execute(check_type, name)[0] == 0
+            passed, note = run_check(problems, check_type, name)
+            source = note or source
         print(f"{item} {row['Acceptance']}: {'pass' if passed else 'fail'}{source}")
     for name in manual_lines(plan, milestone):
         if args and name not in args:
@@ -421,17 +433,23 @@ def reviewed():
         # the whole suite and the commands of the plan run once before the review, so a broken test shows up before the merge
         project = load_project()
         runs, skipped = plan_runs(plan, project)
-        failed, outputs = False, []
+        failed, outputs, before = False, [], problems.text
         for args in runs:
-            code, output = test.execute("COMMAND", args[0].split()[1]) if args else test.execute("SUITE")
+            check_type, name = ("COMMAND", args[0].split()[1]) if args else ("SUITE", "")
+            if note := test.accepted_pass(problems, check_type, name):
+                print(note)
+                continue
+            code, output = test.execute(check_type, name, record=(problems, "plan"))
             outputs.append(output)
             if code != 0:
                 failed = True
                 print(f"{repr(args[0]) if args else 'the whole suite'} fails:\n{output}")
+        if problems.text != before:
+            test.commit_records(problems, plan["id"])
         for line, (_, name) in zip(skipped, demand_lines(plan, project)):
             print(line)
             print(test.recorded_pass([problems], name)[1])
-        print(test.count_line(outputs, plan))
+        print(test.count_line(outputs, plan, test.accepted_tests(problems)))
         if failed:
             print("name each failing test in the task of the plan review")
     scope = security.scope(base, security.plan_mode(plan) == "skip") if not count or restart else None
@@ -528,7 +546,7 @@ def merge(plan_id):
         marker.unlink()
     if not clean_tree():
         fail(unclean("the work tree of the main repository"))
-    errors = []
+    errors, passed = [], []
     if path.exists() and shell(["git", "status", "--porcelain"], cwd=path)[1].strip():
         errors.append(unclean(f"the worktree {path}", path))
     if not errors:
@@ -555,7 +573,8 @@ def merge(plan_id):
             target = open_milestone()
             add_milestone_record(target, security.SKIPPED, *security.skipped_ids(plan["id"], found))
             save_milestone(target)
-        errors = errors or merged_tree_errors(plan)
+        if not errors:
+            errors, passed = merged_tree_errors(plan)
     if code != 0 or errors:
         shell(["git", "reset", "--hard", "HEAD"])
         marker.unlink()
@@ -566,6 +585,7 @@ def merge(plan_id):
         git("tag", f"closed/{plan_id}", name)
     tool_git("commit", "--no-verify", "-m", subject)
     print(subject)
+    record_merge_runs(plan, passed)
     reasons = [match.group(1) for row in problems.rows if (match := re.match(r"user drop (\S.*)$", row["Answer"]))]
     for item in sorted(dropped_ids(problems)):
         target = target_row(plan, open_milestone(), item)
@@ -599,29 +619,48 @@ def catch_up(path, name, target, cwd=None, command=SYNC):
     return output.strip(), []
 
 
+def record_merge_runs(plan, passed):
+    """Records each run that passed on the merged tree at the merge commit, which holds that tree."""
+    if not passed:
+        return
+    problems = Problems(load_plan(plan["dir"]))
+    start = test.tree_state()
+    for check_type, name, output in passed:
+        print(test.record_run(problems, "merge", check_type, name, True, start, test.ran_names(output)))
+    test.commit_records(problems, plan["id"])
+
+
 def merged_tree_errors(plan):
-    """The failures of the checks on the merged tree: the full check, then the runs of `plan_runs`. Each check runs in
-    a new process, so a plan that changes the tools is checked with its own tools."""
+    """The failures of the checks on the merged tree and the runs that passed on it as (type, name, output): the full
+    check, then the runs of `plan_runs`. A run with a recorded pass that still holds on the merged tree does not start.
+    Each check runs in a new process, so a plan that changes the tools is checked with its own tools."""
     # a feature that joined the plan after its creation leaves the tables of the milestone stale; the merge owns them
     progress.regenerate()
     shell(["git", "add", "--", "docs/milestones"])
     # the staged squash is the work of a tool, so the commit order check accepts its source files
     code, output = tool("check", env={TOOL_COMMIT: "1"})
     if code != 0:
-        return [f"python -m tools.check fails:\n{output}"]
+        return [f"python -m tools.check fails:\n{output}"], []
     project = load_project()
     runs, skipped = plan_runs(plan, project)
     for line in skipped:
         print(line)
-    failures = test.demand_errors([Problems(plan)], [name for _, name in demand_lines(plan, project)], "python -m tools.plan_close check")
-    outputs = []
+    problems = Problems(plan)
+    failures = test.demand_errors([problems], [name for _, name in demand_lines(plan, project)], "python -m tools.plan_close check")
+    outputs, passed = [], []
     for args in runs:
+        check_type, name = ("COMMAND", args[0].split()[1]) if args else ("SUITE", "")
+        if note := test.accepted_pass(problems, check_type, name):
+            print(note)
+            continue
         code, output = tool("test", *args)
         outputs.append(output)
         if code != 0:
             failures.append(f"{repr(args[0]) if args else 'the whole suite'} fails:\n{output}")
-    print(test.count_line(outputs))
-    return failures
+        else:
+            passed.append((check_type, name, output))
+    print(test.count_line(outputs, accepted=test.accepted_tests(problems)))
+    return failures, passed
 
 
 def plan_runs(plan, project):
@@ -1029,7 +1068,17 @@ def run_cases():
         errors.append(f"the runs of a plan merge: {runs}")
     if len(skipped) != 1 or "slow_scene" not in skipped[0]:
         errors.append(f"the skip lines of a plan merge: {skipped}")
-    return errors, 2
+    started = []
+    own = test.accepted_pass, test.execute
+    test.accepted_pass = lambda problems, check_type, name="": "accepted the pass" if name == "held" else None
+    test.execute = lambda check_type, name="": (started.append(name), (1, ""))[1]
+    try:
+        found = [run_check(None, "TEST", name) for name in ("held", "stale")]
+    finally:
+        test.accepted_pass, test.execute = own
+    if found != [(True, "\naccepted the pass"), (False, "")] or started != ["stale"]:
+        errors.append(f"a gate starts a check with an accepted pass again: {found} {started}")
+    return errors, 3
 
 
 def stop_cases():

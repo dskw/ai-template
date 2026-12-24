@@ -2,7 +2,7 @@ import re
 from copy import copy
 from dataclasses import dataclass
 
-from tools._lib import MODEL_TIERS, Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
+from tools._lib import MODEL_TIERS, RUN_SUBJECT, SUITE_TESTS, Fail, clean_tree, commit, dirty_files, fail, git, head, read, subjects, unclean, write
 
 REVIEW_MODES = ("step", "plan")
 
@@ -139,7 +139,7 @@ class Round:
     def stale(self, plan, problems):
         if not self.scopes or (self.missing() and dirty_files()):
             return True
-        excluded = [problems.rel, f"{plan['rel']}/evidence/N*"]
+        excluded = [problems.rel, f"{plan['rel']}/evidence/N*", f"{plan['rel']}/evidence/{SUITE_TESTS}"]
         fixes = []
         if not self.missing():
             excluded.append(f"{plan['rel']}/evidence/*-test.txt")
@@ -270,15 +270,25 @@ def prepare(plan, problems, target):
     return count, False
 
 
+def changed_files(revision):
+    return set(git("diff", "--name-only", "--no-renames", revision + "^", revision).splitlines())
+
+
+def below_records(plan, problems):
+    revision, own = "HEAD", {problems.rel, f"{plan['rel']}/evidence/{SUITE_TESTS}"}
+    while git("log", "-1", "--format=%s", revision) == RUN_SUBJECT + plan["id"] and changed_files(revision) <= own:
+        revision += "^"
+    return revision
+
+
 def gate(plan, problems, target):
     if not rounds(problems, target):
         if target != "plan" and (record := deferral(problems, target)):
-            ids = record["ids"]
+            ids, last = record["ids"], below_records(plan, problems)
             by_text = ids[2:-1] == DEFER_REASON and TEXT_FILE.fullmatch(ids[-1])
             if ((by_text or ids[2:] == MODE_REASON)
-                    and not dirty_files() and git("log", "-1", "--format=%P %s") == f"{ids[1]} Review deferred: {plan['id']} {target}"
-                    and {problems.rel} <= set(git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines())
-                    <= {problems.rel, f"{plan['rel']}/evidence/{target}-test.txt"}):
+                    and not dirty_files() and git("log", "-1", "--format=%P %s", last) == f"{ids[1]} Review deferred: {plan['id']} {target}"
+                    and {problems.rel} <= changed_files(last) <= {problems.rel, f"{plan['rel']}/evidence/{target}-test.txt"}):
                 return []
             return [f"{target} changed after deferral, run a full step review"]
         return [f"{target} has no review"]

@@ -88,7 +88,16 @@ def selftest():
         except Fail as error:
             by_hand = str(error)
         untouched = (root / "tools/project.toml").read_bytes() == text.encode()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        release = (ROOT / migrate.FOLDER / "6.2.0.py").read_bytes()
+        write(root / "docs/rulesets/PROJECT_RULES.md", "# Project rules\n\n## Test rules\n| ID | Rule |\n|---|---|\n| T400 | One. |\n\n## Foreign names\n")
+        migrate.apply(root, "6.2.0", release)
+        migrate.apply(root, "6.2.0", release)
+        work_rules = (root / "docs/rulesets/PROJECT_RULES.md").read_bytes()
     wiki = {
+        "version 6.2 adds the section Work rules before the foreign names, once and keeps the rows": work_rules.count(b"## Work rules") == 1
+        and work_rules.startswith(b"# Project rules\n\n## Test rules\n| ID | Rule |\n|---|---|\n| T400 | One. |\n\n## Work rules\n") and work_rules.endswith(b"|---|---|\n\n## Foreign names\n"),
         "version 5.1 binds the wiki off before the first table, once": bindings == b'name = "Atlas"\n\nwiki = "off"\n[commands]\nwiki = "make wiki"\n',
         "version 5.1 adds the section Wiki, once": wiki_rules.count(b"## Wiki") == 1 and wiki_rules.endswith(b"| Page budget | 20 |\n"),
         "version 5.1 keeps a wiki that is on": kept == b'wiki = "on"\n',

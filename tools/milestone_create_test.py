@@ -118,8 +118,29 @@ def selftest():
         tool("milestone_create", "park", "M003")
         tool("milestone_create", "open", "M002")
         check("an explicit id opens that draft", git("branch", "--show-current") == "milestone/M002-beta")
-        tool("milestone_create", "remove", "M003")
-        check("the removal of a parked draft deletes its branch", "M003" not in git("branch", "--list", "milestone/*"))
+        delta = root / "docs/milestones/M004-delta.md"
+        write(delta, read(delta).replace("Draw a route.", "Draw a route after M001 F01."))
+        tool("milestone_create", "commit", "M004")
+        write(root / "docs/research/M003-R01-route.md", "M003 follows M002.\n")
+        layers = read(ROOT / "docs/ARCHITECTURE.md") + "- added layer route {} 2026-01-01\n"
+        mentions = {"docs/ARCHITECTURE.md": layers.format("M003"), "docs/design/ROUTES.md": "Planned for M001.\n", "docs/plans/archive/notes.md": "Left for M003.\n"}
+        for name, text in mentions.items():
+            write(root / name, text)
+        beta = root / "docs/milestones/M002-beta.md"
+        write(beta, read(beta).replace("Draw a route.", "Draw a route before M003.", 1))
+        save("Research")
+        tool("milestone_create", "renumber")
+        check("renumber gives the drafts their ids in the opening order", drafts() == ["M001", "M003", "M004"] and (root / "docs/milestones/M001-gamma.md").is_file())
+        check("renumber keeps the open milestone", "status: open" in read(root / "docs/milestones/M002-beta.md"))
+        check("renumber rewrites a reference to a feature of a renamed draft", "after M003 F01." in read(delta))
+        check("renumber renames a research file and keeps the id of the open milestone", read(root / "docs/research/M001-R01-route.md") == "M001 follows M002.\n")
+        found = [read(root / name) for name in mentions] + [line for line in read(beta).split("\n") if "before M" in line][:1]
+        check("renumber rewrites the architecture file, a design file and the open milestone, and keeps an archived plan", found[:3] == [layers.format("M001"), "Planned for M003.\n", "Left for M003.\n"] and "before M001." in "".join(found[3:]))
+        check("renumber commits its result", not git("status", "--porcelain") and git("log", "-1", "--format=%s") == "Milestones renumbered: M003 M001 M004")
+        check("renumber moves the branch of a parked draft", "milestone/M001-gamma" in git("branch", "--list", "milestone/*"))
+        check("a second renumber changes nothing", "follow the opening order" in tool("milestone_create", "renumber"))
+        tool("milestone_create", "remove", "M001")
+        check("the removal of a parked draft deletes its branch", "gamma" not in git("branch", "--list", "milestone/*"))
         tool("plan_create", "start", "feature", "route")
         plan = root / "docs/plans/M002-P001-route/plan.md"
         text = read(plan).replace("features: []", "features: [F01]").replace("security:\nsecurity_reason:", "security: skip\nsecurity_reason: The plan reads no outside data.")

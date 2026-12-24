@@ -7,7 +7,7 @@ from tools import memory_index
 from tools._lib import ROOT, Fail, fail, main, milestones, plans, read, words
 
 BLOCKLIST = ROOT / "tools" / "vale" / "styles" / "Project" / "Blocklist.yml"
-TYPES = ("user", "feedback", "project", "reference")
+TYPES = ("user", "feedback", "project", "reference", "permission")
 # a date, or a date with a time; YAML turns a time with seconds into a timestamp, which reads back with seconds
 MOMENT = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?$")
 DURATION = re.compile(r"^(\d+)(min|h|d)$")
@@ -39,7 +39,7 @@ def validity(meta, now, closed):
     a list of ids ends when the last of them closes."""
     value = meta.get("valid-until", "")
     if not value:
-        return None, False
+        return ("a permission needs valid-until: a time, a plan or a milestone ends it" if meta.get("type") == "permission" else None), False
     duration = DURATION.match(value)
     if duration:
         start = meta.get("modified", "")
@@ -165,6 +165,8 @@ VALIDITY_CASES = [
     ("an unknown plan", {"modified": "2026-11-01", "valid-until": "plan M001-P009"}, True, False),
     ("a plan id as a milestone", {"modified": "2026-11-01", "valid-until": "milestone M001-P001"}, True, False),
     ("an unknown form", {"modified": "2026-11-01", "valid-until": "next week"}, True, False),
+    ("a permission without an end", {"type": "permission", "modified": "2026-11-01"}, True, False),
+    ("a permission with an end", {"type": "permission", "modified": "2026-11-01", "valid-until": "milestone M002"}, False, False),
     ("a unit without a number", {"modified": "2026-11-01 10:00", "valid-until": "h"}, True, False),
 ]
 

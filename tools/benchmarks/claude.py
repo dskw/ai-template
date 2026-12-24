@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from tools._lib import Fail, fail
+from tools._lib import Fail, fail, system_temp
 from tools.agent_report import claude_total, count
 from tools.benchmark import mismatches, valid
 from tools.provider import EFFORTS
@@ -45,7 +45,7 @@ def _run(executable, args, timeout, prompt=""):
     env = {key: value for key, value in os.environ.items() if key.upper() in _OS_KEYS}
     env.update(DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
     try:
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=system_temp()) as folder:
             result = subprocess.run([str(path), *args], input=prompt, encoding="utf-8", capture_output=True,
                                     cwd=folder, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:

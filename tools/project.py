@@ -3,7 +3,7 @@ import re
 import tomllib
 
 from tools import review as reviews
-from tools import agent_guard, audit, check_package, environment, licenses, provider, security
+from tools import agent_guard, audit, check_package, environment, licenses, pre_write, provider, security
 from tools.review import text_files
 from tools.setup_archive import LOCK, lock
 from tools._lib import (
@@ -15,6 +15,7 @@ from tools._lib import (
     ROOT,
     active_plans,
     branch,
+    input_errors,
     load_project,
     commit,
     dirty_files,
@@ -109,8 +110,15 @@ def errors():
         found.append("tools/project.toml: wiki must be 'on' or 'off'")
     if project.get("teams", "on") not in ("on", "off"):
         found.append("tools/project.toml: teams must be 'on' or 'off'")
+    found += pre_write.design_binding_errors(project)
+    limit = project.get("on_demand_run_limit", 1)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        found.append("tools/project.toml: on_demand_run_limit must be a number of seconds")
+    if not is_text_list(project.get("system_temp_files", [])):
+        found.append("tools/project.toml: system_temp_files must be a list of globs")
     if not is_text_list(project.get("on_demand", [])):
         found.append("tools/project.toml: on_demand must be a list of check names")
+    found += input_errors(project)
     review = project.get("review_commands", [])
     if not is_text_list(review) or any(name not in project.get("commands", {}) for name in review):
         found.append("tools/project.toml: review_commands must be a list of names of [commands]")

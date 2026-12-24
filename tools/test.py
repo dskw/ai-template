@@ -20,6 +20,9 @@ from tools._lib import (
     ON_DEMAND_RECORDS,
     PROJECT_FILE,
     ROOT,
+    RUN_RECORDS,
+    RUN_SUBJECT,
+    SUITE_TESTS,
     Fail,
     Problems,
     active_plan,
@@ -35,16 +38,21 @@ from tools._lib import (
     git,
     git_dir,
     in_worktree,
+    input_changes,
+    input_errors,
     load_project,
     main,
     main_root,
     milestone_logs,
     parse_check,
+    pass_changes,
+    pass_files,
     product_changes,
     progress_row,
     read,
     require_plan,
     run as shell,
+    section,
     setup_root,
     take_option,
     unclean,
@@ -64,23 +72,28 @@ def evidence_path(plan, step_id):
     return plan["dir"] / "evidence" / f"{step_id}-test.txt"
 
 
-def append_evidence(plan, step_id, name, command, code, output, extra=()):
+def append_evidence(plan, step_id, name, command, code, output, extra=(), head=None):
     """Appends one run to the evidence of a step. `extra` holds further header lines, for example of a run that must
-    fail."""
+    fail. `head` is the commit of the run when the caller read it before the run."""
     path = evidence_path(plan, step_id)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     lines = "".join(f"{line}\n" for line in extra)
     block = (
-        f"=== run\nname: {name}\ncommand: {command}\nhead: {git('rev-parse', '--short=12', 'HEAD')}\n{lines}"
+        f"=== run\nname: {name}\ncommand: {command}\nhead: {head or git('rev-parse', '--short=12', 'HEAD')}\n{lines}"
         f"exit: {code}\ndate: {stamp}\noutput:\n{output.rstrip()}\n=== end\n"
     )
     # the step tool commits the evidence with the review start and with the step close
     write(path, (read(path) if path.exists() else "") + block)
 
 
-def evidence_runs(plan, step_id):
+COMMITTED_LINE = "tree: committed"
+UNCHANGED = "only records of the tools changed since"
+
+
+def evidence_runs(plan, step_id, full=False):
     """The runs of the evidence file as dicts with the test name, the exit code, whether the run had to fail and
-    whether it counts. A run of several tests gives one entry per test."""
+    whether it counts. A run of several tests gives one entry per test. With `full`, each entry also holds the commit
+    of the run and whether the run saw no uncommitted file that ends a pass."""
     path = evidence_path(plan, step_id)
     runs = []
     run = None
@@ -88,7 +101,8 @@ def evidence_runs(plan, step_id):
         if line == "=== run":
             run = {"names": None, "expect": "pass", "counts": True}
         elif line == "output:" and run:
-            runs += [{"name": name, "code": run["code"], "expect": run["expect"], "counts": run["counts"]} for name in run["names"] or [] if "code" in run]
+            more = {"head": run.get("head", ""), "committed": run.get("committed", False)} if full else {}
+            runs += [{"name": name, "code": run["code"], "expect": run["expect"], "counts": run["counts"], **more} for name in run["names"] or [] if "code" in run]
             run = None
         elif run is not None and line.startswith("name: "):
             run["names"] = line[6:].split()
@@ -100,7 +114,41 @@ def evidence_runs(plan, step_id):
             run["expect"] = line[8:]
         elif run is not None and line == "counts: no":
             run["counts"] = False
+        elif run is not None and line.startswith("head: "):
+            run["head"] = line[6:]
+        elif run is not None and line == COMMITTED_LINE:
+            run["committed"] = True
     return runs
+
+
+def run_lines(names, seconds, committed):
+    """The header lines of a run in the evidence: names with a space, the run time, and the mark of a run on a tree
+    without an uncommitted file that ends a pass."""
+    spaced = [f"names: {json.dumps(names)}"] if any(" " in item for item in names) else []
+    return [*spaced, f"seconds: {seconds:.1f}", *([COMMITTED_LINE] if committed else [])]
+
+
+def evidence_pass(plan, step_id, check_type, names, changed=()):
+    """The note of the evidence that the step close accepts in place of a run, or None. Each test or command of the
+    gate needs a passed run as its newest run that had to pass, on a tree without an uncommitted file of `pass_files`, and
+    no such file changed since the commit of that run."""
+    runs = [run for run in evidence_runs(plan, step_id, True) if run["expect"] == "pass"]
+    if not any(run["code"] == 0 and run["committed"] for run in runs):
+        return None
+    names = list(names)
+    if check_type == "TEST":
+        names += select_tests(load_project(), names, False, False, changed)[0][len(names):]
+    heads = []
+    for name in names:
+        last = next((run for run in reversed(runs) if run["name"] == name), None)
+        if not last or last["code"] != 0 or not last["committed"] or not git("rev-parse", "--verify", "--quiet", f"{last['head']}^{{commit}}", check=False):
+            return None
+        if pass_changes(last["head"]):
+            return None
+        heads.append(last["head"])
+    if not heads:
+        return None
+    return f"accepted the evidence of the passed run of {', '.join(names)} at {' '.join(dict.fromkeys(heads))}: {UNCHANGED}"
 
 
 def failed_before_passed(plan, step_id, name):
@@ -389,20 +437,95 @@ def demand_split(project, check_type, names, targets=None):
     return [name for name, target in pairs if target not in own], [skip_line(check_type, target) for _, target in pairs if target in own]
 
 
+def declared_inputs(name):
+    return name in load_project().get("on_demand_inputs", {})
+
+
 def recorded_pass(all_problems, name):
     record, changed = earlier_pass(all_problems, name, ON_DEMAND_RECORDS)
     if record and not changed:
-        return True, f"the on-demand pass at {record['ids'][-1]} holds, no product file changed since"
+        return True, f"the on-demand pass at {record['ids'][-1]} holds, no {'input' if declared_inputs(name) else 'product'} file changed since"
     stale = f", the pass at {record['ids'][-1]} no longer holds, these files changed since: {' '.join(changed)}" if record else ""
     return False, f"the on-demand check {name} has no current pass{stale}"
 
 
 def record_on_demand(problems, item, name, passed, head):
-    changed = product_changes("HEAD") if passed else []
+    changed = product_changes("HEAD", name) if passed else []
     if changed:
-        return f"no pass recorded for {name}: commit these product files first, then run it again: {' '.join(changed)}"
+        return f"no pass recorded for {name}: commit these {'input' if declared_inputs(name) else 'product'} files first, then run it again: {' '.join(changed)}"
     problems.record(ON_DEMAND_RECORDS[0] if passed else ON_DEMAND_RECORDS[1], item, name, head)
     return f"recorded on demand {'passed' if passed else 'failed'} {item} {name} {head}"
+
+
+# the name of the whole suite in its record
+SUITE = "suite"
+
+
+def suite_tests(problems):
+    return problems.path.parent / "evidence" / SUITE_TESTS
+
+
+def commit_records(problems, plan_id):
+    """Saves the problems of a plan and commits its run records: the problems file and the test names of the suite pass."""
+    problems.save()
+    commit(RUN_SUBJECT + plan_id, [path for path in (problems.path, suite_tests(problems)) if path.exists()], verify=False)
+
+
+def tree_state():
+    """The head commit, and whether the work tree holds no uncommitted file that ends a recorded pass."""
+    return git("rev-parse", "--short=12", "HEAD"), not pass_changes("HEAD")
+
+
+def record_run(problems, item, check_type, name, passed, start, ran=()):
+    """Records the result of a run of the whole suite or of a command in the problems of a plan, and returns the line
+    for the output. `start` is the tree state before the run. A pass counts only when the tree held no uncommitted
+    file of `pass_files` before and after the run and the head stayed. A failure is recorded only against an earlier pass,
+    which it ends. A suite pass writes the names `ran` of its tests beside the evidence of the plan."""
+    types, target = RUN_RECORDS[check_type], name if check_type == "COMMAND" else SUITE
+    head, committed = start
+    if not passed:
+        if not earlier_pass([problems], target, types)[0]:
+            return None
+        problems.record(types[1], item, target, head)
+        return f"recorded {types[1]} {item} {target} {head}"
+    if not committed or tree_state() != start:
+        return f"no pass recorded for {target}: the run saw a new commit or an uncommitted file that is no record of a tool"
+    problems.record(types[0], item, target, head)
+    if check_type == "SUITE":
+        write(suite_tests(problems), f"head: {head}\n" + "".join(f"{case}\n" for case in sorted(ran)))
+    return f"recorded {types[0]} {item} {target} {head}"
+
+
+def passed_tests(problems, head):
+    """The names of the tests that the recorded suite pass at the commit `head` ran. Empty when the file of the names
+    belongs to another pass or the runner wrote no test report."""
+    path = suite_tests(problems)
+    lines = read(path).split("\n") if path.is_file() else []
+    return [line for line in lines[1:] if line.strip()] if lines[:1] == [f"head: {head}"] else []
+
+
+def accepted_tests(problems):
+    """The names of the tests of the suite pass that the gates accept now."""
+    record, changed = earlier_pass([problems], SUITE, RUN_RECORDS["SUITE"])
+    return passed_tests(problems, record["ids"][-1]) if record and not changed else []
+
+
+def accepted_pass(problems, check_type, name=""):
+    """The note of the recorded pass that a gate accepts in place of a run, or None. The pass of the whole suite or
+    of a command holds while only records of the tools changed since its commit. A test holds through such a suite pass only when
+    the names of that pass show that the test ran, so a runner without a test report runs the test."""
+    if check_type not in ("SUITE", "TEST", "COMMAND"):
+        return None
+    run_type = "COMMAND" if check_type == "COMMAND" else "SUITE"
+    record, changed = earlier_pass([problems], name if run_type == "COMMAND" else SUITE, RUN_RECORDS[run_type])
+    if not record or changed:
+        return None
+    head = record["ids"][-1]
+    if check_type == "TEST":
+        if not any(case == name or matches(case, name) for case in passed_tests(problems, head)):
+            return None
+        return f"accepted the test {name} from the suite pass at {head}: it ran and passed there, and {UNCHANGED}"
+    return f"accepted the pass of {'the command ' + name if run_type == 'COMMAND' else 'the whole suite'} at {head}: {UNCHANGED}"
 
 
 def on_demand_check(all_problems, problems, item, name, check_type="COMMAND"):
@@ -689,10 +812,15 @@ def failure_block(entries):
     return "\n".join([FAILED_HEADING, *entries])
 
 
-def end_lines(text, block):
-    """The last lines of a run: the summary line of `summary` again, then the block of the failed tests, so a caller
-    reads both without a search in the log."""
-    return "\n".join([SUMMARY_PREFIX + text.split("\n", 1)[0], *([failure_block(block)] if block else [])])
+def run_time(seconds):
+    return f"run time {seconds:.0f} s"
+
+
+def end_lines(text, block, seconds=None):
+    """The last lines of a run: the summary line of `summary` again with the run time, then the block of the failed
+    tests, so a caller reads both without a search in the log."""
+    line = SUMMARY_PREFIX + text.split("\n", 1)[0] + ("" if seconds is None else f", {run_time(seconds)}")
+    return "\n".join([line, *([failure_block(block)] if block else [])])
 
 
 RAN_LINE = re.compile(r"^ran \d+: (.*)$")
@@ -738,10 +866,10 @@ def count_text(ran, existing):
     return f"tests: {len(ran)} ran of {len(total)} that exist", sorted(total - ran)
 
 
-def count_line(texts, plan=None):
+def count_line(texts, plan=None, accepted=()):
     """The count of the tests that ran in the results `texts` next to the count of the tests that exist. A log names
-    each test that did not run."""
-    line, missing = count_text(set().union(*(ran_names(text) for text in texts)), existing_tests(load_project()))
+    each test that did not run. `accepted` holds the names of the tests of an accepted suite pass."""
+    line, missing = count_text(set(accepted).union(*(ran_names(text) for text in texts)), existing_tests(load_project()))
     if missing:
         log = log_path(plan)
         write(log, "Tests that did not run:\n" + "\n".join(missing) + "\n")
@@ -779,11 +907,12 @@ def fails_as_expected(cases, name, contains, code=None, exact=False):
     return True, "failed as it must"
 
 
-def execute(check_type, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False, review=False, changed=()):
+def execute(check_type, name="", plan=None, step_id=None, contains=False, must_fail=False, mutation=None, demand=False, review=False, changed=(), record=None):
     """Runs the suite, the named tests in one call of the runner, or a named command. `name` is one name or a list
     of test names. A run that must fail counts under the rules of `fails_as_expected`. An on-demand check runs
-    only with `demand`, alone, and a run with `step_id` records its result. Returns the exit code and the short
-    result."""
+    only with `demand`, alone, and a run with `step_id` records its result. `record` holds the problems of a plan and
+    an id: a run of the suite or of a command then records its result there under `record_run`, and the caller saves
+    and commits it. Returns the exit code and the short result."""
     hold_run()
     project = load_project()
     names = [name] if isinstance(name, str) and name else list(name or [])
@@ -801,6 +930,7 @@ def execute(check_type, name="", plan=None, step_id=None, contains=False, must_f
     elif wanted_on_demand:
         if len(names) > 1:
             fail(f"the on-demand check {wanted_on_demand[0]} runs alone, without further names")
+        project = {**project, "test_run_limit": project.get("on_demand_run_limit", project["test_run_limit"])}
         end_leftovers(project.get("test_binaries", []))
         busy = busy_processes()
         if busy:
@@ -816,6 +946,9 @@ def execute(check_type, name="", plan=None, step_id=None, contains=False, must_f
             fail(f"tools/project.toml: the command '{names[0]}' is not in [commands]. Report the missing binding for project-update.")
         commands, label = [(table[names[0]], [])], names[0]
     graphics = bool(project.get("graphics_tests")) if check_type == "SUITE" else uses_graphics(project, names + wanted)
+    record = record if check_type in RUN_RECORDS and not must_fail and not wanted_on_demand else None
+    start = tree_state() if step_id or record else None
+    began = time.monotonic()
     code, outputs, cases, hung = 0, [], [], False
     for command, expected in commands:
         required = check_type != "COMMAND" or writes_report(command, project)
@@ -827,6 +960,7 @@ def execute(check_type, name="", plan=None, step_id=None, contains=False, must_f
                 found.append(("the run", "error", f"unexpected results for {expected}"))
         cases = None if found is None or cases is None else cases + found
     output = "\n".join(outputs)
+    seconds = time.monotonic() - began
     command = " && ".join(cmd if isinstance(cmd, str) else subprocess.list2cmdline(cmd) for cmd, _ in commands)
     extra = []
     if must_fail:
@@ -837,17 +971,19 @@ def execute(check_type, name="", plan=None, step_id=None, contains=False, must_f
             counts, text = fails_as_expected(cases, wanted[0] if wanted else None, contains, code if check_type == "COMMAND" and not report else None, exact)
         extra = ["expect: fail"] + ([] if counts else ["counts: no"]) + ([f"mutation: {mutation}"] if mutation else [])
         evidence_code = 1 if counts else 0
-        code, text = (0 if counts else 1), f"{text}, full output: {log}"
+        code, text = (0 if counts else 1), f"{text}, full output: {log}, {run_time(seconds)}"
     else:
         code, text, block = summary(code, output, cases, wanted, log, project, plan, contains, hung, exact)
         evidence_code = code
+        ran = ran_names(text) if record and code == 0 and check_type == "SUITE" else ()
         if check_type == "SUITE":
             text += "\n" + count_line([text], plan)
-        text += "\n" + end_lines(text, block)
+        if record and (line := record_run(record[0], record[1], check_type, label, code == 0, start, ran)):
+            text += "\n" + line
+        text += "\n" + end_lines(text, block, seconds)
     if step_id:
-        if any(" " in item for item in names):
-            extra.append(f"names: {json.dumps(names)}")
-        append_evidence(plan, step_id, label, command, evidence_code, output, extra)
+        extra += run_lines(names, seconds, start[1] and tree_state() == start)
+        append_evidence(plan, step_id, label, command, evidence_code, output, extra, start[0])
     if step_id and demand and wanted_on_demand and not must_fail:
         problems = Problems(plan)
         text += "\n" + record_on_demand(problems, step_id, wanted_on_demand[0], code == 0, head)
@@ -1353,22 +1489,119 @@ def summary_cases():
         errors.append(f"the end of a run with one failure: {lines[-3:]}, expected {wanted}")
     if end_lines("passed 2\nran 2: a, b", []) != "summary: passed 2":
         errors.append(f"the end of a passed run: {end_lines('passed 2', [])}")
-    return errors, 2
+    if end_lines("passed 2\nran 2: a, b", [], 83.4) != "summary: passed 2, run time 83 s":
+        errors.append(f"the run time of a passed run: {end_lines('passed 2', [], 83.4)}")
+    return errors, 3
 
 
 def evidence_cases():
-    """A run with `--step` writes its block into the evidence file and leaves it uncommitted: the head stays."""
+    """A run with `--step` writes its block with its run time into the evidence file and leaves it uncommitted: the
+    head stays. The step close accepts the newest passed run of a check on a committed tree while only records of the
+    tools changed since, read from one sample evidence file."""
     import tempfile
 
+    global pass_changes
     before = git("rev-parse", "HEAD")
-    with tempfile.TemporaryDirectory() as folder:
-        plan = {"id": "M001-P001", "dir": Path(folder)}
-        append_evidence(plan, "S01", "route_save", "TEST", 0, "ok")
-        text = read(evidence_path(plan, "S01")) if evidence_path(plan, "S01").is_file() else ""
-    errors = [] if "=== run\nname: route_save" in text else [f"the evidence of a run: {text!r}"]
+    head = before[:12]
+    errors, changes = [], []
+    own, pass_changes = pass_changes, lambda commit_hash: changes
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            plan = {"id": "M001-P001", "dir": Path(folder)}
+            blocks = [("route_save", 0, 12.34, True), ("lint", 0, 1, False), ("load_all", 0, 1, True), ("load_all", 1, 1, True)]
+            for name, code, seconds, committed in blocks:
+                append_evidence(plan, "S01", name, "sample", code, "ok", run_lines([name], seconds, committed), head)
+            text = read(evidence_path(plan, "S01"))
+            cases = [
+                ("a passed run on a committed tree", "route_save", True),
+                ("a passed run beside an uncommitted file", "lint", False),
+                ("a failed run after a passed run", "load_all", False),
+                ("a check without a run", "route_load", False),
+            ]
+            for title, name, wanted in cases:
+                note = evidence_pass(plan, "S01", "COMMAND", [name])
+                if (note is not None) != wanted or (note and head not in note):
+                    errors.append(f"the evidence of {title}: {note}")
+            changes.append("src/route.rs")
+            if evidence_pass(plan, "S01", "COMMAND", ["route_save"]) is not None:
+                errors.append("the evidence of a passed run before a change must not hold")
+    finally:
+        pass_changes = own
+    if f"=== run\nname: route_save\ncommand: sample\nhead: {head}\nseconds: 12.3\n{COMMITTED_LINE}\nexit: 0" not in text:
+        errors.append(f"the evidence of a run: {text!r}")
     if git("rev-parse", "HEAD") != before:
         errors.append("a run with --step made a commit")
-    return errors, 2
+    return errors, 7
+
+
+def record_cases():
+    """A gate accepts the recorded pass of the suite or of a command while only records of the tools changed since its
+    commit, and a test of that suite pass only when the names of the pass hold it. A run on an uncommitted file that is
+    no such record records no pass, and a failed run ends an earlier pass."""
+    import tempfile
+
+    import tools._lib as lib
+
+    global tree_state
+    errors, changes = [], []
+    head = git("rev-parse", "--short=12", "HEAD")
+    own, lib.pass_changes = lib.pass_changes, lambda commit_hash: changes
+    own_state, tree_state = tree_state, lambda: (head, True)
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            sample = Problems({"dir": Path(folder), "archived": True})
+            lines = [
+                record_run(sample, "run", "SUITE", "suite", False, (head, True)),
+                record_run(sample, "run", "SUITE", "suite", True, (head, False), ["crate sample::one"]),
+                record_run(sample, "run", "COMMAND", "lint", True, ("0" * 12, True)),
+            ]
+            if lines[0] is not None or any("no pass recorded" not in line for line in lines[1:]) or sample.records or suite_tests(sample).exists():
+                errors.append(f"a failed run without a pass, a run on an uncommitted file and a run across a commit record nothing: {lines} {sample.records}")
+            record_run(sample, "plan", "SUITE", "suite", True, (head, True), ["crate sample::one", "crate sample::two"])
+            record_run(sample, "plan", "COMMAND", "lint", True, (head, True))
+            cases = [
+                ("the suite", "SUITE", "", True),
+                ("a test of the suite pass", "TEST", "one", True),
+                ("a test that the suite pass does not name", "TEST", "three", False),
+                ("a command with a pass", "COMMAND", "lint", True),
+                ("a command without a pass", "COMMAND", "build", False),
+                ("a manual check", "MANUAL", "look", False),
+            ]
+            for title, check_type, name, wanted in cases:
+                note = accepted_pass(sample, check_type, name)
+                if (note is not None) != wanted or (note and head not in note):
+                    errors.append(f"the recorded pass of {title}: {note}")
+            if accepted_tests(sample) != ["crate sample::one", "crate sample::two"]:
+                errors.append(f"the tests of the accepted suite pass: {accepted_tests(sample)}")
+            changes.append("src/route.rs")
+            held = [title for title, check_type, name, _ in cases if accepted_pass(sample, check_type, name)]
+            if held or accepted_tests(sample):
+                errors.append(f"a pass must not hold after a change: {held}")
+            changes.clear()
+            record_run(sample, "plan", "SUITE", "suite", True, (head, True))
+            if not accepted_pass(sample, "SUITE") or accepted_pass(sample, "TEST", "one"):
+                errors.append("a suite pass without a test report holds for the suite and for no test")
+            line = record_run(sample, "run", "SUITE", "suite", False, (head, True))
+            if line != f"recorded suite failed run suite {head}" or accepted_pass(sample, "SUITE") or not accepted_pass(sample, "COMMAND", "lint"):
+                errors.append(f"a failed suite run ends the suite pass only: {line}")
+    finally:
+        lib.pass_changes, tree_state = own, own_state
+    text = "# P\n\n## Verification\n- TEST lint passes\n- COMMAND build passes\n"
+    if [recorded_command(text, name) for name in ("build", "lint")] != [True, False]:
+        errors.append("the test tool records a command of the plan verification only")
+    found = [input_changes(["src/a.rs", "assets/scene.bin", "docs/scene.md"], {"on_demand_inputs": {"perf_scene": ["assets/**", "docs/scene.md"]}}, name) for name in ("perf_scene", "perf_other", None)]
+    if found != [["assets/scene.bin", "docs/scene.md"], None, None]:
+        errors.append(f"the changed input files of an on-demand check: {found}")
+    tables = [({"perf_scene": ["assets/**"]}, True), ({}, True), ({"perf_other": ["assets/**"]}, False), ({"perf_scene": []}, False), ({"perf_scene": "assets/**"}, False), (["perf_scene"], False)]
+    refused = [table for table, wanted in tables if (not input_errors({"on_demand": ["perf_scene"], "on_demand_inputs": table})) != wanted]
+    if refused:
+        errors.append(f"the check of the binding on_demand_inputs: {refused}")
+    plan = "docs/plans/M001-P001-route"
+    records = [f"{plan}/plan.md", f"{plan}/progress.md", f"{plan}/problems.md", f"{plan}/evidence/S01-test.txt", "docs/milestones/M001-route.md", "docs/milestones/PROGRESS.md", "docs/memories/MEM-run.md", "docs/MEMORY.md", "docs/IDEAS.md"]
+    others = ["docs/ARCHITECTURE.md", "docs/design/PROJECT.md", "docs/guide/routes.md", f"{plan}/extensions.md", "src/route.rs", "tests/data/route.md", "tests/route_test.py", "tools/project.toml"]
+    if pass_files(records + others) != others:
+        errors.append(f"the files that end a recorded pass: {pass_files(records + others)}")
+    return errors, len(cases) + 8 + len(tables)
 
 
 def wait_cases():
@@ -1654,7 +1887,7 @@ def selftest():
     from tools.test_runner_test import runner_cases
 
     errors, count = runner_cases()
-    for cases in (worktree_cases, name_cases, failure_cases, must_fail_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases, evidence_cases):
+    for cases in (worktree_cases, name_cases, failure_cases, must_fail_cases, summary_cases, feature_cases, demand_cases, spike_cases, lock_cases, slot_cases, wait_cases, evidence_cases, record_cases):
         found, number = cases()
         errors += found
         count += number
@@ -1687,6 +1920,28 @@ def must_fail_refusal(check_type, names, project):
     if check_type == "TEST" and not project.get("test_report"):
         return "a run that must fail needs test_report in tools/project.toml, so the tool can tell a failed test from a failed build"
     return None
+
+
+def recorded_command(text, name):
+    """Whether the Verification section of the plan text names the command, so the plan gates run it."""
+    lines = (section(text, "Verification") or "").split("\n")
+    return ("COMMAND", name) in [parse_check(line[2:]) for line in lines if line.startswith("- ")]
+
+
+def run_record(check_type, names, step_id):
+    """The problems of the plan of this worktree and the id for the record of a run of the suite or of a command of
+    the plan verification, with the text of the problems before the run and the id of the plan. None outside the
+    worktree of a plan, for a run that another worktree started, and for a run with `--step`, which makes no commit."""
+    if step_id or check_type not in RUN_RECORDS or not in_worktree() or os.environ.get(IN_WORKTREE):
+        return None
+    plan = active_plan()
+    if not plan or not (plan["dir"] / "problems.md").is_file() or check_type == "COMMAND" and not recorded_command(plan["text"], names[0]):
+        return None
+    try:
+        problems = Problems(plan)
+    except Fail:
+        return None
+    return problems, "run", problems.text, plan["id"]
 
 
 def run(args):
@@ -1741,10 +1996,13 @@ def run(args):
         state = progress_row(plan, step_id)["State"]
         if state != "in progress":
             fail(f"step {step_id} has state {state}. Evidence is written for a step in progress only")
+    record = None if review or must_fail else run_record(check_type, names, step_id)
     if patch:
         code, output = mutate(check_type, names, patch, plan, step_id, contains)
     else:
-        code, output = execute(check_type, names, plan, step_id, contains, must_fail, demand=True, review=review)
+        code, output = execute(check_type, names, plan, step_id, contains, must_fail, demand=True, review=review, record=record)
+    if record and record[0].text != record[2]:
+        commit_records(record[0], record[3])
     print(output)
     print(f"exit: {code}")
     return code

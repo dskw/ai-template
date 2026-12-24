@@ -32,6 +32,7 @@ from tools._lib import (
     read,
     run as shell,
     setup_changes,
+    setup_patterns,
     today,
     tool_git,
     tree_files,
@@ -146,6 +147,52 @@ def setup_path_errors():
     if not touched:
         return []
     return [f"a plan never changes a setup path, undo the change and add a row with the prefix Setup: to extensions.md: {' '.join(touched)}"]
+
+
+# the calls of a common language that create a file or a folder in the temporary folder of the system
+TEMP_CALLS = {
+    (".py",): r"\btempfile\.(?:mkdtemp|mkstemp|TemporaryDirectory|NamedTemporaryFile|TemporaryFile|gettempdir)\((?![^\n]*\bdir=)",
+    (".js", ".mjs", ".cjs", ".ts", ".tsx"): r"\btmpdir\(\)",
+    (".sh", ".bash"): r"\bmktemp\b(?![^\n]*(?:\s-p\s|--tmpdir=))|\$\{?TMPDIR\b|(?<![\w.])/tmp/",
+    (".ps1",): r"GetTempPath|GetTempFileName|\$env:TE?MP\b",
+    (".rs",): r"\btemp_dir\(\)|\btempdir\(\)|\bNamedTempFile::new\(\)",
+    (".go",): r"\bos\.TempDir\(\)|\bos\.(?:MkdirTemp|CreateTemp)\(\"\"",
+    (".cs",): r"\bPath\.GetTemp(?:Path|FileName)\(",
+    (".c", ".cc", ".cpp", ".h", ".hpp"): r"\btemp_directory_path\(|\btmpnam\(",
+}
+
+
+def temp_lines(name, text):
+    """The lines of a file that call the temporary folder of the system without a base folder."""
+    pattern = next((pattern for extensions, pattern in TEMP_CALLS.items() if name.endswith(extensions)), None)
+    return [number for number, line in enumerate(text.split("\n"), 1) if pattern and re.search(pattern, line)]
+
+
+def temp_scope(project):
+    """The test for a script or a test of the project: a file of a test folder or of the folder of `project_tools`,
+    and a shell script outside the source folders. A product file is none."""
+    def roots(key):
+        return tuple(root.strip("/") + "/" for entry in project.get("language", []) for root in entry.get(key, []))
+
+    own = roots("tests") + ((project["project_tools"].strip("/") + "/",) if project.get("project_tools") else ())
+    source = roots("source")
+    return lambda name: name.startswith(own) or (name.endswith((".sh", ".bash", ".ps1")) and not name.startswith(source))
+
+
+def temp_errors(files):
+    """The scripts and tests of the project that write to the temporary folder of the system. The setup paths and the
+    files of the binding `system_temp_files` stay out."""
+    if not PROJECT_FILE.exists():
+        return []
+    project = load_project()
+    exempt, scoped = setup_patterns() + project.get("system_temp_files", []), temp_scope(project)
+    extensions = tuple(extension for group in TEMP_CALLS for extension in group)
+    found = []
+    for name in tree_files() if files is None else files:
+        if name.endswith(extensions) and scoped(name) and not any_match(name, exempt):
+            found += [f"{name}:{number}: the temporary folder of the system. Pass a tmp folder of the repository as the base folder and delete the files of the run, or name the file in system_temp_files (D1512)"
+                      for number in temp_lines(name, (ROOT / name).read_text(encoding="utf-8", errors="replace"))]
+    return found
 
 
 def touches(files, patterns):
@@ -307,6 +354,20 @@ def selftest():
         ("an unchanged item prints no line", not any(line.startswith("docs/rulesets/A_RULES.md") for line in changed)),
         ("a large file prints a line", "docs/rulesets/A_RULES.md: 900000 bytes" in size_lines(items, {})),
     ]
+    samples = [
+        ("run.py", "import tempfile\nwith tempfile.TemporaryDirectory() as folder:\n    pass\nopen(tempfile.mkstemp(dir=base)[1])\n", [2]),
+        ("run.py", "folder = tempfile.mkdtemp(prefix='run', dir=ROOT / 'docs/milestones/tmp')\n", []),
+        ("run.test.ts", "const base = join(os.tmpdir(), 'run');\nconst kept = join(root, 'tmp');\n", [1]),
+        ("run.sh", "work=$(mktemp -d)\nkept=$(mktemp -d -p docs/milestones/tmp)\nls > /tmp/list\n", [1, 3]),
+        ("run.ps1", "$folder = [System.IO.Path]::GetTempPath()\n", [1]),
+        ("run.rs", "let base = std::env::temp_dir();\nlet kept = tempfile::tempdir_in(root)?;\n", [1]),
+        ("run.go", 'base, _ := os.MkdirTemp("", "run")\nkept, _ := os.MkdirTemp(root, "run")\n', [1]),
+        ("notes.txt", "tempfile.mkdtemp()\n", []),
+    ]
+    cases += [(f"the temporary folder calls of {name}: {text!r}", temp_lines(name, text) == wanted) for name, text, wanted in samples]
+    scoped = temp_scope({"project_tools": "utilities", "language": [{"source": ["src", "deploy"], "tests": ["tests", "src/tests"]}]})
+    wanted = {"tests/run_test.py": True, "src/tests/run.test.ts": True, "utilities/build.py": True, "scripts/run.sh": True, "src/app.ts": False, "deploy/entry.sh": False, "notes/run.py": False}
+    cases.append(("the scripts and tests of the temporary folder check", {name: scoped(name) for name in wanted} == wanted))
     failures = [title for title, passed in cases if not passed]
     if failures:
         raise Fail("check selftest failed:\n" + "\n".join(failures))
@@ -379,6 +440,7 @@ def run(args):
         checks.append(("progress", lambda: (progress.check_errors(), [])))
     if touches(files, ["tools/migrations/**"]):
         checks.append(("migrations", lambda: (migrate.lint_errors(), [])))
+    checks.append(("temporary folders", lambda: (temp_errors(files), [])))
     checks.append(("experiments", lambda: (experiment.check_errors(files), [])))
     if files is None:
         checks.append(("commit order", lambda: (commit_order_errors(), [])))

@@ -143,6 +143,10 @@ RECORD_TYPES = [
     "manual failed",
     "on demand passed",
     "on demand failed",
+    "suite passed",
+    "suite failed",
+    "command passed",
+    "command failed",
     "bug verified",
     "plan reviewed",
     "document reviewed",
@@ -175,12 +179,24 @@ def fail(message):
 def main(function):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
+    if not tempfile.tempdir:
+        tempfile.tempdir = str(MILESTONES / "tmp")
+        os.makedirs(tempfile.tempdir, exist_ok=True)
     try:
         code = function(sys.argv[1:])
     except Fail as error:
         print(error, file=sys.stderr)
         code = 1
     sys.exit(code or 0)
+
+
+def system_temp():
+    """The temporary folder of the system, for a run that must not see the files of the repository."""
+    saved, tempfile.tempdir = tempfile.tempdir, None
+    try:
+        return tempfile.gettempdir()
+    finally:
+        tempfile.tempdir = saved
 
 
 def today():
@@ -824,6 +840,18 @@ def write_meta(text, meta):
     return "---\n" + "\n".join(lines) + text[end:]
 
 
+def section(text, heading):
+    lines = text.split("\n")
+    if f"## {heading}" not in lines:
+        return None
+    body = []
+    for line in lines[lines.index(f"## {heading}") + 1 :]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    return "\n".join(body).strip()
+
+
 def parse_check(text):
     match = CHECK.match(text)
     if not match:
@@ -1017,6 +1045,8 @@ def load_plan(folder):
 
 
 EDIT_SUBJECT = re.compile(r"Approval recorded: (\S+) edit")
+# the subject of the approval of a write to a file or a folder of the design; the path can hold a space
+DESIGN_SUBJECT = re.compile(r"Approval recorded: (docs/design/\S.*) edit", re.IGNORECASE)
 
 
 def edit_target(subject):
@@ -1497,6 +1527,26 @@ def ask(question, answer=None):
 # the records of a manual check; a record of the current form ends with the name of the check and the checked commit
 MANUAL_RECORDS = ("manual passed", "manual failed", "plan manual passed", "plan manual failed", "milestone manual passed", "milestone manual failed")
 ON_DEMAND_RECORDS = ("on demand passed", "on demand failed")
+# the records of a run of the whole suite and of a command, each with the name of the check and the commit of the run
+RUN_RECORDS = {"SUITE": ("suite passed", "suite failed"), "COMMAND": ("command passed", "command failed")}
+# the subject of the commit of a run record before the plan id, and the file of the plan evidence that names each test of the last recorded suite pass
+RUN_SUBJECT = "Test run recorded: "
+SUITE_TESTS = "suite-passed.txt"
+# the files that the tools write as their records: a change of one of them leaves a recorded pass of a test run in force
+BOOKKEEPING = [
+    "docs/plans/*/plan.md",
+    "docs/plans/*/progress.md",
+    "docs/plans/*/problems.md",
+    "docs/plans/*/evidence/**",
+    "docs/plans/archive/**",
+    "docs/milestones/M*.md",
+    "docs/milestones/PROGRESS.md",
+    "docs/milestones/evidence/**",
+    "docs/milestones/archive/**",
+    "docs/memories/**",
+    "docs/MEMORY.md",
+    "docs/IDEAS.md",
+]
 SETUP_PATHS = ["tools/**", ".agents/**", "AGENTS.md", ".claude/**", ".codex/**", ".pi/extensions/setup-hooks.ts", ".pi/settings.json", ".pi/mcp.json", "CLAUDE.md", ".mcp.json", ".vale.ini"]
 
 
@@ -1508,16 +1558,53 @@ def product_files(names, folders):
     return sorted(set(own) | {name for name in names if any_match(name, patterns)})
 
 
-def product_changes(commit_hash):
+def input_changes(names, project, check):
+    """The names that match a glob of the declared input files of the on-demand check `check`, or None for a check
+    without such a declaration in `on_demand_inputs` of the bindings."""
+    inputs = project.get("on_demand_inputs", {}).get(check) if check else None
+    return None if inputs is None else sorted(name for name in names if any_match(name, inputs))
+
+
+def input_errors(project):
+    """The error of a table `on_demand_inputs` that does not map names of `on_demand` to lists of globs."""
+    inputs, own = project.get("on_demand_inputs", {}), project.get("on_demand", [])
+
+    def globs(value):
+        return isinstance(value, list) and bool(value) and all(isinstance(item, str) and item for item in value)
+
+    if isinstance(inputs, dict) and isinstance(own, list) and all(name in own and globs(value) for name, value in inputs.items()):
+        return []
+    return ["tools/project.toml: [on_demand_inputs] maps a name of on_demand to a list of globs of its input files"]
+
+
+def product_changes(commit_hash, check=None):
     """The product files that changed since a commit, committed or not. `manual_check_folders` of the bindings names
-    the folders of the manual checks."""
-    names = set(git("diff", "--name-only", commit_hash).splitlines()) | set(git("ls-files", "-o", "--exclude-standard").splitlines())
-    return product_files(names, load_project().get("manual_check_folders", []))
+    the folders of the manual checks. For a check `check` with globs in `on_demand_inputs` of the bindings, the changed
+    files that match one of those globs instead."""
+    names = changed_names(commit_hash)
+    project = load_project()
+    declared = input_changes(names, project, check)
+    return product_files(names, project.get("manual_check_folders", [])) if declared is None else declared
+
+
+def changed_names(commit_hash):
+    return set(git("diff", "--name-only", commit_hash).splitlines()) | set(git("ls-files", "-o", "--exclude-standard").splitlines())
+
+
+def pass_files(names):
+    """The names that end a recorded pass of a test run: each file that is no bookkeeping file of the tools."""
+    return sorted(name for name in names if not any_match(name, BOOKKEEPING))
+
+
+def pass_changes(commit_hash):
+    return pass_files(changed_names(commit_hash))
 
 
 def earlier_pass(all_problems, name, types=MANUAL_RECORDS):
-    """The newest record of `types` of the check `name` that names its commit, and the product files that changed since
-    that commit. A failed record or no record gives (None, [])."""
+    """The newest record of `types` of the check `name` that names its commit, and the files that changed since that
+    commit and end the pass. For a run of the suite or of a command these are the files of `pass_files`, for an
+    on-demand check with declared inputs its changed input files, else the product files. A failed record or no record
+    gives (None, [])."""
     found = []
     for problems in all_problems:
         for record in problems.records:
@@ -1531,7 +1618,9 @@ def earlier_pass(all_problems, name, types=MANUAL_RECORDS):
     record = max(found, key=lambda item: item[:2])[2]
     if not record["type"].endswith("passed"):
         return None, []
-    return record, product_changes(record["ids"][-1])
+    if types in RUN_RECORDS.values():
+        return record, pass_changes(record["ids"][-1])
+    return record, product_changes(record["ids"][-1], name if types == ON_DEMAND_RECORDS else None)
 
 
 def manual_pass(all_problems, name, answer):
